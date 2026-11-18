@@ -3,7 +3,9 @@
 ## Now
 - [ ] **User:** install WSL2 (`wsl --install --no-distribution` in admin PowerShell) → restart → open Docker Desktop once
 - [ ] Build the Docker image and run `inject.py` in Docker (proves mute_audio + DRM frames on Linux) → tag v0.2
-- [ ] Decide: install GitHub CLI (`gh`) so Claude can open pull requests itself
+- [x] Install GitHub CLI (`gh` 2.104.0)
+- [ ] **User:** sign gh in once: `gh auth login` (GitHub.com → HTTPS → login with a web browser)
+- [ ] Open the PR for `docs/rules-and-records` → user reviews and merges → tag v0.1 on main
 
 ## POC (5-day plan)
 - [x] Day 2: check.py (open → play → sample → PASS/FAIL), manual-login session reuse
