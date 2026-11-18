@@ -39,6 +39,60 @@ docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" ott-monit
 
 Run it from cron every 15 min. Create `runs/PAUSE` to stop all checks.
 
+## Monitoring the real platform
+
+The goal is to watch the platform's movies, live channels and live sports the way a subscriber does. That means catching black screens, buffering, frozen video, missing audio languages or subtitles, the wrong channel or match, and login problems.
+
+### Login: the password never reaches the code, git or Claude
+
+Never put the password in chat, code, `targets.yaml` or git. Log in by hand once:
+
+```powershell
+cd poc
+python check.py --login <channel-name>
+```
+1. Chrome opens on the platform's login page.
+2. The operator logs in themselves, including the OTP.
+3. Press Enter. Only the session file is saved, to `secrets/state.json` (git-ignored, chmod 600).
+
+Every check then reuses that session.
+
+### Needed before any platform URL goes in `targets.yaml`
+
+- **The platform team's OK in writing** (a Slack message or email is enough). Without it, automated viewing can break the subscription terms and get the account blocked.
+- **A non-personal account,** so a ban or lockout doesn't hit anyone's own subscription.
+
+### Coverage: built vs. still to build
+
+| Check | Status | PRD |
+|---|---|---|
+| Black screen | ✅ Built | PRD-02 |
+| Buffering | ✅ Built | PRD-02 |
+| Frozen video | ✅ Built | PRD-02 |
+| Live channel stuck | ✅ Built | PRD-02 |
+| No sound | ✅ Built (Docker) | PRD-02 |
+| Login issues (session expired, logged out, lost subscription) | ❌ To build: about 1 day | PRD-01 |
+| Missing audio languages or subtitles | ❌ To build: about 1–2 days | PRD-03 |
+| Wrong channel or match | ❌ To build: about 2 days; checks the title and match details shown | PRD-04 (AI part later) |
+| Movies (on-demand) | 🟡 Same checks work; full catalogue sweep not built | PRD-05 |
+
+### Plan
+
+1. **After the platform OK:** log in once with `--login`; find the page elements for 1 live channel, 1 sports stream and 1 movie; add them to `targets.yaml`; run checks.
+2. **Login check:** detect an expired session or a logged-out page and send 1 alert instead of one false alarm per channel.
+3. **Language and subtitle check:** compare the audio and subtitle tracks the player reports against the expected list per title.
+4. **Wrong content check:** compare the title and match details on the page against what `targets.yaml` says should be playing.
+5. **Each step:** tests, fault tests, then a pull request for review.
+
+Steps 2–4 can be built against public test streams while waiting for the platform OK.
+
+### Open questions
+
+1. Which platform is it?
+2. Does the platform team know about this, and has it given its OK?
+3. How does login work: password, OTP by SMS, or OTP by email?
+4. Is the account personal or a separate test account?
+
 ## Layout
 
 ```
@@ -75,6 +129,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-18:** Added "Monitoring the real platform": safe login, prerequisites, coverage table, plan, open questions.
 - **2026-11-18:** 22 standing rules in CLAUDE.md (records, git/PR workflow, testing, safety); added TODO.md and decisions.md.
 - **2026-11-18:** Added the worklog and standing rules (log every chat; update README + CLAUDE.md after every change).
 - **2026-11-18:** Pushed to GitHub; LF line endings for shell scripts.

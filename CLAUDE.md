@@ -99,6 +99,10 @@ On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video 
 3. **Zero false alerts** over 48 h on 5 healthy channels.
 4. Each alert has a clip someone can understand without reproducing the problem.
 
+## Next phase: real platform
+
+README "Monitoring the real platform" has the plan: login check (PRD-01), audio languages and subtitles (PRD-03), wrong channel/match (PRD-04). Until the user confirms the platform OK (rule 18), build these only against public test streams.
+
 ## Out of scope for the POC (don't build these unless asked)
 
 OpenQoE/Grafana, cheap probe tier, load budgets, AI (Whisper/vision), audio-language and subtitle checks, catalog sweep, full state machine/grouping/severity tiers, heartbeat, runbooks, secret manager, the full evaluation set. Each one is in the PRD for after the POC.

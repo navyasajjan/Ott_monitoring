@@ -7,6 +7,13 @@
 - [ ] **User:** sign gh in once: `gh auth login` (GitHub.com → HTTPS → login with a web browser)
 - [ ] Open the PR for `docs/rules-and-records` → user reviews and merges → tag v0.1 on main
 
+## Real platform (README "Monitoring the real platform")
+- [ ] **User:** answer the 4 open questions (platform, OK, login type, account)
+- [ ] Login check (PRD-01): expired session / logged out → 1 alert
+- [ ] Audio-language + subtitle check (PRD-03)
+- [ ] Wrong channel/match check from page title + match details (PRD-04, no AI)
+- [ ] 1 live channel + 1 sports + 1 movie in targets.yaml (only after the written OK)
+
 ## POC (5-day plan)
 - [x] Day 2: check.py (open → play → sample → PASS/FAIL), manual-login session reuse
 - [x] Day 3: ffmpeg detectors, live-stuck rule, Slack alert code, cron line
