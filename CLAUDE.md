@@ -1,5 +1,10 @@
 # OTT Stream Monitor
 
+## Standing rules (always, every chat)
+
+1. **Worklog:** log every request in `worklog/YYYY-MM-DD.md` (one file per day, append numbered entries). Each entry records what was **asked**, what was **done** (with results and numbers), and anything **blocked** or left for the user. Write the entry before ending the turn, including for questions that changed nothing.
+2. **Docs follow changes:** after any change (code, config, tools, status, test results), update **README.md** (status table, layout, changelog line) and **this CLAUDE.md** (layout, commands, rules) in the same turn, so neither is ever out of date.
+
 A viewer-side monitor for an OTT platform. It plays channels in real Chrome (with DRM), watches them, and alerts Slack when one fails (won't start, buffers, freezes, goes black or silent, or the live stream stops).
 
 We are in the **POC phase**: 1 week, 1 person. The POC has to prove two things: it works on our platform, and it catches real problems with no false alarms. The full design is in [ott-monitor-prd.md](ott-monitor-prd.md) and [ott-monitor-architecture.md](ott-monitor-architecture.md). Most of it waits until after the POC.
@@ -7,6 +12,8 @@ We are in the **POC phase**: 1 week, 1 person. The POC has to prove two things: 
 ## Layout
 
 ```
+README.md                     what it is, status table, quick start, changelog (keep current)
+worklog/                      YYYY-MM-DD.md per day: every request and what was done
 ott-monitor-prd.md            full PRD (PRD-00..PRD-11): read the relevant PRD before building a feature
 ott-monitor-architecture.md   Mermaid diagrams of the full system
 poc/
