@@ -1,0 +1,1733 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTT Stream Monitor — PRDs & Implementation Plan</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#e4e4e0;--acc:#0b6e4f;--code:#f2f2ef}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--card:#1c1c1f;--ink:#ececee;--mute:#a0a0a8;--line:#2e2e33;--acc:#4cc59a;--code:#232327}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{display:flex;max-width:1280px;margin:auto}
+aside{position:sticky;top:0;align-self:flex-start;height:100vh;overflow:auto;width:260px;flex:none;padding:24px 12px 24px 20px;border-right:1px solid var(--line);font-size:13px}
+aside a{display:block;color:var(--ink);text-decoration:none;padding:4px 8px;border-radius:6px}aside a:hover{background:var(--code)}aside a.on{background:var(--acc);color:#fff}
+aside .p{height:6px;background:var(--line);border-radius:99px;overflow:hidden;margin:6px 8px 4px}aside .p i{display:block;height:100%;background:var(--acc);width:0}
+aside small{display:block;color:var(--mute);padding:0 8px 12px}
+main{flex:1;min-width:0;padding:24px 32px 120px}
+h1{font-size:26px}h2{font-size:21px;margin-top:48px;padding-top:12px;border-top:1px solid var(--line)}h3{font-size:16px;margin-top:26px}
+a{color:var(--acc)}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0;background:var(--card);display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}th{background:var(--code)}
+pre{background:var(--code);padding:12px 14px;border-radius:8px;overflow-x:auto;font-size:12.5px;line-height:1.5;position:relative}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}p code,li code,td code{background:var(--code);padding:1px 5px;border-radius:4px}
+blockquote{margin:12px 0;padding:10px 14px;background:var(--card);border-left:3px solid var(--acc);border-radius:6px}
+li{margin:3px 0}li:has(> input.tk){list-style:none;margin-left:-20px}
+.cp{position:absolute;top:6px;right:6px;font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+@media (max-width:860px){aside{display:none}main{padding:20px}}
+</style></head><body><div class="wrap"><aside id="side"><div class="p"><i id="bar"></i></div><small id="pct"></small></aside><main><h1 id="ott-stream-monitor-prds-implementation-plan">OTT Stream Monitor — PRDs &amp; Implementation Plan</h1>
+<p>Viewer-side automated monitoring for movies, live TV channels and live sports, using <strong>one subscription (user-level) account</strong>. Stack: Playwright + Chrome + ffmpeg + AI + OpenQoE (Grafana).</p>
+<p><strong>Contents</strong>
+- <a href="#0-is-the-process-right">0. Is the process right?</a>
+- <a href="#prd-00--master-prd--viewer-side-stream-monitor">PRD-00 · Master PRD</a>
+- <a href="#prd-01--auth-otp--session-monitor">PRD-01 · Auth, OTP &amp; Session</a>
+- <a href="#prd-02--playback-health--live-stream-probe">PRD-02 · Playback Health &amp; Live</a>
+- <a href="#prd-03--audio-languages--subtitle-verification">PRD-03 · Audio &amp; Subtitles</a>
+- <a href="#prd-04--content-correctness--wrong-title--channel--match">PRD-04 · Content Correctness (AI)</a>
+- <a href="#prd-05--catalog-sweep-movies--vod">PRD-05 · Catalog Sweep</a>
+- <a href="#prd-06--evidence-alerting--dashboard">PRD-06 · Evidence, Alerts, Dashboard</a>
+- <a href="#prd-07--evaluation-harness--detector-qa">PRD-07 · Evaluation Harness</a>
+- <a href="#prd-08--qoe-telemetry-via-openqoe-injection">PRD-08 · QoE Telemetry via OpenQoE Injection</a>
+- <a href="#prd-09--operational-hardening-senior-design-review">PRD-09 · Operational Hardening (Senior Design Review)</a>
+- <a href="#prd-10--tiered-probing--load-budget">PRD-10 · Tiered Probing &amp; Load Budget</a>
+- <a href="#prd-11--credentials--account-management">PRD-11 · Credentials &amp; Account Management</a>
+- <a href="#stack">Stack</a>
+- <a href="#implementation-plan">Implementation Plan</a>
+- <a href="#skills">Skills</a></p>
+<hr />
+<h2 id="0-is-the-process-right">0. Is the process right?</h2>
+<p>The direction is right, but the order isn't. Fix these four things before writing code.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Problem</th>
+<th>Why it matters</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>PRDs come before a feasibility spike</strong></td>
+<td>Three unknowns can kill the design: (a) whether Widevine plays in Chrome on a Linux VM, (b) whether ffmpeg screen capture records DRM video or black frames, (c) whether bot detection or OTP blocks a cloud VM.</td>
+<td><strong>Phase 0: a 2-day spike first.</strong> These PRDs are drafts until it passes.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Approval treated as optional</strong></td>
+<td>Without a whitelisted, analytics-excluded account, the account gets flagged or locked and viewership numbers get polluted.</td>
+<td>Written sign-off is a <strong>Phase 0 exit gate</strong>.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Evaluation planned after building</strong></td>
+<td>Without labelled good and broken streams you can't tell if a detector works. Teams ignore noisy alerts.</td>
+<td><strong>Build PRD-07 in Week 2, before the AI detectors.</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>"Evaluation skills" ≠ evaluation</strong></td>
+<td>A skill can encode a rubric and QA procedure, but it can't tell you whether detectors are accurate. Only labelled data can.</td>
+<td>Upload evaluation skills for the rubric and procedure. The core is still the <strong>golden dataset + metrics</strong> (PRD-07).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="corrected-process">Corrected process</h3>
+<ol>
+<li><strong>Phase 0 (Day 1–2):</strong> spike + approval request + ask whether they already use Conviva/NPAW/Mux.</li>
+<li><strong>Lock the PRDs</strong> using what the spike found.</li>
+<li><strong>Week 1:</strong> Auth (PRD-01) + basic playback probe (PRD-02) + alerts (PRD-06).</li>
+<li><strong>Week 2:</strong> Eval harness (PRD-07) + full playback/live + OpenQoE injection (PRD-08).</li>
+<li><strong>Week 3:</strong> Audio/subtitles (PRD-03) + AI content checks (PRD-04). Each one only goes live after passing eval.</li>
+<li><strong>Week 4:</strong> Catalog sweep (PRD-05), threshold tuning, handover.</li>
+</ol>
+<h3 id="assumptions-change-these-if-wrong">Assumptions (change these if wrong)</h3>
+<ul>
+<li>The web player is the target; the mobile and TV apps are out of scope for v1.</li>
+<li>Content is Widevine DRM over HLS or DASH.</li>
+<li>The plan allows ≥ 2 concurrent screens; the monitor uses at most <code>screens − 1</code>.</li>
+<li>One VM in an Indian cloud region; around 30 priority channels + a full movie catalog.</li>
+<li>Login is OTP-based (phone or email); a saved session lasts ≥ 24 h.</li>
+</ul>
+<hr />
+<h2 id="prd-00-master-prd-viewer-side-stream-monitor">PRD-00 · Master PRD — Viewer-Side Stream Monitor</h2>
+<p><code>Owner: Yuktha</code> · <code>Status: Draft until Phase 0 spike passes</code></p>
+<h3 id="feature-overview">📋 Feature Overview</h3>
+<pre><code>Feature Name: OTT Viewer-Side Stream Monitor
+Feature Type: Scheduled workflow + alerting
+Trigger:      cron schedule per target (channel / title / live event)
+Summary:      Automatically plays content as a real subscriber would, detects
+              playback, audio, subtitle, auth and content-correctness failures,
+              captures evidence, records QoE telemetry, and alerts the team
+              before users complain.
+</code></pre>
+<h3 id="problem">Problem</h3>
+<p>Nobody knows a channel is black, silent, stuck or showing the wrong match until users complain or someone checks by hand. Manual checking doesn't scale.</p>
+<h3 id="goals-success-metrics">Goals &amp; success metrics</h3>
+<table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Metric</th>
+<th>Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Detect outages fast</td>
+<td>Failure start → alert (p95)</td>
+<td>≤ 15 min for priority channels</td>
+</tr>
+<tr>
+<td>Alerts are trusted</td>
+<td>False alerts per day</td>
+<td>≤ 1 (precision ≥ 95%)</td>
+</tr>
+<tr>
+<td>Real issues aren't missed</td>
+<td>Recall on PRD-07 golden set, per class</td>
+<td>≥ 90%</td>
+</tr>
+<tr>
+<td>Coverage</td>
+<td>Priority channels checked / interval</td>
+<td>30 channels every 10 min</td>
+</tr>
+<tr>
+<td>Actionable evidence</td>
+<td>Alerts with clip + HAR + screenshot</td>
+<td>100%</td>
+</tr>
+<tr>
+<td>QoE trends visible</td>
+<td>Targets reporting TTFF / rebuffer / bitrate to Grafana</td>
+<td>100% of checked targets</td>
+</tr>
+</tbody>
+</table>
+<h3 id="non-goals-v1">Non-goals (v1)</h3>
+<ul>
+<li>Root-cause analysis (no access to the encoder, CDN or DRM server)</li>
+<li>Mobile and TV apps</li>
+<li>Testing from multiple regions or ISPs</li>
+<li>Load testing</li>
+<li>Replacing real-user telemetry (see PRD-08 §"Phase 2 proposal")</li>
+</ul>
+<h3 id="actors-roles">👥 Actors &amp; Roles</h3>
+<pre><code>Role: Monitor (system)
+- Can:    log in with the dedicated account, play content, record, store results,
+          emit QoE telemetry, send alerts
+- Cannot: use more than (plan_screens - 1) concurrent streams; run while the account is locked
+Role: On-call / Ops viewer
+- Can:    receive alerts, view Grafana dashboards + evidence, acknowledge, mute a target
+- Cannot: edit detector thresholds (config change via PR only)
+Role: Maintainer (Yuktha)
+- Can:    edit targets.yaml and thresholds, run eval, rotate credentials
+</code></pre>
+<h3 id="incident-state-machine-every-target">🔄 Incident State Machine (every target)</h3>
+<pre><code>States: OK, SUSPECT, DOWN, RECOVERING, MUTED
+Initial: OK      Terminal: none (long-lived per target)
+
+OK → SUSPECT        Trigger: check FAIL (after 1 immediate retry also FAILs)
+                    Side effects: store run + evidence, no alert
+SUSPECT → OK        Trigger: next scheduled check PASS
+SUSPECT → DOWN      Trigger: 2nd consecutive FAIL
+                    Side effects: open incident, send DOWN alert with evidence
+DOWN → DOWN         Trigger: FAIL → re-alert only every 60 min
+DOWN → RECOVERING   Trigger: PASS
+RECOVERING → OK     Trigger: 2nd consecutive PASS → close incident, RESOLVED alert with duration
+RECOVERING → DOWN   Trigger: FAIL → incident stays open, no new alert
+ANY → MUTED         Actor: Ops (manual, max 24 h) → checks run, alerts suppressed
+MUTED → previous    Trigger: mute expiry
+</code></pre>
+<h3 id="global-business-rules">📐 Global Business Rules</h3>
+<ul>
+<li><strong>BR-001</strong> Every FAIL gets one immediate retry (fresh page) before it counts. <em>Rationale:</em> most single failures are flaky.</li>
+<li><strong>BR-002</strong> Concurrent streams ≤ <code>plan_screens − 1</code>, enforced by a file lock / semaphore. <em>Edge:</em> "too many devices" → all checks in that run are <code>BLOCKED</code> (not FAIL) + one AUTH alert.</li>
+<li><strong>BR-003</strong> If the account check fails (login / subscription), <strong>all</strong> content checks pause as <code>BLOCKED</code>. Prevents 30 false "channel down" alerts.</li>
+<li><strong>BR-004</strong> If a known-good public test stream also fails → <code>MONITOR_ERROR</code>, alert the maintainer only.</li>
+<li><strong>BR-005</strong> Evidence retention: PASS 14 days (screenshot only); FAIL 90 days (clip + HAR + screenshot + console + QoE events).</li>
+<li><strong>BR-006</strong> Strip <code>Authorization</code> headers, cookies and licence request bodies from HAR files.</li>
+<li><strong>BR-007</strong> A detector can't send alerts until it passes PRD-07 gates; until then it runs in <code>shadow</code> mode.</li>
+<li><strong>BR-008</strong> A target in a maintenance window (from <code>targets.yaml</code>) is skipped.</li>
+</ul>
+<h3 id="phase-0-exit-gate">Phase 0 exit gate</h3>
+<ul>
+<li>Dedicated subscription account (not personal, not shared).</li>
+<li>Written approval: account whitelisted, excluded from analytics and ads.</li>
+<li>Spike passes: Widevine plays on the VM · the ffmpeg clip shows real frames · storageState survives 24 h · the OpenQoE SDK can be injected and events reach the worker.</li>
+</ul>
+<hr />
+<h2 id="prd-01-auth-otp-session-monitor">PRD-01 · Auth, OTP &amp; Session Monitor</h2>
+<p><code>Week 1</code> · <code>Blocks every other check</code></p>
+<h3 id="overview">📋 Overview</h3>
+<pre><code>Feature Type: Workflow + scheduled check
+Trigger:      (a) every 30 min: session-health check
+              (b) 3x/day: full login-with-OTP check
+              (c) on demand: content check hits a login redirect / 401
+Summary:      Keeps a valid logged-in session for all checks and alerts if login,
+              OTP delivery, session lifetime or subscription status breaks.
+</code></pre>
+<h3 id="checks">Checks</h3>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Pass condition</th>
+<th>Fail type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Session health</td>
+<td>Load home with saved <code>storageState</code> → profile element visible, no login redirect</td>
+<td><code>SESSION_EXPIRED</code></td>
+</tr>
+<tr>
+<td>Full login</td>
+<td>Fresh context → identifier → OTP arrives ≤ 90 s → submit → home ≤ 15 s</td>
+<td><code>LOGIN_FAILED</code> / <code>OTP_NOT_RECEIVED</code> / <code>OTP_REJECTED</code></td>
+</tr>
+<tr>
+<td>Subscription</td>
+<td>Account page shows active plan; a known premium title shows Play, not Subscribe</td>
+<td><code>ENTITLEMENT_BROKEN</code></td>
+</tr>
+<tr>
+<td>Paywall (optional free acct)</td>
+<td>The same premium title shows Subscribe</td>
+<td><code>PAYWALL_OPEN</code></td>
+</tr>
+<tr>
+<td>Session lifetime</td>
+<td>Alert if the lifetime drops &gt; 50% versus the 7-day median</td>
+<td><code>SESSION_LIFETIME_DROP</code> (warn)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="otp-retrieval-decision">OTP retrieval (decision)</h3>
+<ul>
+<li><strong>Email OTP:</strong> Gmail API polls a dedicated inbox every 5 s for up to 90 s; regex <code>\b\d{4,6}\b</code> on the newest message from the platform's sender.</li>
+<li><strong>Phone OTP:</strong> dedicated SIM in an Android phone + "SMS Forwarder" → HTTPS webhook → a small Flask endpoint stores the OTP + timestamp in SQLite. Login reads only OTPs newer than the request time.</li>
+</ul>
+<h3 id="business-rules">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-101</strong> Full login runs only 3×/day; otherwise the saved state is reused. Frequent OTPs look like fraud.</li>
+<li><strong>BR-102</strong> 3 consecutive <code>LOGIN_FAILED</code> → stop login attempts for 6 h and page the maintainer (avoid account lockout).</li>
+<li><strong>BR-103</strong> Captcha → <code>BLOCKED_CAPTCHA</code>, alert. <strong>Never solve or bypass it.</strong></li>
+<li><strong>BR-104</strong> Save <code>storageState</code> after every successful login, chmod 600, never committed.</li>
+<li><strong>BR-105</strong> Credentials come from env / secret manager. Login screenshots use Playwright <code>mask</code> on the identifier and OTP fields.</li>
+</ul>
+<h3 id="acceptance-criteria">Acceptance criteria</h3>
+<ul>
+<li>A session expired by hand is detected within 30 min and re-established automatically.</li>
+<li>An unreachable OTP inbox triggers <code>OTP_NOT_RECEIVED</code> within 2 min.</li>
+<li>No credential or OTP in any log, HAR or screenshot (grep check in CI).</li>
+</ul>
+<h3 id="implement">Implement</h3>
+<pre><code class="language-python"># auth.py — core idea
+ctx = browser.new_context(storage_state=&quot;state.json&quot; if exists else None)
+page.goto(HOME)
+if page.url.startswith(LOGIN_URL):
+    login(page)                       # fill id → request OTP → fetch_otp(since=t0) → submit
+    ctx.storage_state(path=&quot;state.json&quot;)
+assert page.locator(PROFILE_SELECTOR).is_visible(timeout=15000)
+</code></pre>
+<hr />
+<h2 id="prd-02-playback-health-live-stream-probe">PRD-02 · Playback Health &amp; Live Stream Probe</h2>
+<p><code>Week 1 basic · Week 2 full</code> · <code>Core detector</code></p>
+<h3 id="overview_1">📋 Overview</h3>
+<pre><code>Feature Type: Scheduled check
+Trigger:      cron per target (priority channels: 10 min; others: 30–60 min)
+Summary:      Opens the target, starts playback, watches 25 s while recording
+              screen+audio and emitting OpenQoE telemetry, and decides PASS/FAIL
+              from player state, network responses and ffmpeg detectors.
+</code></pre>
+<h3 id="run-workflow">Run workflow</h3>
+<ol>
+<li>Acquire a concurrency slot (BR-002). Check that account health is OK (BR-003).</li>
+<li>Create a context with the saved session and <code>bypass_csp=True</code>; <strong>inject the OpenQoE SDK (PRD-08)</strong>; attach <code>page.on("response")</code> and console listeners.</li>
+<li>Open the target, click Play. Start ffmpeg recording (Xvfb + PulseAudio) for 25 s.</li>
+<li>Sample the player state every 1 s via <code>page.evaluate</code>.</li>
+<li>Stop recording → run <code>blackdetect</code>, <code>freezedetect</code>, <code>silencedetect</code> on the clip.</li>
+<li>Flush OpenQoE events (PRD-08, BR-806).</li>
+<li>Apply the decision rules → write result → update the incident state machine.</li>
+</ol>
+<h3 id="signals-collected">Signals collected</h3>
+<pre><code class="language-js">// injected each second
+const v = document.querySelector('video');
+return {
+  t: v.currentTime, paused: v.paused, ended: v.ended,
+  readyState: v.readyState, err: v.error &amp;&amp; v.error.code,
+  buffered: v.buffered.length ? v.buffered.end(v.buffered.length-1) - v.currentTime : 0,
+  seekEnd: v.seekable.length ? v.seekable.end(v.seekable.length-1) : null,
+  dropped: v.getVideoPlaybackQuality?.().droppedVideoFrames,
+  total:   v.getVideoPlaybackQuality?.().totalVideoFrames,
+  w: v.videoWidth, h: v.videoHeight
+};
+</code></pre>
+<p>Network: status and latency for manifest (<code>.m3u8/.mpd</code>), segment (<code>.ts/.m4s/.mp4</code>) and licence requests. For live HLS, parse <code>#EXT-X-MEDIA-SEQUENCE</code> on each refresh.</p>
+<h3 id="decision-rules-thresholds-are-decisions-tune-via-prd-07">📐 Decision rules (thresholds are decisions; tune via PRD-07)</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Condition</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BR-201 Start failure</td>
+<td>No <code>currentTime &gt; 0</code> within 15 s, OR <code>video.error</code>, OR manifest/licence 4xx/5xx</td>
+<td>FAIL <code>NO_START</code> (+ <code>MANIFEST_4XX</code> / <code>LICENSE_FAIL</code> / <code>PLAYER_ERROR</code>)</td>
+</tr>
+<tr>
+<td>BR-202 Slow start</td>
+<td>Time to first frame 8–15 s</td>
+<td>WARN <code>SLOW_START</code> (trend only)</td>
+</tr>
+<tr>
+<td>BR-203 Stall</td>
+<td>Any single stall &gt; 3 s, OR total stall &gt; 5% of window</td>
+<td>FAIL <code>BUFFERING</code></td>
+</tr>
+<tr>
+<td>BR-204 Freeze</td>
+<td>ffmpeg <code>freezedetect=n=-60dB:d=4</code> fires, OR <code>totalVideoFrames</code> flat for 4 s while not paused</td>
+<td>FAIL <code>FROZEN</code></td>
+</tr>
+<tr>
+<td>BR-205 Black</td>
+<td><code>blackdetect=d=4:pic_th=0.98</code> for ≥ 4 s while playing</td>
+<td>SUSPECT <code>BLACK</code> → vision LLM confirm (PRD-04). If the spike shows DRM always captures black, disable and rely on BR-204's frame counter.</td>
+</tr>
+<tr>
+<td>BR-206 Live stopped</td>
+<td>Media sequence unchanged ≥ 3 × target duration, OR <code>seekEnd</code> flat for 20 s</td>
+<td>FAIL <code>LIVE_STALLED</code></td>
+</tr>
+<tr>
+<td>BR-207 Live latency</td>
+<td><code>seekEnd − currentTime</code> &gt; 60 s</td>
+<td>WARN <code>LIVE_BEHIND</code></td>
+</tr>
+<tr>
+<td>BR-208 Unexpected end</td>
+<td>Live target fires <code>ended</code></td>
+<td>FAIL <code>LIVE_ENDED</code> (unless the EPG says it ended)</td>
+</tr>
+<tr>
+<td>BR-209 Low resolution</td>
+<td><code>videoHeight</code> &lt; 360 for the whole window</td>
+<td>WARN <code>LOW_BITRATE</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>OpenQoE cross-check:</strong> the SDK's <code>stallstart/stallend</code> and startup-time events are stored alongside but are <strong>not</strong> the source of truth for PASS/FAIL. Disagreements between them and BR-201/203 are logged and reviewed in PRD-07.</p>
+<h3 id="edge-cases">Edge cases</h3>
+<ul>
+<li><strong>Pre-roll ad / intro:</strong> <code>skip_s</code> per target, or click Skip if the selector exists.</li>
+<li><strong>Autoplay blocked:</strong> Chrome flag <code>--autoplay-policy=no-user-gesture-required</code>.</li>
+<li><strong>Resume / "still watching?" dialog:</strong> configurable selector list to dismiss.</li>
+<li><strong>Legitimately dark scene:</strong> vision LLM confirm + 2-consecutive-fail rule.</li>
+<li><strong>Geo-block page:</strong> <code>MONITOR_ERROR</code>, not a channel failure.</li>
+</ul>
+<h3 id="acceptance-criteria_1">Acceptance criteria</h3>
+<ul>
+<li>Recall ≥ 90%, precision ≥ 95% per class on the PRD-07 golden set.</li>
+<li>A 25 s check finishes in ≤ 60 s wall time.</li>
+<li>3 parallel checks on 4 vCPU / 8 GB with CPU &lt; 85%.</li>
+</ul>
+<hr />
+<h2 id="prd-03-audio-languages-subtitle-verification">PRD-03 · Audio Languages &amp; Subtitle Verification</h2>
+<p><code>Week 3</code></p>
+<h3 id="overview_2">📋 Overview</h3>
+<pre><code>Trigger:  priority channels hourly; each catalog title once/day (rotation)
+Summary:  List audio + subtitle tracks, switch to each one, verify it plays,
+          is audible, and is the right language.
+</code></pre>
+<h3 id="workflow">Workflow</h3>
+<ol>
+<li>Start playback (PRD-02 steps 1–3).</li>
+<li>Read tracks from the player API (<code>shaka.getAudioLanguages()</code>, <code>hls.audioTracks</code>, <code>videojs.audioTracks()</code>); fallback: read the UI language menu.</li>
+<li>Compare with <code>expected.audio</code> / <code>expected.subs</code> → missing = FAIL <code>TRACK_MISSING</code>.</li>
+<li>Per audio track: select → wait 3 s → record 8 s → <code>silencedetect=noise=-50dB:d=5</code> → if not silent, <code>faster-whisper</code> language ID on 5 s.</li>
+<li>Per subtitle track: select → subtitle file request returns 200 → over 20 s, distinct <code>activeCues</code> texts ≥ 1 → optional OCR.</li>
+</ol>
+<h3 id="business-rules_1">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-301</strong> Silence ≥ 5 s of an 8 s sample on 2 consecutive samples → FAIL <code>AUDIO_SILENT</code>.</li>
+<li><strong>BR-302</strong> Whisper's top language ≠ expected with p ≥ 0.7 on 2 samples → FAIL <code>AUDIO_WRONG_LANG</code>. p &lt; 0.7 → <code>INCONCLUSIVE</code>. Code-mixed content: <code>allowed_langs: [hi, en]</code>.</li>
+<li><strong>BR-303</strong> No speech segments (music) → re-sample 60 s later before deciding.</li>
+<li><strong>BR-304</strong> Subtitle 4xx/5xx → FAIL <code>SUBS_NOT_LOADING</code>. 0 cues in a known dialogue scene → FAIL <code>SUBS_EMPTY</code>. Live with no dialogue → <code>INCONCLUSIVE</code>.</li>
+<li><strong>BR-305</strong> Restore the default track afterwards.</li>
+</ul>
+<h3 id="shortcut-if-the-platform-agrees">Shortcut (if the platform agrees)</h3>
+<p>A hidden <strong>canary title</strong> with a different tone per language track (440 Hz Hindi, 880 Hz English, 1320 Hz Telugu) and fixed subtitle text. The language check becomes an FFT peak check: reliable, no Whisper needed.</p>
+<h3 id="acceptance-criteria_2">Acceptance criteria</h3>
+<ul>
+<li>A muted track (fault injected) is detected 10/10 times.</li>
+<li>Language ID ≥ 95% accuracy on the golden set for the top 5 languages.</li>
+</ul>
+<hr />
+<h2 id="prd-04-content-correctness-wrong-title-channel-match">PRD-04 · Content Correctness — Wrong Title / Channel / Match</h2>
+<p><code>Week 3</code> · <code>AI · shadow mode until eval passes</code></p>
+<h3 id="overview_3">📋 Overview</h3>
+<pre><code>Trigger:  (a) priority-channel runs, sampled 1 in 3
+          (b) any SUSPECT BLACK from PRD-02
+          (c) live sports targets: every run during the event window
+Summary:  Cheap deterministic checks first; vision LLM only when needed.
+</code></pre>
+<h3 id="layered-checks-stop-at-first-decisive">Layered checks (stop at first decisive)</h3>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Check</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 Deterministic</td>
+<td>The manifest URL / content ID requested contains <code>expected.content_id</code></td>
+<td>Free</td>
+</tr>
+<tr>
+<td>L2 Page metadata</td>
+<td>Player overlay title matches <code>expected.title</code> (fuzzy ≥ 0.85)</td>
+<td>Free</td>
+</tr>
+<tr>
+<td>L3 Vision LLM</td>
+<td>Frame at t=10 s + expected channel/EPG/match → JSON verdict</td>
+<td>~1 API call</td>
+</tr>
+</tbody>
+</table>
+<h3 id="vision-prompt-contract">Vision prompt contract</h3>
+<pre><code>System: You verify OTT playback. Answer only JSON.
+User:   [image] Expected: channel=&quot;Star Sports 1&quot;, programme=&quot;IND vs AUS, 2nd ODI&quot;,
+        sport=&quot;cricket&quot;. Is the frame consistent with this?
+Output: {&quot;verdict&quot;:&quot;match|mismatch|unclear&quot;,
+         &quot;seen_channel&quot;:str|null, &quot;seen_teams&quot;:[str], &quot;sport&quot;:str|null,
+         &quot;is_black_or_blank&quot;:bool, &quot;confidence&quot;:0-1, &quot;reason&quot;:str}
+</code></pre>
+<h3 id="business-rules_2">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-401</strong> FAIL <code>WRONG_CONTENT</code> only if L1/L2 mismatches, OR L3 says <code>mismatch</code> with confidence ≥ 0.8 on <strong>2 frames 10 s apart</strong>.</li>
+<li><strong>BR-402</strong> <code>unclear</code> (ads, replays, studio, crowd) → <code>INCONCLUSIVE</code>, re-sample next run.</li>
+<li><strong>BR-403</strong> Expected live event comes from the EPG / schedule feed. With no schedule, L3 checks only "is this live sport X".</li>
+<li><strong>BR-404</strong> LLM budget cap: 300 calls/day; over the cap → L3 skipped and logged.</li>
+<li><strong>BR-405</strong> Frames downscaled to 768 px JPEG; never send login or account pages.</li>
+</ul>
+<hr />
+<h2 id="prd-05-catalog-sweep-movies-vod">PRD-05 · Catalog Sweep (Movies / VOD)</h2>
+<p><code>Week 4</code></p>
+<pre><code>Trigger:  nightly 01:00–06:00 IST
+Summary:  Rotates through the full VOD catalog so every title is played for
+          15 s at least once every N days.
+</code></pre>
+<h3 id="workflow_1">Workflow</h3>
+<ol>
+<li>Title list: CSV from the content team (preferred) or crawl category pages → upsert <code>targets</code> with <code>type=vod</code>.</li>
+<li>Each night pick <code>ceil(total / rotation_days)</code> titles, oldest-checked first; titles first seen &lt; 7 days ago are always checked.</li>
+<li>Per title: detail page (title, poster, Play button) → play 15 s (BR-201/203/204) → track list (PRD-03 step 3). OpenQoE injected as in PRD-02.</li>
+</ol>
+<h3 id="business-rules_3">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-501</strong> Throughput: 3 slots × ~45 s × 5 h ≈ <strong>1,200 titles/night</strong>. Keep the batch ≤ 1,000.</li>
+<li><strong>BR-502</strong> VOD failures go into <strong>one 09:00 IST digest</strong>. Exception: &gt; 10% of the night's titles fail → immediate alert.</li>
+<li><strong>BR-503</strong> 404 on the detail page / absent from 2 crawls → <code>retired</code>, not a failure.</li>
+<li><strong>BR-504</strong> 2 s between navigations (polite crawling).</li>
+</ul>
+<hr />
+<h2 id="prd-06-evidence-alerting-dashboard">PRD-06 · Evidence, Alerting &amp; Dashboard</h2>
+<p><code>Week 1 (Kuma) → Week 2 (Grafana via OpenQoE)</code></p>
+<h3 id="evidence-bundle-per-fail">Evidence bundle (per FAIL)</h3>
+<table>
+<thead>
+<tr>
+<th>Artifact</th>
+<th>Source</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>25 s clip (mp4, 720p, CRF 30)</td>
+<td>ffmpeg recording</td>
+<td>Main evidence</td>
+</tr>
+<tr>
+<td>Screenshot</td>
+<td><code>page.screenshot()</code></td>
+<td>May be black on DRM</td>
+</tr>
+<tr>
+<td>HAR (sanitised, BR-006)</td>
+<td><code>record_har_path</code></td>
+<td>Manifest/licence/segment errors</td>
+</tr>
+<tr>
+<td>Console log + player samples JSON</td>
+<td>listeners</td>
+<td>Player error codes</td>
+</tr>
+<tr>
+<td>QoE event trace</td>
+<td>OpenQoE → Loki/Tempo, filtered by <code>run_id</code></td>
+<td>Link in alert</td>
+</tr>
+<tr>
+<td>Verdict JSON</td>
+<td>decision engine</td>
+<td>Rule IDs fired, thresholds, AI output</td>
+</tr>
+</tbody>
+</table>
+<p>Path: <code>evidence/YYYY-MM-DD/&lt;target&gt;/&lt;run_id&gt;/</code> (optional S3 sync, 7-day pre-signed links).</p>
+<h3 id="alert-format">Alert format</h3>
+<pre><code>🔴 DOWN · Star Sports 1 (live) · BUFFERING
+Since 14:20 IST (2 checks) · stall 7.4 s in 25 s window · segment p95 4.1 s
+Rules: BR-203 · Evidence: &lt;clip link&gt; · &lt;HAR link&gt; · &lt;Grafana run trace&gt;
+Account: OK · Monitor network: OK
+</code></pre>
+<pre><code>🟢 RESOLVED · Star Sports 1 · was down 38 min (14:20–14:58 IST)
+</code></pre>
+<h3 id="dashboard-decision">Dashboard (decision)</h3>
+<ul>
+<li><strong>Week 1:</strong> Uptime Kuma push monitors (one per target): <code>GET {kuma}/api/push/{token}?status=up|down&amp;msg=...&amp;ping=ttff_ms</code>. Takes 2 minutes to set up.</li>
+<li><strong>Week 2 onward:</strong> <strong>Grafana from the OpenQoE stack</strong> (PRD-08) becomes the main dashboard: Video Performance / QoE / QoS dashboards per target, plus our own panel for PASS/FAIL state from SQLite (Grafana SQLite datasource plugin, or Postgres).</li>
+<li><strong>Alert authority:</strong> our state machine (PRD-00) sends <strong>incident</strong> alerts (DOWN/RESOLVED). OpenQoE's Grafana alert rules are used <strong>only for trend alerts</strong> (e.g. TTFF p95 regression, rebuffer ratio rising) and go to a separate <code>#ott-qoe-trends</code> channel. Never both for the same condition.</li>
+<li>Kuma is removed after Grafana has run for 1 week without gaps.</li>
+</ul>
+<h3 id="database-schema-sqlite-postgres-later-same-ddl">🗄️ Database schema (SQLite → Postgres later, same DDL)</h3>
+<pre><code class="language-sql">CREATE TABLE targets (
+  id TEXT PRIMARY KEY,              -- 'star-sports-1'
+  type TEXT NOT NULL CHECK (type IN ('live','vod','sports_event')),
+  url TEXT NOT NULL,
+  expected JSON NOT NULL,           -- title, content_id, audio[], subs[], epg_ref
+  interval_min INTEGER NOT NULL DEFAULT 30,
+  priority INTEGER NOT NULL DEFAULT 2,
+  state TEXT NOT NULL DEFAULT 'OK', -- PRD-00 state machine
+  muted_until TEXT, retired INTEGER NOT NULL DEFAULT 0,
+  last_checked_at TEXT
+);
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,              -- uuid, also sent to OpenQoE as run_id
+  target_id TEXT NOT NULL REFERENCES targets(id),
+  started_at TEXT NOT NULL, duration_ms INTEGER,
+  result TEXT NOT NULL CHECK (result IN ('PASS','WARN','FAIL','INCONCLUSIVE','BLOCKED','MONITOR_ERROR')),
+  reasons JSON,                     -- [&quot;BUFFERING&quot;,&quot;BR-203&quot;]
+  metrics JSON,                     -- ttff_ms, stall_ms, dropped, lang, qoe_events, ...
+  evidence_path TEXT
+);
+CREATE INDEX runs_target_time ON runs(target_id, started_at DESC);
+CREATE TABLE incidents (
+  id INTEGER PRIMARY KEY,
+  target_id TEXT NOT NULL REFERENCES targets(id),
+  opened_at TEXT NOT NULL, closed_at TEXT,
+  reason TEXT NOT NULL, last_alert_at TEXT
+);
+-- Retention: delete PASS runs older than 30 d; evidence per BR-005. Hard delete.
+</code></pre>
+<hr />
+<h2 id="prd-07-evaluation-harness-detector-qa">PRD-07 · Evaluation Harness &amp; Detector QA</h2>
+<p><code>Week 2 — before AI detectors</code> · <code>Gate for every alerting detector</code></p>
+<blockquote>
+<p>This is the "evaluation" in the process. It answers <strong>"can we trust this alert?"</strong> with numbers. Uploaded evaluation skills plug in here as the LLM-judge rubric and the QA sign-off procedure.</p>
+</blockquote>
+<h3 id="golden-dataset">Golden dataset</h3>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>How to produce it (no prod impact)</th>
+<th>Min samples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Healthy (negative)</td>
+<td>Real PASS runs, hand-verified</td>
+<td>100</td>
+</tr>
+<tr>
+<td>NO_START</td>
+<td><code>page.route("**/*.m3u8", abort)</code> or fulfil 404; block licence URL</td>
+<td>30</td>
+</tr>
+<tr>
+<td>BUFFERING</td>
+<td><code>page.route</code> on segments with a 6–10 s delay</td>
+<td>30</td>
+</tr>
+<tr>
+<td>FROZEN</td>
+<td>Locally served HLS generated by ffmpeg with a 10 s held frame while audio continues</td>
+<td>30</td>
+</tr>
+<tr>
+<td>BLACK</td>
+<td>ffmpeg <code>color=black</code> test stream served locally</td>
+<td>30</td>
+</tr>
+<tr>
+<td>AUDIO_SILENT</td>
+<td>Abort audio segment requests / test stream with a silent track</td>
+<td>30</td>
+</tr>
+<tr>
+<td>AUDIO_WRONG_LANG</td>
+<td>Labelled 5 s clips from real tracks</td>
+<td>30 per lang</td>
+</tr>
+<tr>
+<td>WRONG_CONTENT</td>
+<td>Swap expectations: point channel A's config at channel B</td>
+<td>30</td>
+</tr>
+<tr>
+<td>Hard negatives</td>
+<td>Night scenes, fades, ads, studio shows, music-only, replays</td>
+<td>50</td>
+</tr>
+</tbody>
+</table>
+<p>Stored as <code>eval/golden/&lt;class&gt;/&lt;id&gt;/</code> → clip + <code>samples.json</code> + <code>qoe_events.json</code> + <code>label.json</code>. Public sources: Apple HLS bipbop, DASH-IF test vectors, Shaka demo assets.</p>
+<h3 id="metrics-gates">Metrics &amp; gates</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Gate (shadow → alerting)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Precision per class</td>
+<td>≥ 0.95</td>
+</tr>
+<tr>
+<td>Recall per class</td>
+<td>≥ 0.90</td>
+</tr>
+<tr>
+<td>False alerts on hard negatives</td>
+<td>≤ 2%</td>
+</tr>
+<tr>
+<td>Shadow mode in prod</td>
+<td>7 days, ≤ 1 false alert/day</td>
+</tr>
+<tr>
+<td>OpenQoE vs our probe agreement (stall / startup)</td>
+<td>Reported, not gated. Large disagreements are investigated.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="implement_1">Implement</h3>
+<pre><code class="language-bash">python eval/run_eval.py --detectors all
+# replays each golden sample through decide(samples, clip, expected) offline,
+# prints confusion matrix + precision/recall per class, exits non-zero on gate failure.
+</code></pre>
+<h3 id="business-rules_4">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-701</strong> Detection is a pure function <code>decide(samples, clip_path, expected) → verdict</code>, with no browser calls inside, so it replays offline.</li>
+<li><strong>BR-702</strong> Every confirmed false alert becomes a hard negative within 24 h.</li>
+<li><strong>BR-703</strong> Every missed real incident becomes a positive sample.</li>
+<li><strong>BR-704</strong> Prompt or model changes need a full eval run; results pinned in <code>eval/results/&lt;date&gt;.json</code>.</li>
+</ul>
+<hr />
+<h2 id="prd-08-qoe-telemetry-via-openqoe-injection">PRD-08 · QoE Telemetry via OpenQoE Injection</h2>
+<p><code>Week 2</code> · <code>User-level access only</code> · Repo: https://github.com/openqoe/openqoe-dev (Apache-2.0)</p>
+<h3 id="feature-overview_1">📋 Feature Overview</h3>
+<pre><code>Feature Name: Synthetic QoE telemetry (OpenQoE injected into the monitor's browser)
+Feature Type: Integration
+Trigger:      every PRD-02 / PRD-03 / PRD-05 check run
+Summary:      Playwright injects the OpenQoE TypeScript SDK into the platform's
+              page inside OUR monitoring browser only, attaches it to the
+              &lt;video&gt; element, and streams player QoE events (startup time,
+              stalls, errors, bitrate/quality changes, watch time) to a
+              self-hosted OpenQoE worker → Grafana Alloy → Mimir/Loki/Tempo →
+              Grafana dashboards. Needs no change to the platform's code.
+</code></pre>
+<h3 id="why">Why</h3>
+<ul>
+<li>Gives standard QoE metrics and dashboards (Video Performance / QoE / QoS) without building them ourselves.</li>
+<li>Long-term trends per channel: TTFF, rebuffer ratio, bitrate ladder behaviour, error rates.</li>
+<li>Uses the same SDK the platform team could later add to their real player (see Phase 2 proposal).</li>
+</ul>
+<h3 id="architecture">Architecture</h3>
+<pre><code>Playwright context (bypass_csp=True)
+  └─ add_init_script: openqoe-sdk bundle + attach shim
+       └─ &lt;video&gt; on platform page ──events──▶ OpenQoE Go worker :8788 /v2/events
+                                                 └─ OTLP ─▶ Grafana Alloy
+                                                              ├─▶ Mimir (metrics)
+                                                              ├─▶ Loki  (logs)
+                                                              └─▶ Tempo (traces)
+                                                                     └─▶ Grafana :3000
+</code></pre>
+<h3 id="actors">👥 Actors</h3>
+<pre><code>Role: Monitor (system) — injects SDK, tags events, flushes before close
+Role: Ops — reads Grafana dashboards, receives trend alerts in #ott-qoe-trends
+Role: Maintainer — pins SDK commit, maintains worker + Grafana stack
+</code></pre>
+<h3 id="workflow-per-check-run">Workflow (per check run)</h3>
+<ol>
+<li>Create the context with <code>bypass_csp=True</code>. The platform's CSP (<code>connect-src</code>) would otherwise block POSTs to our worker.</li>
+<li><code>add_init_script(path="vendor/openqoe-sdk.js")</code>: the SDK bundle built from the pinned commit.</li>
+<li><code>add_init_script(script=shim)</code>: wait for <code>&lt;video&gt;</code> → create the OpenQoE instance with <code>endpointUrl</code> = our worker → <code>attachPlayer</code> (HTML5 mode) → tag with <code>target_id</code>, <code>run_id</code>, <code>source=synthetic</code>.</li>
+<li>Run the PRD-02 check as normal.</li>
+<li>Before closing the page: flush the SDK queue (or wait 3 s if no flush API), then close.</li>
+<li>Store the <code>run_id</code> in <code>runs</code>; alerts link to Grafana filtered by <code>run_id</code>.</li>
+</ol>
+<h3 id="injection-shim-verify-method-names-against-sdkreadme-at-the-pinned-commit">Injection shim (verify method names against <code>sdk/README</code> at the pinned commit)</h3>
+<pre><code class="language-python"># qoe.py
+QOE_SHIM = &quot;&quot;&quot;
+(() =&gt; {
+  const cfg = window.__QOE_CFG;
+  const attach = (v) =&gt; {
+    if (!v || v.__qoe) return;
+    // ponytail: HTML5 integration only; switch to hls.js/dash.js integration if the
+    // platform exposes that player object and HTML5 misses bitrate events.
+    const q = new OpenQoE({ endpointUrl: cfg.endpointUrl,
+                            /* custom metadata → */ metadata: { target_id: cfg.target, run_id: cfg.run, source: 'synthetic' } });
+    q.attachPlayer('html5', v);          // VERIFY exact signature in sdk README
+    v.__qoe = q; window.__qoe = q;
+  };
+  attach(document.querySelector('video'));
+  new MutationObserver(() =&gt; attach(document.querySelector('video')))
+    .observe(document.documentElement, { childList: true, subtree: true });
+})();
+&quot;&quot;&quot;
+
+def instrument(ctx, target_id, run_id, worker_url):
+    ctx.add_init_script(path=&quot;vendor/openqoe-sdk.js&quot;)
+    ctx.add_init_script(script=f&quot;window.__QOE_CFG={{endpointUrl:'{worker_url}',target:'{target_id}',run:'{run_id}'}};&quot;)
+    ctx.add_init_script(script=QOE_SHIM)
+
+def flush(page):
+    page.evaluate(&quot;window.__qoe &amp;&amp; (window.__qoe.flush ? window.__qoe.flush() : null)&quot;)
+    page.wait_for_timeout(3000)
+</code></pre>
+<pre><code class="language-python"># in check.py
+ctx = browser.new_context(storage_state=&quot;state.json&quot;, bypass_csp=True, record_har_path=har)
+instrument(ctx, target.id, run_id, os.environ[&quot;OPENQOE_WORKER_URL&quot;])
+</code></pre>
+<h3 id="business-rules_5">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-801</strong> Every event carries <code>target_id</code>, <code>run_id</code>, <code>source=synthetic</code>. <em>Edge:</em> if the SDK has no custom metadata field, run one worker per environment and use the content title/URL for the target; <code>run_id</code> goes to logs only.</li>
+<li><strong>BR-802</strong> <strong>Cardinality:</strong> <code>target_id</code> may be a metric label (≤ a few thousand values). <code>run_id</code> must <strong>never</strong> be a metric label, only in logs/traces. Use OpenQoE's cardinality governance config to enforce this.</li>
+<li><strong>BR-803</strong> <strong>Non-blocking:</strong> SDK load or send failures must never fail a check. If no QoE events arrive for a run, mark <code>metrics.qoe="missing"</code> and count it. Alert the maintainer if &gt; 20% of runs in 1 h have no QoE.</li>
+<li><strong>BR-804</strong> <strong>Pinned version:</strong> vendor the SDK bundle from a specific commit SHA, recorded in <code>vendor/OPENQOE_VERSION</code>. The project has no releases yet, so upgrades are manual and must pass PRD-07 eval.</li>
+<li><strong>BR-805</strong> <code>bypass_csp=True</code> is used <strong>only</strong> in monitor contexts. It's our own browser and no platform code is changed.</li>
+<li><strong>BR-806</strong> Flush before page close; otherwise the last batch (often the failure moment) is lost.</li>
+<li><strong>BR-807</strong> <strong>Video element replaced</strong> (players often recreate <code>&lt;video&gt;</code> on channel or quality switch) → the MutationObserver re-attaches; a guard flag prevents double attachment.</li>
+<li><strong>BR-808</strong> The worker accepts events only from the monitor VM (firewall allowlist / shared secret header). It is not internet-exposed.</li>
+<li><strong>BR-809</strong> <strong>Source of truth:</strong> PASS/FAIL comes from PRD-02 <code>decide()</code>. OpenQoE metrics are used for dashboards, trend alerts and cross-checks only.</li>
+<li><strong>BR-810</strong> Grafana trend alerts (from OpenQoE's alert rules) route to <code>#ott-qoe-trends</code>, never to the incident channel. Tune or disable rules that duplicate PRD-02 incident conditions.</li>
+</ul>
+<h3 id="error-states">❌ Error states</h3>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Detection</th>
+<th>Result</th>
+<th>Recovery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SDK bundle fails to load</td>
+<td><code>window.OpenQoE</code> undefined after page load</td>
+<td><code>metrics.qoe="sdk_load_failed"</code>, check continues</td>
+<td>Check bundle path / pinned build</td>
+</tr>
+<tr>
+<td>CSP still blocks POST</td>
+<td>Console <code>Refused to connect</code></td>
+<td><code>qoe="csp_blocked"</code></td>
+<td>Confirm <code>bypass_csp=True</code> on the context</td>
+</tr>
+<tr>
+<td>Worker down</td>
+<td>No 2xx from <code>/v2/events</code> in HAR</td>
+<td><code>qoe="worker_unreachable"</code>; maintainer alert if sustained 15 min</td>
+<td><code>docker compose ps</code>, restart worker</td>
+</tr>
+<tr>
+<td>Player not HTML5-observable (e.g. MSE in a shadow DOM)</td>
+<td>No <code>&lt;video&gt;</code> found in 15 s</td>
+<td><code>qoe="no_video_element"</code></td>
+<td>Adjust selector to pierce shadow DOM or use the player-specific integration</td>
+</tr>
+<tr>
+<td>Platform blocks injected script / bot detection</td>
+<td>Page errors after injection only</td>
+<td>Disable injection for that target (<code>qoe: false</code> in targets.yaml)</td>
+<td>Report to platform team</td>
+</tr>
+</tbody>
+</table>
+<h3 id="infrastructure">Infrastructure</h3>
+<ul>
+<li>OpenQoE stack (worker + Alloy + Mimir + Loki + Tempo + Grafana) via its <code>docker compose</code>. Needs about <strong>4–6 GB RAM</strong> by itself.</li>
+<li><strong>Decision:</strong> run it on a <strong>second small VM (2 vCPU / 8 GB)</strong> in the same region, or move the monitor VM to <strong>8 vCPU / 16 GB</strong> and co-host. Don't squeeze it onto the 8 GB monitor VM.</li>
+<li>Retention: Mimir 30 days, Loki/Tempo 14 days (same as PASS evidence).</li>
+</ul>
+<h3 id="acceptance-criteria_3">Acceptance criteria</h3>
+<ul>
+<li>≥ 95% of check runs have QoE events in Grafana, filterable by <code>target_id</code>.</li>
+<li>Startup time from OpenQoE is within ±500 ms of our probe's TTFF on ≥ 90% of runs. Larger gaps are investigated.</li>
+<li>Killing the worker does not change any check's PASS/FAIL result (BR-803).</li>
+<li>No <code>run_id</code> appears as a Mimir label (verified via <code>/api/v1/labels</code>).</li>
+</ul>
+<h3 id="known-risks">Known risks</h3>
+<ul>
+<li><strong>Early-stage project</strong> (few stars, no releases). Mitigation: pinned commit, own fork, upgrades only through eval.</li>
+<li><strong>Player coverage:</strong> HTML5 integration works for any player, but bitrate/quality events may be missing compared with the hls.js/dash.js integrations. Shaka and Video.js integrations are listed as roadmap/WIP.</li>
+<li><strong>Synthetic sample size:</strong> QoE from one VM and one account shows <em>your</em> monitor's experience, not all viewers'. Don't present it as real-user metrics.</li>
+</ul>
+<h3 id="phase-2-proposal-needs-the-platform-team">Phase 2 proposal (needs the platform team)</h3>
+<p>Pitch the platform team to add the same SDK to their <strong>production player</strong>. That gives telemetry from every real viewer (Netflix-style "layer 1"), self-hosted and Apache-2.0, without paying for Conviva or NPAW. The synthetic monitor then covers the gaps telemetry can't (3 a.m. with no viewers, black/silent/wrong-content that the player reports as "playing", login failures).</p>
+<hr />
+<h2 id="prd-09-operational-hardening-senior-design-review">PRD-09 · Operational Hardening (Senior Design Review)</h2>
+<p><code>Week 1 (heartbeat, severity) · Week 2 (selectors, correlation) · Week 4 (runbooks, SLOs)</code> · <code>Applies to all PRDs</code></p>
+<h3 id="feature-overview_2">📋 Feature Overview</h3>
+<pre><code>Feature Name: Operational hardening — trust, alert hygiene, day-2 operations
+Feature Type: Cross-cutting (reliability of the monitor itself)
+Trigger:      every run (heartbeat, selector health, correlation), platform releases,
+              weekly review
+Summary:      Makes the monitor trustworthy before it is clever: it pages when it
+              stops running, tells &quot;platform broken&quot; apart from &quot;monitor broken&quot; and
+              &quot;UI changed&quot;, groups mass failures into one incident, ranks coverage
+              by user impact, and has runbooks + SLOs so it survives handover.
+</code></pre>
+<h3 id="why-gaps-found-in-the-senior-design-review">Why (gaps found in the senior design review)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Gap</th>
+<th>Risk if ignored</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G1</td>
+<td>No heartbeat on the monitor itself</td>
+<td>Cron dies or the disk fills → zero alerts → silence looks like health. <strong>Most serious gap.</strong></td>
+</tr>
+<tr>
+<td>G2</td>
+<td>UI drift looks like an outage</td>
+<td>A platform release moves a button → 30 false "channel down" pages → alerts get muted</td>
+</tr>
+<tr>
+<td>G3</td>
+<td>No grouping across channels</td>
+<td>A CDN outage → 30 separate pages instead of 1</td>
+</tr>
+<tr>
+<td>G4</td>
+<td>Coverage not ranked by impact</td>
+<td>A dead P0 live match gets the same treatment as a P3 long-tail movie</td>
+</tr>
+<tr>
+<td>G5</td>
+<td>No build-vs-buy record</td>
+<td>Can't justify the build to management; may duplicate a tool the platform already pays for</td>
+</tr>
+<tr>
+<td>G6</td>
+<td>No runbooks</td>
+<td>On-call can't act on alerts; knowledge stays with one person</td>
+</tr>
+<tr>
+<td>G7</td>
+<td>No SLO for the monitor</td>
+<td>No objective way to tell whether the monitor is good enough</td>
+</tr>
+<tr>
+<td>G8</td>
+<td>Not linked to platform releases</td>
+<td>Every platform deploy silently invalidates selectors and thresholds</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1-heartbeat-monitor-the-monitor-g1">1 · Heartbeat — monitor the monitor (G1)</h3>
+<pre><code>Mechanism:  each completed scheduler cycle pings a dead-man's switch
+            (healthchecks.io free tier, or Grafana alert on absent(monitor_heartbeat[20m]))
+Channels:   ping goes OUTSIDE the monitor VM, so a dead VM still triggers the page
+</code></pre>
+<ul>
+<li><strong>BR-901</strong> Every <code>check.py</code> cycle (any priority) ends with <code>GET {heartbeat_url}</code>, including when all checks were <code>BLOCKED</code>. Only a crashed or absent scheduler stops the ping.</li>
+<li><strong>BR-902</strong> No ping for <strong>20 min</strong> → page the maintainer: <code>🔴 MONITOR SILENT — no checks completed since HH:MM</code>.</li>
+<li><strong>BR-903</strong> Separate heartbeat for the nightly sweep (expected once per 24 h, grace 2 h) and for the OpenQoE worker (Grafana <code>absent()</code> on worker metrics).</li>
+<li><strong>BR-904</strong> Disk-space guard: evidence partition &gt; 85% → delete the oldest PASS evidence first, then alert the maintainer. Never block checks for disk.</li>
+<li><strong>BR-905</strong> Clock: NTP (<code>chrony</code>) enabled; clock drift &gt; 2 s → <code>MONITOR_ERROR</code> (timestamps decide incident durations and live latency).</li>
+</ul>
+<h3 id="2-selector-health-ui-drift-vs-real-outage-g2">2 · Selector health — UI drift vs real outage (G2)</h3>
+<pre><code>Mechanism:  all selectors live in ONE page-object file (pages.py). Every interaction
+            goes through it. A missing selector raises SelectorMissing, not a timeout.
+New class:  SELECTOR_BROKEN (routed to maintainer only, never ops)
+</code></pre>
+<ul>
+<li><strong>BR-911</strong> Page loads with HTTP 200 <strong>but</strong> an expected selector (Play button, profile avatar, language menu) isn't found in 10 s → <code>SELECTOR_BROKEN</code>, not <code>NO_START</code>.</li>
+<li><strong>BR-912</strong> <code>SELECTOR_BROKEN</code> on ≥ 2 targets in one cycle → classify as <code>UI_CHANGED</code>, alert the maintainer once with a screenshot of the page, and pause the affected check type (e.g. all audio-track checks) until fixed.</li>
+<li><strong>BR-913</strong> Each selector has a fallback chain: <code>data-testid</code> → ARIA role/name → visible text → CSS. Track which fallback level was used; if level ≥ 3 is in use for 24 h → warn the maintainer (UI changing).</li>
+<li><strong>BR-914</strong> Playback checks don't depend on UI selectors where avoidable: prefer the direct player URL + autoplay, and use <code>document.querySelector('video')</code>, which survives most redesigns.</li>
+</ul>
+<h3 id="3-cross-target-correlation-g3">3 · Cross-target correlation (G3)</h3>
+<ul>
+<li><strong>BR-921</strong> In any rolling <strong>5-min window</strong>, if ≥ <strong>30%</strong> of checked targets (minimum 5) move to FAIL with the same reason family → open one <code>PLATFORM_WIDE</code> incident and suppress the individual DOWN alerts it covers.</li>
+<li><strong>BR-922</strong> Reason families: <code>delivery</code> (NO_START, BUFFERING, LIVE_STALLED, MANIFEST_4XX), <code>drm</code> (LICENSE_FAIL), <code>content</code> (BLACK, FROZEN, WRONG_CONTENT), <code>audio</code> (AUDIO_*), <code>auth</code> (handled by BR-003).</li>
+<li><strong>BR-923</strong> The PLATFORM_WIDE alert lists affected targets, first-failure time, dominant reason and sample evidence from 3 targets.</li>
+<li><strong>BR-924</strong> Individual incidents resume only for targets still failing <strong>10 min after</strong> the platform-wide incident resolves.</li>
+<li><strong>BR-925</strong> If the control stream (BR-004) also fails in the window → <code>MONITOR_ERROR</code>, not PLATFORM_WIDE.</li>
+</ul>
+<h3 id="4-severity-tiers-drive-coverage-and-routing-g4">4 · Severity tiers drive coverage and routing (G4)</h3>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>What</th>
+<th>Check interval</th>
+<th>Detectors</th>
+<th>Alert route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>P0</strong></td>
+<td>Live sports during an event window, top 5 channels</td>
+<td>5 min</td>
+<td>All + content (L3 every run)</td>
+<td>Page on-call (phone push) + #ott-incidents</td>
+</tr>
+<tr>
+<td><strong>P1</strong></td>
+<td>Top 30 channels, new releases (&lt; 7 days)</td>
+<td>10 min</td>
+<td>All; L3 sampled 1 in 3</td>
+<td>#ott-incidents</td>
+</tr>
+<tr>
+<td><strong>P2</strong></td>
+<td>Other live channels</td>
+<td>30 min</td>
+<td>Playback + audio</td>
+<td>#ott-incidents (business hours mention)</td>
+</tr>
+<tr>
+<td><strong>P3</strong></td>
+<td>VOD long tail</td>
+<td>Nightly sweep</td>
+<td>Playback + track list</td>
+<td>Morning digest</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>BR-931</strong> Severity is a required field in <code>targets.yaml</code>. A live sports target is auto-promoted to P0 from 30 min before to 30 min after its EPG window, then reverts to its base tier.</li>
+<li><strong>BR-932</strong> Concurrency slots are allocated by tier: P0 never waits behind P2/P3. If slots are full, P3 work is deferred to the next cycle.</li>
+</ul>
+<h3 id="5-slos-for-the-monitor-itself-g7">5 · SLOs for the monitor itself (G7)</h3>
+<table>
+<thead>
+<tr>
+<th>SLI</th>
+<th>SLO</th>
+<th>Measured from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Detection latency (failure start → DOWN alert), P0/P1</td>
+<td>p95 ≤ 10 min</td>
+<td>Fault-injection drills + real incidents</td>
+</tr>
+<tr>
+<td>False pages per week (alerts needing no action)</td>
+<td>≤ 2</td>
+<td>Ops tag each alert <code>actionable / not</code> in Slack</td>
+</tr>
+<tr>
+<td>Monitor availability (cycles completed / scheduled)</td>
+<td>≥ 99%</td>
+<td>Heartbeat</td>
+</tr>
+<tr>
+<td>Missed incidents (reported by users first)</td>
+<td>0 per month for P0</td>
+<td>Incident review</td>
+</tr>
+<tr>
+<td>Evidence attached to alerts</td>
+<td>100%</td>
+<td><code>runs.evidence_path</code> not null</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>BR-941</strong> These are shown on a Grafana "Monitor Health" panel. If the false-page SLO is breached for 2 consecutive weeks → <strong>freeze new detectors</strong> and fix precision first.</li>
+<li><strong>BR-942</strong> Monthly <strong>fault-injection drill</strong>: inject one fault per family on a canary target (PRD-07 scripts) and confirm alerts arrive within SLO.</li>
+</ul>
+<h3 id="6-platform-release-coupling-g8">6 · Platform release coupling (G8)</h3>
+<ul>
+<li><strong>BR-951</strong> Subscribe to the platform's release calendar or deploy webhook. After every platform web release, automatically run: (a) a selector smoke test across 5 targets, (b) the PRD-07 eval on the latest live samples.</li>
+<li><strong>BR-952</strong> If no release feed is available: detect a release by a hash change of the main JS bundle URL on the home page, then trigger the same smoke test.</li>
+</ul>
+<h3 id="7-runbooks-ownership-g6">7 · Runbooks &amp; ownership (G6)</h3>
+<ul>
+<li><strong>BR-961</strong> <code>runbook.md</code> has one section per failure class: <em>meaning · likely causes · first 3 checks · who to escalate to · how to mute</em>. Every alert links to its section (<code>#buffering</code>, <code>#license_fail</code>, …).</li>
+<li><strong>BR-962</strong> Ownership is named in the README: <strong>maintainer</strong> (selectors, thresholds, targets.yaml), <strong>on-call</strong> (responds to alerts), <strong>platform contact</strong> (escalation for DRM/CDN/encoder).</li>
+<li><strong>BR-963</strong> Weekly 15-min review: false pages, missed incidents, SLO panel, top flaky targets → tickets.</li>
+</ul>
+<h3 id="8-decisions-on-record-g5">8 · Decisions on record (G5)</h3>
+<p><code>docs/adr/</code> with one short file per decision: <em>context · decision · alternatives · reversible?</em></p>
+<table>
+<thead>
+<tr>
+<th>ADR</th>
+<th>Decision</th>
+<th>Reversible</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>001</td>
+<td>Build a custom synthetic monitor vs buy (Witbe / Touchstream / Telestream iQ / HeadSpin), with pricing quotes attached</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>002</td>
+<td>Real-user telemetry: OpenQoE in the platform's player vs Conviva / NPAW / Mux</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>003</td>
+<td>ffmpeg screen capture vs <code>&lt;video&gt;</code> stats for black/freeze (decided by the Phase 0 spike)</td>
+<td>Easy</td>
+</tr>
+<tr>
+<td>004</td>
+<td>Uptime Kuma → Grafana</td>
+<td>Easy</td>
+</tr>
+<tr>
+<td>005</td>
+<td>Dedicated subscription account + whitelisting agreement</td>
+<td><strong>Hard</strong>: depends on the platform relationship</td>
+</tr>
+</tbody>
+</table>
+<h3 id="acceptance-criteria_4">Acceptance criteria</h3>
+<ul>
+<li>Stopping cron → maintainer paged within 20 min.</li>
+<li>Renaming the Play button's selector on a test page → <code>SELECTOR_BROKEN</code> to the maintainer, <strong>zero</strong> ops alerts.</li>
+<li>Blocking manifests for 10 targets at once → exactly <strong>one</strong> PLATFORM_WIDE alert.</li>
+<li>A P0 target fault is detected and alerted within 10 min in the monthly drill.</li>
+<li>Every alert message contains a working runbook link.</li>
+</ul>
+<hr />
+<h2 id="prd-10-tiered-probing-load-budget">PRD-10 · Tiered Probing &amp; Load Budget</h2>
+<p><code>Week 2 (T0 probe, blocking, safety) · Week 3 (surf sessions, adaptive intervals)</code> · <code>Changes how PRD-02/03/04/05 are scheduled</code></p>
+<h3 id="feature-overview_3">📋 Feature Overview</h3>
+<pre><code>Feature Name: Tiered probing — cheap probe first, full check on demand — with a hard load budget
+Feature Type: Scheduling + rate limiting (cross-cutting)
+Trigger:      scheduler cycles; T0 anomalies escalate to T1 immediately
+Summary:      Replaces &quot;full browser playback for every target every 10 min&quot; with a
+              cheap no-browser stream probe every 2 min plus fewer, smarter full
+              checks. Cuts requests ~80%, bandwidth ~90%, DRM licence requests ~65%,
+              and makes delivery failures visible in 2 min instead of 10. Enforces
+              hard limits so the monitor can never overload the platform or look
+              like abuse.
+</code></pre>
+<h3 id="why_1">Why</h3>
+<table>
+<thead>
+<tr>
+<th>Per day (30 channels)</th>
+<th>Before (full playback / 10 min)</th>
+<th>After (tiered)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full playback checks</td>
+<td>~4,300</td>
+<td>~1,400</td>
+</tr>
+<tr>
+<td>HTTP requests</td>
+<td>~650,000</td>
+<td>~125,000</td>
+</tr>
+<tr>
+<td><strong>DRM licence requests from one account</strong></td>
+<td><strong>~4,300</strong> 🚩</td>
+<td>~1,400</td>
+</tr>
+<tr>
+<td>Bandwidth</td>
+<td>~40 GB</td>
+<td>~4 GB</td>
+</tr>
+<tr>
+<td>Delivery-failure detection</td>
+<td>≤ 10 min</td>
+<td><strong>≤ 2 min</strong></td>
+</tr>
+<tr>
+<td>Black / silent / wrong-content detection</td>
+<td>≤ 10 min</td>
+<td>≤ 30 min (P0: ≤ 5 min)</td>
+</tr>
+</tbody>
+</table>
+<p>The trade-off is deliberate: delivery failures (stream down, stalled, CDN errors) are the most common and get faster. Picture and audio problems are found at the T1 cadence, or sooner when T0 escalates.</p>
+<h3 id="tiers">Tiers</h3>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>What</th>
+<th>Browser?</th>
+<th>Cadence</th>
+<th>Detects</th>
+<th>Cost per run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>T0 Stream probe</strong></td>
+<td>HTTP GET playlist(s) + HEAD newest segment, using tokens harvested by T1</td>
+<td>No</td>
+<td>Every 2 min (live); every 30 min (VOD P0/P1)</td>
+<td>Manifest 4xx/5xx, live stalled (sequence flat), segment missing/empty, playlist lag</td>
+<td>~3 requests, ~10 KB, <strong>no licence</strong></td>
+</tr>
+<tr>
+<td><strong>T1 Playback check</strong></td>
+<td>PRD-02 in a long-running surf session</td>
+<td>Yes</td>
+<td>P0: 5 min · P1: 30 min · P2: 60 min · <strong>or immediately on T0 anomaly</strong></td>
+<td>Everything in PRD-02 + token refresh for T0</td>
+<td>~40 requests (after blocking), ~2.5 MB, 1 licence</td>
+</tr>
+<tr>
+<td><strong>T2 Deep check</strong></td>
+<td>PRD-03 audio/subs + PRD-04 content (L1→L2→L3)</td>
+<td>Yes (same session)</td>
+<td>P0: every T1 · P1: hourly · P2: daily</td>
+<td>Silent/wrong audio, subs, wrong content</td>
+<td>T1 + track switches; vision AI only if L1/L2 inconclusive</td>
+</tr>
+<tr>
+<td><strong>T3 Catalog sweep</strong></td>
+<td>PRD-05</td>
+<td>Yes</td>
+<td>Nightly</td>
+<td>Dead VOD titles</td>
+<td>per PRD-05</td>
+</tr>
+</tbody>
+</table>
+<h3 id="t0-stream-probe-no-browser">T0 · Stream probe (no browser)</h3>
+<p><strong>Token harvesting:</strong> during every T1 run, <code>page.on("request")</code> records the playlist URL plus the headers/cookies the player used (signed query params, <code>Authorization</code>, CDN cookies) into <code>probe_tokens</code> with the capture time. T0 reuses them from the <strong>same VM IP</strong> with plain <code>requests</code>.</p>
+<p><strong>Checks (HLS):</strong>
+1. GET master playlist → 200, contains <code>#EXTM3U</code>.
+2. GET lowest-bandwidth media playlist → 200.
+3. Live: <code>#EXT-X-MEDIA-SEQUENCE</code> greater than last probe's value (if ≥ 1 target duration has passed). If present, <code>#EXT-X-PROGRAM-DATE-TIME</code> of the last segment is within <code>3 × target duration + 30 s</code> of now.
+4. HEAD (or ranged GET 0–1023) newest segment → 200/206, <code>Content-Length &gt; 0</code>.</p>
+<p><strong>Checks (DASH):</strong> GET MPD → 200; <code>publishTime</code> advancing for dynamic MPDs; HEAD the latest <code>SegmentTimeline</code> segment.</p>
+<p><strong>T0 results:</strong> <code>T0_OK</code>, <code>T0_MANIFEST_ERR</code>, <code>T0_LIVE_STALLED</code>, <code>T0_SEGMENT_ERR</code>, <code>T0_TOKEN_EXPIRED</code> (401/403 → schedule T1 to refresh; <strong>not</strong> a failure).</p>
+<pre><code class="language-python"># probe.py — core idea
+r = s.get(tok.master_url, headers=tok.headers, timeout=5)
+media = lowest_variant(r.text, base=tok.master_url)
+pl = s.get(media, headers=tok.headers, timeout=5).text
+seq = int(re.search(r&quot;#EXT-X-MEDIA-SEQUENCE:(\d+)&quot;, pl).group(1))
+seg = last_segment_url(pl, base=media)
+h = s.head(seg, headers=tok.headers, timeout=5)
+</code></pre>
+<h3 id="t1-long-running-channel-surf-sessions">T1 · Long-running channel-surf sessions</h3>
+<ul>
+<li><strong>Slots:</strong> <code>plan_screens − 1</code> persistent browser pages (default 3), each with its own recording display (<code>:99</code>, <code>:100</code>, <code>:101</code>) and PulseAudio sink.</li>
+<li><strong>Switching:</strong> navigate to the next target's URL <strong>inside the already-loaded app</strong> (SPA navigation via player URL or channel guide), with no full reload or login. The app shell and JS stay cached.</li>
+<li><strong>Recycle:</strong> full page reload every 2 h, or after any <code>MONITOR_ERROR</code>, or when Chrome memory &gt; 1.5 GB (leak guard).</li>
+<li><strong>Queue:</strong> a priority queue feeds slots. Order: escalations from T0 → P0 → P1 → P2 → P3. P0 is never blocked by lower tiers (BR-932).</li>
+</ul>
+<h3 id="request-blocking-applies-to-every-browser-page">Request blocking (applies to every browser page)</h3>
+<pre><code class="language-python">BLOCK = re.compile(r&quot;(google-analytics|googletagmanager|doubleclick|facebook\.net|&quot;
+                   r&quot;segment\.io|mixpanel|amplitude|clevertap|moengage|appsflyer|&quot;
+                   r&quot;conviva|npaw|youbora|/ads?/|/beacon|/telemetry)&quot;, re.I)
+def route(r):
+    if r.request.resource_type in (&quot;image&quot;, &quot;font&quot;) or BLOCK.search(r.request.url):
+        return r.abort()
+    return r.continue_()
+ctx.route(&quot;**/*&quot;, route)
+</code></pre>
+<ul>
+<li><strong>Never block:</strong> manifests, segments, licence, the player JS, auth/session APIs, subtitles. The per-platform allowlist overrides the blocklist.</li>
+<li>Blocking the platform's own analytics also keeps the monitor out of viewership numbers.</li>
+<li>Blocking the platform's QoE vendor (Conviva/NPAW) keeps synthetic plays out of their real-user data. Our OpenQoE (PRD-08) goes to our own worker and is not blocked.</li>
+</ul>
+<h3 id="forced-low-rendition">Forced low rendition</h3>
+<ul>
+<li><code>ctx.route("**/*.m3u8")</code>: on the <strong>master</strong> playlist, keep only the lowest-bandwidth <code>#EXT-X-STREAM-INF</code> variant plus all audio/subtitle renditions. For DASH, keep the lowest video <code>Representation</code>.</li>
+<li><strong>HD sample:</strong> once a day per P0/P1 target, run one T1 <strong>without</strong> the rewrite (catches failures that only affect high-bitrate renditions).</li>
+</ul>
+<h3 id="adaptive-intervals-jitter">Adaptive intervals &amp; jitter</h3>
+<ul>
+<li>After <strong>6 consecutive PASS</strong> at T1, the interval doubles, up to the cap (P1: 60 min, P2: 120 min). Any non-PASS (or any T0 anomaly) resets it to the base interval.</li>
+<li>Every scheduled run gets <strong>0–60 s random jitter</strong>. No synchronized bursts at :00.</li>
+</ul>
+<h3 id="ai-call-reduction">AI-call reduction</h3>
+<ul>
+<li><strong>Logo template match</strong> (OpenCV <code>matchTemplate</code> against <code>refs/&lt;channel&gt;.png</code>, threshold 0.8) as layer L2.5 before vision AI. Free; handles most "wrong channel" cases.</li>
+<li><strong>Verdict cache:</strong> one L3 vision verdict per <code>(target, EPG programme)</code>. Reuse it until the programme changes or a later check fails.</li>
+<li>Budget cap stays at 300 calls/day (BR-404); expected real usage is under 50/day.</li>
+</ul>
+<h3 id="load-safety">🛡️ Load safety</h3>
+<table>
+<thead>
+<tr>
+<th>Guard</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Concurrency cap</strong></td>
+<td><strong>BR-1001</strong> Never more than <code>plan_screens − 1</code> browser streams. T0 probes count separately: ≤ 2 in flight.</td>
+</tr>
+<tr>
+<td><strong>Request-rate cap</strong></td>
+<td><strong>BR-1002</strong> Global token bucket: ≤ <strong>2 req/s average, 10 burst</strong> across all tiers toward the platform's domains. Over budget → requests wait, never drop silently.</td>
+</tr>
+<tr>
+<td><strong>Daily budget</strong></td>
+<td><strong>BR-1003</strong> Daily caps: 2,000 T1 plays, 2,000 licence requests, 10 GB. At 80% → P3/P2 deferred; at 100% → only P0 runs, maintainer alerted.</td>
+</tr>
+<tr>
+<td><strong>Retry limit</strong></td>
+<td><strong>BR-1004</strong> Max 1 immediate retry per check (BR-001). Max <strong>12 runs per target per hour</strong>, all tiers combined.</td>
+</tr>
+<tr>
+<td><strong>Circuit breaker</strong></td>
+<td><strong>BR-1005</strong> On HTTP 429/503, or ≥ 5 connection errors in 1 min to a platform domain → <strong>open</strong> for 5 min (no requests to it), then 10 → 20 → 40 min (cap). One half-open trial request closes it on success. Runs during an open breaker are <code>BLOCKED_BACKOFF</code>, not FAIL. <em>Edge:</em> the incident still opens if T0 saw failures <strong>before</strong> the breaker tripped.</td>
+</tr>
+<tr>
+<td><strong>Overlap lock</strong></td>
+<td><strong>BR-1006</strong> One lock file per tier/slot; a new cycle skips (and logs <code>SKIPPED_OVERLAP</code>) if the previous one is still running.</td>
+</tr>
+<tr>
+<td><strong>Kill switch</strong></td>
+<td><strong>BR-1007</strong> <code>paused: true</code> in <code>control.yaml</code>, or Slack <code>/ottmon pause [minutes]</code>, stops all tiers within 1 cycle. The platform team gets the instruction in the approval email.</td>
+</tr>
+<tr>
+<td><strong>Catalog politeness</strong></td>
+<td><strong>BR-1008</strong> Sweep: ≥ 2 s between page loads (BR-504); prefer the content team's CSV.</td>
+</tr>
+<tr>
+<td><strong>Login cap</strong></td>
+<td><strong>BR-1009</strong> Full logins ≤ 3/day; lockout per BR-102.</td>
+</tr>
+<tr>
+<td><strong>Transparency</strong></td>
+<td><strong>BR-1010</strong> All requests carry the same browser UA (no spoofing beyond the real Chrome). The monitor's VM IP and account ID are given to the platform team in writing.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="other-business-rules">📐 Other business rules</h3>
+<ul>
+<li><strong>BR-1011</strong> A T0 anomaly on a target triggers T1 for that target <strong>within 1 min</strong>, ahead of the queue. Two consecutive T0 anomalies with no T1 confirmation (e.g. slots busy) still count toward SUSPECT → DOWN.</li>
+<li><strong>BR-1012</strong> A T0 token older than its expiry (from URL <code>exp=</code> param if present, else 25 min) → refresh via the next T1 on that target. Probing with known-expired tokens is not allowed.</li>
+<li><strong>BR-1013</strong> If the platform doesn't allow direct playlist probing in the approval, set <code>t0: false</code> globally. T1 cadence for P1 then falls back to 10 min and the daily budget is re-checked.</li>
+</ul>
+<h3 id="acceptance-criteria_5">Acceptance criteria</h3>
+<ul>
+<li>30 P1 channels for 24 h stay under every BR-1003 cap (verified from the budget counters).</li>
+<li>Killing the CDN for one test target (fault injection) is detected by T0 within 2 min and escalated to T1 within 1 min.</li>
+<li>Simulated 503s trip the breaker, and request volume to that domain drops to ≤ 1 per 5 min.</li>
+<li><code>/ottmon pause</code> stops all traffic within one cycle (verified in the HAR/network log).</li>
+</ul>
+<hr />
+<h2 id="prd-11-credentials-account-management">PRD-11 · Credentials &amp; Account Management</h2>
+<p><code>Phase 0 (decision + approval ask) · Week 1 (storage)</code> · <code>Security-critical</code></p>
+<h3 id="feature-overview_4">📋 Feature Overview</h3>
+<pre><code>Feature Name: Credential custody, account provisioning and session handling
+Feature Type: Security / ops
+Trigger:      account setup, every login, credential rotation, suspected leak
+Summary:      Defines who owns the monitoring account, where secrets live, how the
+              monitor logs in without a human, and how to work with no credentials
+              at all while waiting for access.
+</code></pre>
+<h3 id="options-ranked-decision-option-1-fallback-option-2">Options (ranked; decision = Option 1, fallback = Option 2)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Option</th>
+<th>Who holds secrets</th>
+<th>OTP handling</th>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1</strong> ✅</td>
+<td><strong>Platform-provisioned monitoring account</strong>: free subscription, fixed-OTP test number (or OTP off for this account), flagged internal</td>
+<td>Platform team, in <strong>their</strong> secret manager, injected into our VM</td>
+<td>Fixed OTP: no SMS automation</td>
+<td>No personal or card data; analytics and fraud exclusion built in; clean audit trail</td>
+<td>Needs the platform team</td>
+</tr>
+<tr>
+<td><strong>2</strong></td>
+<td><strong>Session-only</strong>: a human logs in once; only the saved session (<code>storageState</code>) is stored</td>
+<td>Session file on the VM</td>
+<td>Human enters OTP at bootstrap and on each expiry</td>
+<td>No password or OTP stored anywhere</td>
+<td>Human needed every few days/weeks</td>
+</tr>
+<tr>
+<td><strong>3</strong></td>
+<td><strong>Monitoring token / signed playback URLs</strong> from the platform for chosen targets</td>
+<td>Platform-issued token</td>
+<td>None</td>
+<td>No user login at all</td>
+<td>Misses login, home and entitlement flows</td>
+</tr>
+<tr>
+<td><strong>4</strong></td>
+<td><strong>Free/unauthenticated content only</strong></td>
+<td>None</td>
+<td>None</td>
+<td>Start today</td>
+<td>No paid content, no DRM entitlement, no login checks</td>
+</tr>
+<tr>
+<td><strong>5</strong></td>
+<td><strong>Platform runs the monitor</strong> on its own infra</td>
+<td>Platform</td>
+<td>Platform</td>
+<td>Credentials never leave them</td>
+<td>We lose direct operational control</td>
+</tr>
+<tr>
+<td>❌</td>
+<td>Personal or shared staff account; credentials in code, chat, Slack, <code>targets.yaml</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>Never</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Phasing:</strong> start building with <strong>Option 4</strong> (no credentials: public test streams + free content). Request <strong>Option 1</strong> in the approval email. Use <strong>Option 2</strong> if Option 1 is refused or slow.</p>
+<h3 id="storage">Storage</h3>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>How</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>✅ Production</td>
+<td>Cloud secret manager (AWS Secrets Manager / GCP Secret Manager / Azure Key Vault) read at runtime through the VM's IAM role. Nothing on disk; every read is audit-logged.</td>
+<td>From Week 1</td>
+</tr>
+<tr>
+<td>⚠️ Spike only</td>
+<td><code>.env</code> on the VM, <code>chmod 600</code>, owned by the <code>monitor</code> user, passed with <code>env_file</code>. Never in git, never baked into the image.</td>
+<td>Phase 0 only</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-python"># secrets.py — GCP example (AWS: boto3 secretsmanager.get_secret_value)
+from google.cloud import secretmanager
+def secret(name):
+    c = secretmanager.SecretManagerServiceClient()
+    return c.access_secret_version(name=f&quot;projects/{PROJECT}/secrets/{name}/versions/latest&quot;).payload.data.decode()
+</code></pre>
+<h3 id="session-handling-options-1-and-2">Session handling (Options 1 and 2)</h3>
+<ul>
+<li>The session file <code>state.json</code> is the <strong>most sensitive artifact</strong> (equivalent to a logged-in device). Store it on the VM's encrypted disk (cloud default), <code>chmod 600</code>, never copied into evidence, logs or backups.</li>
+<li><strong>Manual bootstrap (Option 2):</strong> <code>x11vnc</code> on the Xvfb display + noVNC, reachable <strong>only via SSH tunnel</strong> (<code>ssh -L 6080:localhost:6080 vm</code>). A human opens Chrome in the monitor's own profile, logs in, and the monitor saves <code>storageState</code>. noVNC stops after bootstrap.</li>
+<li><code>SESSION_EXPIRED</code> in Option 2 → alert the maintainer with the one-line re-bootstrap command. Content checks are <code>BLOCKED</code> until done (BR-003).</li>
+</ul>
+<h3 id="permissions-matrix">👥 Permissions matrix</h3>
+<pre><code>Action                        | Platform team | Maintainer | On-call | Monitor (system)
+------------------------------|---------------|------------|---------|-----------------
+Create/own monitoring account |      ✅       |     ❌     |   ❌    |       ❌
+Read password / OTP secret    |      ✅       |  ❌ (Opt 1)|   ❌    | ✅ runtime only
+Bootstrap session (Opt 2)     |      ✅       |     ✅     |   ❌    |       ❌
+Read state.json               |      ❌       |  ✅ (VM)   |   ❌    |       ✅
+Revoke all sessions           |      ✅       |     ✅     |   ❌    |       ❌
+Pause monitor (kill switch)   |      ✅       |     ✅     |   ✅    |       ❌
+</code></pre>
+<h3 id="business-rules_6">📐 Business Rules</h3>
+<ul>
+<li><strong>BR-1101</strong> Credentials, OTPs and session tokens never appear in code, config files, chat, Slack, tickets, screenshots, HAR files or logs. A CI grep check blocks any commit containing the account identifier or token patterns.</li>
+<li><strong>BR-1102</strong> The monitoring account is dedicated: no human watches on it and it is shared with no other tool. Concurrent-stream conflicts then always mean a monitor bug or a compromise.</li>
+<li><strong>BR-1103</strong> No payment instrument tied to a person. Option 1: comped by the platform. Otherwise: company card, with the billing contact in the README.</li>
+<li><strong>BR-1104</strong> <strong>Rotation:</strong> rotate the password/test-number OTP, and re-bootstrap the session, when anyone with access leaves, and at least every 90 days.</li>
+<li><strong>BR-1105</strong> <strong>Leak response</strong> (runbook <code>#credential-leak</code>): (1) "Sign out of all devices" on the account; (2) rotate secrets; (3) delete <code>state.json</code> and HAR evidence from the window; (4) re-bootstrap; (5) tell the platform team. Target: done within 1 h.</li>
+<li><strong>BR-1106</strong> Unexpected <strong>"too many devices"</strong> or a login from an unknown location (if the platform shows it) → treat as a possible compromise → BR-1105.</li>
+<li><strong>BR-1107</strong> T0 probe tokens (PRD-10) are short-lived and memory/SQLite only, purged after expiry; never exported in alerts.</li>
+<li><strong>BR-1108</strong> Every target has <code>auth: required | none</code>. With no account configured, only <code>auth: none</code> targets run, so the system is useful from day 1 (Option 4).</li>
+</ul>
+<h3 id="asks-for-the-platform-approval-email">Asks for the platform approval email</h3>
+<ol>
+<li>Written approval for automated monitoring, including <strong>direct playlist probing (T0)</strong>.</li>
+<li><strong>Monitoring account</strong> (Option 1): comped subscription, fixed-OTP test number or OTP off, flagged internal.</li>
+<li><strong>Whitelist</strong> the VM IP + account in bot/fraud detection; <strong>exclude from analytics and ads</strong>.</li>
+<li>Read access to any <strong>real-user analytics</strong> (Conviva / NPAW / Mux), or interest in OpenQoE in the production player (PRD-08 Phase 2).</li>
+<li>A named <strong>escalation contact</strong> for DRM/CDN/encoder issues and the <strong>release calendar / deploy webhook</strong> (PRD-09 §6).</li>
+<li>Our load commitments (PRD-10): <strong>max 3 concurrent streams, &lt; 2 req/s, automatic back-off on errors, a kill switch they can trigger</strong>, VM IP and account ID disclosed.</li>
+</ol>
+<h3 id="acceptance-criteria_6">Acceptance criteria</h3>
+<ul>
+<li><code>grep -r</code> across the repo, evidence folder and logs finds no account identifier, password, OTP or token.</li>
+<li>Rotating the secret in the secret manager takes effect on the next login with no redeploy.</li>
+<li>Leak drill: BR-1105 completed end-to-end in ≤ 1 h.</li>
+<li>With no account configured, <code>auth: none</code> targets run and alert normally.</li>
+</ul>
+<hr />
+<h2 id="stack">Stack</h2>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Pick</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Language</td>
+<td>Python 3.12</td>
+</tr>
+<tr>
+<td>Browser</td>
+<td>Playwright (Python) + Google Chrome (<code>channel="chrome"</code>, for Widevine)</td>
+</tr>
+<tr>
+<td>Display / audio</td>
+<td>Xvfb + PulseAudio null sink</td>
+</tr>
+<tr>
+<td>Recording + detection</td>
+<td>ffmpeg <code>x11grab</code> + <code>pulse</code> → <code>blackdetect</code>, <code>freezedetect</code>, <code>silencedetect</code></td>
+</tr>
+<tr>
+<td>Player state</td>
+<td><code>page.evaluate</code> on <code>&lt;video&gt;</code> + <code>page.on("response")</code></td>
+</tr>
+<tr>
+<td>QoE telemetry</td>
+<td><strong>OpenQoE SDK (injected) → Go worker → Alloy → Mimir/Loki/Tempo → Grafana</strong></td>
+</tr>
+<tr>
+<td>Audio language</td>
+<td>faster-whisper (small, CPU)</td>
+</tr>
+<tr>
+<td>Content check</td>
+<td>Vision LLM API, anomalies/samples only</td>
+</tr>
+<tr>
+<td>Scheduling</td>
+<td>cron + priority queue feeding persistent surf sessions (PRD-10)</td>
+</tr>
+<tr>
+<td>Cheap probe (T0)</td>
+<td><code>requests</code> against playlists with tokens harvested from the browser (PRD-10)</td>
+</tr>
+<tr>
+<td>Rate limiting</td>
+<td>Token bucket + circuit breaker + daily budget counters in SQLite (PRD-10)</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td>Cloud secret manager via VM IAM role; <code>.env</code> only for the spike (PRD-11)</td>
+</tr>
+<tr>
+<td>Session bootstrap</td>
+<td>x11vnc + noVNC over SSH tunnel (PRD-11, Option 2)</td>
+</tr>
+<tr>
+<td>Heartbeat</td>
+<td>healthchecks.io (PRD-09)</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td>SQLite (→ Postgres with multiple workers)</td>
+</tr>
+<tr>
+<td>Incident alerts</td>
+<td>Slack / Telegram webhook from our state machine</td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>Uptime Kuma (Week 1) → Grafana (Week 2+)</td>
+</tr>
+<tr>
+<td>OTP</td>
+<td>Gmail API or SMS Forwarder → webhook</td>
+</tr>
+<tr>
+<td>Packaging</td>
+<td>Docker + docker compose</td>
+</tr>
+<tr>
+<td>Infra</td>
+<td>Monitor VM: 4 vCPU / 8 GB, Mumbai · OpenQoE VM: 2 vCPU / 8 GB (or one 8 vCPU / 16 GB VM)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="implementation-plan">Implementation Plan</h2>
+<h3 id="phase-0-day-12-spike-approvals">Phase 0 · Day 1–2 · Spike &amp; approvals</h3>
+<ul>
+<li><input type="checkbox" class="tk"> Email the platform team with all 6 asks from PRD-11 (approval incl. T0 probing, monitoring account with fixed OTP, whitelist + analytics/ads exclusion, analytics access, escalation contact + release feed, load commitments + kill switch)</li>
+<li><input type="checkbox" class="tk"> Build with <strong>no credentials</strong> first: <code>auth: none</code> targets (public test streams + free content) (BR-1108)</li>
+<li><input type="checkbox" class="tk"> Ask: do you use Conviva / NPAW / Mux / Bitmovin analytics? Request read access</li>
+<li><input type="checkbox" class="tk"> Dedicated subscription account + note the screen limit</li>
+<li><input type="checkbox" class="tk"> VM in Mumbai region, Docker installed</li>
+<li><input type="checkbox" class="tk"> Chrome (<code>channel="chrome"</code>) on Xvfb plays one DRM title</li>
+<li><input type="checkbox" class="tk"> ffmpeg x11grab clip shows real frames (not black) → decides BR-205</li>
+<li><input type="checkbox" class="tk"> Saved storageState survives 24 h</li>
+<li><input type="checkbox" class="tk"> Identify the player library (Shaka / hls.js / Video.js / custom)</li>
+<li><input type="checkbox" class="tk"> <strong>OpenQoE spike:</strong> <code>docker compose up</code> the stack, inject the SDK into one platform page with <code>bypass_csp=True</code>, see events in Grafana</li>
+</ul>
+<h3 id="week-1-auth-basic-probe-alerts">Week 1 · Auth + basic probe + alerts</h3>
+<ul>
+<li><input type="checkbox" class="tk"> Repo + Dockerfile + docker-compose (monitor + uptime-kuma)</li>
+<li><input type="checkbox" class="tk"> <code>targets.yaml</code> with 10 priority channels</li>
+<li><input type="checkbox" class="tk"> <code>auth.py</code>: session check, login + OTP fetch (PRD-01)</li>
+<li><input type="checkbox" class="tk"> <code>check.py</code>: open → play → JS samples → BR-201/203</li>
+<li><input type="checkbox" class="tk"> <code>store.py</code>: SQLite schema (PRD-06)</li>
+<li><input type="checkbox" class="tk"> State machine + Slack alert + Kuma push</li>
+<li><input type="checkbox" class="tk"> Evidence bundle with HAR sanitising</li>
+<li><input type="checkbox" class="tk"> cron live on 10 channels (shadow mode)</li>
+<li><input type="checkbox" class="tk"> <strong>Heartbeat to healthchecks.io + disk guard + NTP (PRD-09 §1)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Secrets via cloud secret manager; CI grep check (PRD-11)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Load safety: concurrency cap, token bucket, retry cap, overlap lock, kill switch (PRD-10 BR-1001…1007)</strong></li>
+<li><input type="checkbox" class="tk"> <strong><code>severity</code> in targets.yaml; slot allocation by tier (PRD-09 §4)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>ADR-001 build-vs-buy and ADR-005 account agreement written</strong></li>
+</ul>
+<h3 id="week-2-eval-harness-full-playback-openqoe">Week 2 · Eval harness + full playback + OpenQoE</h3>
+<ul>
+<li><input type="checkbox" class="tk"> ffmpeg recording + black/freeze/silence detectors</li>
+<li><input type="checkbox" class="tk"> Live rules BR-206/207/208</li>
+<li><input type="checkbox" class="tk"> Refactor to pure <code>decide()</code> (BR-701)</li>
+<li><input type="checkbox" class="tk"> Fault-injection scripts → golden set v1</li>
+<li><input type="checkbox" class="tk"> <code>run_eval.py</code> with gates</li>
+<li><input type="checkbox" class="tk"> <strong><code>qoe.py</code>: vendor the SDK at a pinned commit, injection shim, flush (PRD-08)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>OpenQoE stack on its own VM; worker firewall allowlist (BR-808)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Grafana: target filter, run_id trace link in alerts, trend alerts → #ott-qoe-trends</strong></li>
+<li><input type="checkbox" class="tk"> PRD-02 detectors pass eval → alerting</li>
+<li><input type="checkbox" class="tk"> <strong><code>pages.py</code> page objects + fallback chains + <code>SELECTOR_BROKEN</code> (PRD-09 §2)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Cross-target correlation → <code>PLATFORM_WIDE</code> (PRD-09 §3)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>T0 stream probe + token harvesting + escalation to T1 (PRD-10)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Request blocking + forced low rendition + daily HD sample (PRD-10)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Circuit breaker + daily budget counters (PRD-10 BR-1003/1005)</strong></li>
+<li><input type="checkbox" class="tk"> Scale to 30 priority channels</li>
+</ul>
+<h3 id="week-3-audio-subtitles-ai">Week 3 · Audio, subtitles, AI</h3>
+<ul>
+<li><input type="checkbox" class="tk"> Track listing via player API + UI fallback</li>
+<li><input type="checkbox" class="tk"> Silence per track + faster-whisper language ID</li>
+<li><input type="checkbox" class="tk"> Subtitle load + activeCues checks</li>
+<li><input type="checkbox" class="tk"> Content check L1/L2</li>
+<li><input type="checkbox" class="tk"> Vision LLM L3 + JSON contract + budget cap</li>
+<li><input type="checkbox" class="tk"> Golden set v2 (lang + wrong content + hard negatives)</li>
+<li><input type="checkbox" class="tk"> <strong>Persistent channel-surf sessions + priority queue (PRD-10 T1)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Adaptive intervals + jitter; logo template match + verdict cache (PRD-10)</strong></li>
+<li><input type="checkbox" class="tk"> PRD-03/04 pass eval → alerting</li>
+</ul>
+<h3 id="week-4-catalog-hardening-handover">Week 4 · Catalog + hardening + handover</h3>
+<ul>
+<li><input type="checkbox" class="tk"> Catalog import/crawl + nightly rotation</li>
+<li><input type="checkbox" class="tk"> Morning digest (BR-502)</li>
+<li><input type="checkbox" class="tk"> 7-day shadow review → threshold tuning</li>
+<li><input type="checkbox" class="tk"> Remove Uptime Kuma once Grafana has run 1 week without gaps</li>
+<li><input type="checkbox" class="tk"> <strong><code>runbook.md</code> per failure class, linked from every alert (PRD-09 §7)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Monitor Health SLO panel + first fault-injection drill (PRD-09 §5)</strong></li>
+<li><input type="checkbox" class="tk"> <strong>Release coupling: smoke test + eval on platform deploy (PRD-09 §6)</strong></li>
+<li><input type="checkbox" class="tk"> Ownership named in README; weekly review scheduled</li>
+<li><input type="checkbox" class="tk"> <strong>Leak drill (BR-1105) + pause drill (BR-1007) + 24 h budget verification (BR-1003)</strong></li>
+<li><input type="checkbox" class="tk"> Handover demo with live fault injection</li>
+<li><input type="checkbox" class="tk"> Present the PRD-08 Phase 2 proposal (SDK in the production player)</li>
+</ul>
+<h3 id="repo-layout">Repo layout</h3>
+<pre><code>ott-monitor/
+├── Dockerfile              # playwright/python base + chrome + xvfb + pulseaudio + ffmpeg
+├── docker-compose.yml      # monitor (+ uptime-kuma in week 1)
+├── openqoe/                # git submodule of openqoe-dev at pinned SHA (stack compose lives here)
+├── vendor/
+│   ├── openqoe-sdk.js      # built SDK bundle from the pinned SHA
+│   └── OPENQOE_VERSION
+├── crontab
+├── targets.yaml
+├── .env.example            # creds, webhooks, OPENQOE_WORKER_URL (real .env never committed)
+├── check.py                # entry: python check.py --target star-sports-1
+├── auth.py                 # PRD-01
+├── record.py               # ffmpeg + detectors (PRD-02/03)
+├── decide.py               # pure decision rules — eval replays this
+├── ai.py                   # whisper + vision LLM (PRD-03/04)
+├── qoe.py                  # OpenQoE injection + flush (PRD-08)
+├── store.py                # sqlite + state machine + alerts (PRD-00/06)
+├── correlate.py            # PLATFORM_WIDE grouping (PRD-09 §3)
+├── probe.py                # T0 no-browser stream probe (PRD-10)
+├── surf.py                 # persistent T1 sessions + priority queue (PRD-10)
+├── budget.py               # token bucket, circuit breaker, daily caps, kill switch (PRD-10)
+├── secrets.py              # secret-manager reads (PRD-11)
+├── control.yaml            # paused: false  ← kill switch (BR-1007)
+├── refs/                   # channel logo templates (PRD-10 AI reduction)
+├── pages.py                # ALL selectors + fallback chains (PRD-09 §2)
+├── sweep.py                # PRD-05
+├── runbook.md              # one section per failure class (PRD-09 §7)
+├── docs/adr/               # 001-build-vs-buy.md ... (PRD-09 §8)
+└── eval/
+    ├── inject/             # fault-injection scripts
+    ├── golden/
+    └── run_eval.py         # PRD-07
+</code></pre>
+<h3 id="targetsyaml-example"><code>targets.yaml</code> example</h3>
+<pre><code class="language-yaml">account:
+  plan_screens: 4
+  licence_url_pattern: &quot;**/widevine/**&quot;
+heartbeat_url: https://hc-ping.com/&lt;uuid&gt;
+load:                           # PRD-10
+  t0: true                      # false if direct playlist probing isn't approved (BR-1013)
+  req_per_s: 2
+  burst: 10
+  daily: { t1_plays: 2000, licences: 2000, gb: 10 }
+  force_low_rendition: true
+defaults: { interval_min: 30, watch_s: 25, skip_s: 0, qoe: true, severity: P2, auth: required }
+targets:
+  - id: star-sports-1
+    type: live
+    url: https://platform.example/live/star-sports-1
+    severity: P1                # auto-promoted to P0 during EPG event windows (BR-931)
+    interval_min: 10
+    priority: 1
+    expected:
+      content_id: &quot;ch_1021&quot;
+      channel_name: &quot;Star Sports 1&quot;
+      audio: [hi, en]
+      allowed_langs: [hi, en]
+      subs: []
+      epg_ref: &quot;star-sports-1&quot;
+  - id: movie-pushpa-2
+    type: vod
+    url: https://platform.example/movie/pushpa-2
+    severity: P3
+    skip_s: 10
+    expected: { title: &quot;Pushpa 2&quot;, audio: [te, hi, ta], subs: [en] }
+  - id: control-bipbop          # control stream (BR-004), no credentials (BR-1108)
+    type: live
+    auth: none
+    url: https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8
+    severity: P1
+</code></pre>
+<h3 id="dockerfile-essentials">Dockerfile essentials</h3>
+<pre><code class="language-dockerfile">FROM mcr.microsoft.com/playwright/python:v1.49.0-jammy
+RUN apt-get update &amp;&amp; apt-get install -y xvfb pulseaudio ffmpeg &amp;&amp; rm -rf /var/lib/apt/lists/*
+RUN playwright install chrome
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt   # playwright, faster-whisper, pyyaml, requests, rapidfuzz
+COPY . .
+CMD [&quot;sh&quot;,&quot;-c&quot;,&quot;Xvfb :99 -screen 0 1280x720x24 &amp; pulseaudio -D --exit-idle-time=-1 &amp;&amp; pactl load-module module-null-sink sink_name=mon &amp;&amp; cron -f&quot;]
+</code></pre>
+<h3 id="building-the-vendored-sdk">Building the vendored SDK</h3>
+<pre><code class="language-bash">git submodule add https://github.com/openqoe/openqoe-dev openqoe
+cd openqoe &amp;&amp; git checkout &lt;PINNED_SHA&gt;
+cd sdk &amp;&amp; npm install &amp;&amp; npm run build &amp;&amp; npm test
+cp dist/&lt;browser-bundle&gt;.js ../../vendor/openqoe-sdk.js     # pick the browser/UMD build
+echo &lt;PINNED_SHA&gt; &gt; ../../vendor/OPENQOE_VERSION
+cd .. &amp;&amp; docker compose up -d                                # worker + Alloy + Mimir/Loki/Tempo + Grafana
+</code></pre>
+<h3 id="crontab">Crontab</h3>
+<pre><code>*/10 * * * *    cd /app &amp;&amp; python check.py --priority 1
+*/30 * * * *    cd /app &amp;&amp; python check.py --priority 2 &amp;&amp; python auth.py --session-check
+0 6,14,22 * * * cd /app &amp;&amp; python auth.py --full-login
+0 1 * * *       cd /app &amp;&amp; python sweep.py
+0 9 * * *       cd /app &amp;&amp; python store.py --digest
+</code></pre>
+<hr />
+<h2 id="skills">Skills</h2>
+<p><strong>Found in the catalog:</strong> <code>business-logic-dev</code> (used to structure these PRDs). There's no skill specific to OTT monitoring, video QA or detector evaluation.</p>
+<p><strong>Installed and used during build:</strong> <code>playwright-expert</code> · <code>python-pro</code> · <code>monitoring-expert</code> · <code>sre-engineer</code> · <code>test-master</code> · <code>debugging-wizard</code> · <code>devops-engineer</code>.</p>
+<p><strong>Please upload:</strong>
+- <strong>Evaluation skills:</strong> the scoring rubric and QA sign-off steps → plug into PRD-07.
+- <strong>Past incident list / QA test cases</strong> for the platform → day-1 golden-set positives.
+- <strong>Platform specifics:</strong> player library, login method, screen limit, channel list / EPG source.</p></main></div>
+<script>
+const side=document.getElementById('side');
+const hs=[...document.querySelectorAll('main h2')];
+hs.forEach(h=>{const a=document.createElement('a');a.href='#'+h.id;a.textContent=h.textContent;side.appendChild(a)});
+const links=[...side.querySelectorAll('a')];
+addEventListener('scroll',()=>{let c=hs[0];for(const h of hs)if(h.getBoundingClientRect().top<120)c=h;links.forEach(a=>a.classList.toggle('on',a.hash==='#'+c.id))});
+document.querySelectorAll('pre').forEach(p=>{const b=document.createElement('button');b.className='cp';b.textContent='Copy';b.onclick=async()=>{try{await navigator.clipboard.writeText(p.innerText.replace(/Copy$/,''));b.textContent='Copied'}catch(e){b.textContent='Select & copy'}setTimeout(()=>b.textContent='Copy',1500)};p.appendChild(b)});
+const bx=[...document.querySelectorAll('input.tk')],K='ottmon-prd-v2';let s=[];try{s=JSON.parse(localStorage.getItem(K)||'[]')}catch(e){}
+bx.forEach((c,i)=>{c.checked=!!s[i];c.onchange=u});
+function u(){const v=bx.map(c=>c.checked);try{localStorage.setItem(K,JSON.stringify(v))}catch(e){}const n=v.filter(Boolean).length;document.getElementById('bar').style.width=(100*n/bx.length)+'%';document.getElementById('pct').textContent='Plan: '+n+' / '+bx.length+' done'}u();
+</script></body></html>

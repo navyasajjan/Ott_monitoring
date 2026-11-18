@@ -1,0 +1,21 @@
+# OTT monitor POC: Chrome (with Widevine DRM) on Xvfb, PulseAudio null sink, ffmpeg.
+# Build:  docker build -t ott-monitor-poc .
+# Run:    see CLAUDE.md "Commands" (needs --shm-size=1g and the runs/ + secrets/ volumes)
+FROM mcr.microsoft.com/playwright/python:v1.49.1-noble
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xvfb pulseaudio ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+
+# Google Chrome stable, not the bundled Chromium: Chromium has no Widevine, so DRM streams fail.
+RUN playwright install chrome
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY check.py inject.py targets.yaml entrypoint.sh ./
+RUN chmod 755 entrypoint.sh && mkdir -p runs secrets && chown -R pwuser:pwuser /app
+
+USER pwuser
+ENTRYPOINT ["./entrypoint.sh"]
+CMD ["python", "check.py"]

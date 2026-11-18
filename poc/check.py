@@ -1,0 +1,451 @@
+"""OTT stream monitor POC: open a stream, watch it, decide PASS/FAIL, alert Slack.
+
+Usage:
+    python check.py                    # check every target, control stream first
+    python check.py --target NAME      # check one target
+    python check.py --no-alert         # dry run, print only
+    python check.py --login NAME       # log in by hand once, save the session
+
+Kill switch: create runs/PAUSE (or stop the cron job).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import urllib.request
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from playwright.async_api import Page, Playwright
+
+ROOT = Path(__file__).resolve().parent
+RUNS = ROOT / "runs"
+STATE_FILE = RUNS / "state.json"
+LOCK_FILE = RUNS / ".lock"
+PAUSE_FILE = RUNS / "PAUSE"
+VIEW_W, VIEW_H = 1280, 720
+HARNESS_URL = "http://monitor.local/player.html"
+
+# Thresholds (PRD-02). Change them only together with tests/test_decide.py.
+START_TIMEOUT_S = 15
+STALL_MAX_S = 3
+STALL_MAX_RATIO = 0.05
+FROZEN_S = 4
+LIVE_FLAT_S = 20
+BLACK_S = 4
+SILENCE_S = 5
+
+# Plays a raw .m3u8 in Chrome (which has no native HLS) for public test streams.
+HARNESS_HTML = """<!doctype html><html><body style="margin:0;background:#000">
+<video id="v" autoplay playsinline style="width:100vw;height:100vh;display:block"></video>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script>
+const v = document.getElementById('v');
+const hls = new Hls({liveDurationInfinity: true});
+hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) window.__fatal = d.details; });
+hls.loadSource(__SRC__); hls.attachMedia(v); v.play().catch(() => {});
+</script></body></html>"""
+
+SAMPLE_JS = """() => {
+  const v = document.querySelector('video');
+  if (!v) return null;
+  const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+  return {
+    t: v.currentTime, paused: v.paused, ended: v.ended, rs: v.readyState,
+    err: v.error ? 'MEDIA_ERR_' + v.error.code : (window.__fatal || null),
+    seek_end: v.seekable.length ? v.seekable.end(v.seekable.length - 1) : null,
+    frames: q.totalVideoFrames ?? null, h: v.videoHeight,
+  };
+}"""
+
+RECT_JS = """() => {
+  const v = document.querySelector('video');
+  const r = v ? v.getBoundingClientRect() : {x: 0, y: 0, width: innerWidth, height: innerHeight};
+  return {x: r.x, y: r.y, w: r.width, h: r.height,
+          ox: screenX, oy: screenY + (outerHeight - innerHeight)};
+}"""
+
+# A fault hook is called with phase "setup" (before load) and "playing" (first frame seen).
+FaultHook = Callable[["Page", str], Awaitable[None]]
+
+
+@dataclass
+class Verdict:
+    """Outcome of one check."""
+
+    ok: bool
+    reasons: list[str] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- rules
+
+
+def decide(
+    samples: list[dict[str, Any]],
+    black_s: float,
+    silence_s: float | None,
+    *,
+    live: bool = False,
+    expect_audio: bool = True,
+    skip_s: float = 0,
+) -> Verdict:
+    """Turn 1 s player samples and ffmpeg detector output into PASS/FAIL.
+
+    Each sample is the SAMPLE_JS result plus "ts" (seconds since load), or
+    {"ts": ...} alone when no <video> exists yet. Pure function: unit tested.
+    """
+    reasons: list[str] = []
+    errs = [s["err"] for s in samples if s.get("err")]
+    started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), None)
+    stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "silence_s": silence_s}
+
+    if errs:
+        reasons.append(f"PLAYER_ERROR:{errs[0]}")
+    if started is None or started > START_TIMEOUT_S:
+        reasons.append("NO_START")
+        return Verdict(False, reasons, stats)
+
+    watched = [s for s in samples if s["ts"] >= started + skip_s and "t" in s]
+    stall_max = stall_total = frozen_max = flat_max = 0.0
+    if watched:
+        prev = watched[0]
+        last_move = last_frame = last_edge = prev["ts"]
+        for s in watched[1:]:
+            dt = s["ts"] - prev["ts"]
+            moving = s["t"] - prev["t"] > 0.05
+            if moving or s["paused"] or s["ended"]:
+                last_move = s["ts"]
+            else:
+                stall_total += dt
+            if s["frames"] is None or s["frames"] != prev["frames"] or not moving:
+                last_frame = s["ts"]  # frames only "freeze" while time still advances
+            if s["seek_end"] is None or s["seek_end"] != prev["seek_end"]:
+                last_edge = s["ts"]
+            stall_max = max(stall_max, s["ts"] - last_move)
+            frozen_max = max(frozen_max, s["ts"] - last_frame)
+            flat_max = max(flat_max, s["ts"] - last_edge)
+            prev = s
+        span = watched[-1]["ts"] - watched[0]["ts"]
+        stats.update(stall_max_s=stall_max, stall_total_s=stall_total, frozen_s=frozen_max)
+        if stall_max > STALL_MAX_S or (span and stall_total / span > STALL_MAX_RATIO and stall_total > 1):
+            reasons.append("BUFFERING")
+        if frozen_max >= FROZEN_S:
+            reasons.append("FROZEN")
+        if live and flat_max >= LIVE_FLAT_S:
+            reasons.append("LIVE_STALLED")
+        if live and watched[-1]["ended"]:
+            reasons.append("LIVE_ENDED")
+
+    if black_s >= BLACK_S:
+        reasons.append("BLACK")
+    if expect_audio and silence_s is not None and silence_s >= SILENCE_S:
+        reasons.append("AUDIO_SILENT")
+    return Verdict(not reasons, reasons, stats)
+
+
+# --------------------------------------------------------------------------- ffmpeg
+
+
+def linux_capture() -> bool:
+    """True inside the Docker image: Xvfb + PulseAudio, so ffmpeg records screen + sound."""
+    return sys.platform.startswith("linux") and bool(os.getenv("DISPLAY")) and bool(shutil.which("ffmpeg"))
+
+
+async def run(*cmd: str) -> str:
+    """Run a command and return its stderr (ffmpeg writes everything there)."""
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    _, err = await proc.communicate()
+    return err.decode(errors="replace")
+
+
+def longest(log: str, kind: str, total: float) -> float:
+    """Longest black/silence period in an ffmpeg detector log (an open period runs to the end)."""
+    best, start = 0.0, None
+    for key, val in re.findall(rf"{kind}_(start|end|duration):\s*(-?[\d.]+)", log):
+        if key == "start":
+            start = float(val)
+        elif key == "duration":
+            best, start = max(best, float(val)), None
+    if start is not None:
+        best = max(best, total - start)
+    return best
+
+
+async def detect(clip: Path, rect: dict[str, float], skip: float, has_audio: bool) -> tuple[float, float | None]:
+    """Return (longest black seconds inside the video area, longest silence seconds or None)."""
+    w, h = int(rect["w"]) // 2 * 2, int(rect["h"]) // 2 * 2
+    crop = f"crop={w}:{h}:{int(rect['x'])}:{int(rect['y'])}"
+    cmd = ["ffmpeg", "-hide_banner", "-ss", f"{skip:.2f}", "-i", str(clip),
+           "-vf", f"{crop},blackdetect=d=1:pic_th=0.98"]
+    cmd += ["-af", "silencedetect=n=-50dB:d=1"] if has_audio else ["-an"]
+    log = await run(*cmd, "-f", "null", "-")
+    (clip.parent / "ffmpeg.log").write_text(log, encoding="utf-8")
+    times = re.findall(r"time=(\d+):(\d+):([\d.]+)", log)  # last progress line = clip length
+    total = int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
+    silence = longest(log, "silence", total) if has_audio else None
+    return longest(log, "black", total), silence
+
+
+# --------------------------------------------------------------------------- one check
+
+
+async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | None = None) -> tuple[Verdict, Path]:
+    """Open one target, watch it for window_s, and decide. Evidence goes to runs/<time>_<name>/."""
+    out = RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
+    out.mkdir(parents=True, exist_ok=True)
+    capture = linux_capture()
+    state = Path(os.getenv("STATE_PATH", "secrets/state.json"))
+
+    browser = await pw.chromium.launch(
+        channel=os.getenv("CHROME_CHANNEL", "chrome"),  # real Chrome: Widevine DRM; bundled Chromium has none
+        headless=os.getenv("HEADLESS") == "1",
+        ignore_default_args=["--mute-audio"],
+        args=["--autoplay-policy=no-user-gesture-required", "--disable-dev-shm-usage",
+              "--kiosk", f"--window-size={VIEW_W},{VIEW_H}", "--window-position=0,0"],
+    )
+    ctx = await browser.new_context(
+        viewport={"width": VIEW_W, "height": VIEW_H},
+        storage_state=str(state) if target["kind"] == "page" and state.exists() else None,
+        record_video_dir=None if capture else str(out / "pwvideo"),
+        record_video_size={"width": VIEW_W, "height": VIEW_H},
+    )
+    page = await ctx.new_page()
+    net_errors: list[str] = []
+    page.on("response", lambda r: net_errors.append(f"{r.status} {r.url[:120]}")
+            if r.status >= 400 and re.search(r"\.(m3u8|mpd)|licen[cs]e|widevine", r.url, re.I) else None)
+
+    samples: list[dict[str, Any]] = []
+    rec: asyncio.Task[str] | None = None
+    t0 = time.monotonic()
+    try:
+        if fault:
+            await fault(page, "setup")
+        if target["kind"] == "hls":
+            html = HARNESS_HTML.replace("__SRC__", json.dumps(target["url"]))
+            await page.route(HARNESS_URL, lambda r: r.fulfill(content_type="text/html", body=html))
+            await page.goto(HARNESS_URL)
+        else:
+            await page.goto(target["url"], wait_until="domcontentloaded")
+            for sel in target.get("dismiss_selectors", []):
+                if await page.locator(sel).is_visible():
+                    await page.locator(sel).click()
+            if target.get("play_selector"):
+                await page.locator(target["play_selector"]).click(timeout=10_000)
+
+        if capture:  # screen + audio, same 1280x720 Xvfb display Chrome is drawing on
+            rec = asyncio.create_task(run(
+                "ffmpeg", "-y", "-hide_banner", "-f", "x11grab", "-video_size", f"{VIEW_W}x{VIEW_H}",
+                "-framerate", "15", "-i", os.environ["DISPLAY"], "-f", "pulse", "-i",
+                os.getenv("PULSE_SOURCE", "default"), "-t", str(target["window_s"]),
+                "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(out / "clip.mp4")))
+        rec_start = time.monotonic() - t0
+
+        fired = False
+        for _ in range(int(target["window_s"])):
+            s = await page.evaluate(SAMPLE_JS) or {}
+            s["ts"] = round(time.monotonic() - t0, 2)
+            samples.append(s)
+            if fault and not fired and (s.get("t") or 0) > 0:
+                fired = True
+                await fault(page, "playing")
+            await asyncio.sleep(max(0.0, 1 - (time.monotonic() - t0 - s["ts"])))  # sampling interval
+
+        await page.screenshot(path=str(out / "shot.png"))
+        rect = await page.evaluate(RECT_JS)
+    finally:
+        await ctx.close()
+        await browser.close()
+
+    if rec:  # ffmpeg clip starts at rec_start
+        await rec
+        clip, clip_t0, has_audio = out / "clip.mp4", rec_start, True
+        rect = {**rect, "x": rect["x"] + rect["ox"], "y": rect["y"] + rect["oy"]}
+    else:  # Windows/macOS dev box: Playwright video, no audio, starts at page creation (~t0)
+        clip = next((out / "pwvideo").glob("*.webm"))
+        clip_t0, has_audio = 0.0, False
+
+    # Only judge black/silence from the first frame on (loading spinners are not outages).
+    started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), clip_t0)
+    skip = max(0.0, started - clip_t0 + target.get("skip_s", 0))
+    black, silence = await detect(clip, rect, skip, has_audio)
+    v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
+               skip_s=target.get("skip_s", 0))
+    if net_errors:
+        v.stats["net_errors"] = net_errors[:5]
+    (out / "samples.json").write_text(json.dumps(samples, indent=1), encoding="utf-8")
+    (out / "result.json").write_text(json.dumps(asdict(v), indent=1), encoding="utf-8")
+    if v.ok:  # keep disk small: clips are only evidence for failures
+        shutil.rmtree(out / "pwvideo", ignore_errors=True)
+        (out / "clip.mp4").unlink(missing_ok=True)
+    elif not rec:
+        shutil.move(str(clip), out / "clip.webm")
+    return v, out
+
+
+async def check_target(pw: Playwright, target: dict[str, Any]) -> tuple[Verdict, Path]:
+    """One check plus one immediate retry on FAIL (BR-001)."""
+    v, out = await check_once(pw, target)
+    if not v.ok:
+        print(f"  {target['name']}: FAIL {v.reasons}, retrying once")
+        v, out = await check_once(pw, target)
+    return v, out
+
+
+# --------------------------------------------------------------------------- alerts
+
+
+def slack(text: str, evidence: Path | None = None) -> None:
+    """Post to Slack. With a bot token, also upload the screenshot and clip; else text only."""
+    token, channel = os.getenv("SLACK_BOT_TOKEN"), os.getenv("SLACK_CHANNEL_ID")
+    files = [p for p in (evidence.glob("*") if evidence else []) if p.suffix in (".png", ".mp4", ".webm")]
+    if token and channel and files:
+        ids = []
+        for p in files:
+            data = p.read_bytes()
+            r = _slack_api("files.getUploadURLExternal", token, {"filename": p.name, "length": len(data)}, form=True)
+            urllib.request.urlopen(urllib.request.Request(r["upload_url"], data=data, method="POST"), timeout=60)
+            ids.append({"id": r["file_id"], "title": p.name})
+        _slack_api("files.completeUploadExternal", token,
+                   {"files": ids, "channel_id": channel, "initial_comment": text})
+        return
+    hook = os.getenv("SLACK_WEBHOOK_URL")
+    if not hook:
+        print("  (no Slack configured) " + text)
+        return
+    body = json.dumps({"text": text + (f"\nEvidence on VM: `{evidence}`" if evidence else "")}).encode()
+    urllib.request.urlopen(urllib.request.Request(hook, body, {"Content-Type": "application/json"}), timeout=30)
+
+
+def _slack_api(method: str, token: str, payload: dict[str, Any], form: bool = False) -> dict[str, Any]:
+    from urllib.parse import urlencode
+
+    body = urlencode(payload).encode() if form else json.dumps(payload).encode()
+    ctype = "application/x-www-form-urlencoded" if form else "application/json; charset=utf-8"
+    req = urllib.request.Request(f"https://slack.com/api/{method}", body,
+                                 {"Authorization": f"Bearer {token}", "Content-Type": ctype})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        r: dict[str, Any] = json.load(resp)
+    if not r.get("ok"):
+        raise RuntimeError(f"Slack {method}: {r.get('error')}")
+    return r
+
+
+def update_state(name: str, v: Verdict, out: Path, alert: bool) -> None:
+    """Fail twice in a row -> DOWN alert. First PASS after DOWN -> RESOLVED alert."""
+    state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    s = state.setdefault(name, {"fails": 0, "down": False})
+    msg = None
+    if v.ok:
+        if s["down"]:
+            msg = f":white_check_mark: RESOLVED `{name}` is playing again"
+        s.update(fails=0, down=False)
+    else:
+        s["fails"] += 1
+        if s["fails"] >= 2 and not s["down"]:
+            s["down"] = True
+            msg = f":red_circle: DOWN `{name}`: {', '.join(v.reasons)}\n```{json.dumps(v.stats)}```"
+    STATE_FILE.write_text(json.dumps(state, indent=1))
+    if msg and alert:
+        slack(msg, None if v.ok else out)
+
+
+# --------------------------------------------------------------------------- main
+
+
+def load_targets(path: Path = ROOT / "targets.yaml") -> list[dict[str, Any]]:
+    """Read targets.yaml and apply defaults. Control targets come first."""
+    import yaml
+
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    targets = [{**cfg.get("defaults", {}), **t} for t in cfg["targets"]]
+    return sorted(targets, key=lambda t: not t.get("control"))
+
+
+def acquire_lock() -> bool:
+    """One check at a time (BR-002). A lock older than 30 min is stale and is replaced."""
+    RUNS.mkdir(exist_ok=True)
+    if LOCK_FILE.exists() and time.time() - LOCK_FILE.stat().st_mtime > 1800:
+        LOCK_FILE.unlink()
+    try:
+        os.close(os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL))
+        return True
+    except FileExistsError:
+        return False
+
+
+async def login(name: str) -> None:
+    """Open the target's page in a visible Chrome; a human logs in; the session is saved."""
+    from playwright.async_api import async_playwright
+
+    target = next(t for t in load_targets() if t["name"] == name)
+    state = Path(os.getenv("STATE_PATH", "secrets/state.json"))
+    state.parent.mkdir(parents=True, exist_ok=True)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"), headless=False)
+        ctx = await browser.new_context()
+        await (await ctx.new_page()).goto(target.get("login_url", target["url"]))
+        await asyncio.to_thread(input, "Log in in the browser window, then press Enter here... ")
+        await ctx.storage_state(path=str(state))
+        await browser.close()
+    state.chmod(0o600)
+    print(f"Session saved to {state}. Never commit or share this file.")
+
+
+async def main(names: list[str] | None, alert: bool) -> int:
+    """Check targets one by one. Returns the number of failing targets."""
+    from playwright.async_api import async_playwright
+
+    targets = [t for t in load_targets() if not names or t["name"] in names]
+    failed = 0
+    async with async_playwright() as pw:
+        for t in targets:
+            print(f"{t['name']} ...")
+            try:
+                v, out = await check_target(pw, t)
+            except Exception as e:  # monitor-side crash: report, never count as a channel failure
+                print(f"  MONITOR_ERROR {type(e).__name__}: {e}")
+                v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), RUNS
+            print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
+            update_state(t["name"], v, out, alert)
+            failed += not v.ok
+            if t.get("control") and not v.ok:
+                print("  control stream failing: monitor problem, skipping channel checks")
+                break
+    return failed
+
+
+if __name__ == "__main__":
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--target", action="append", help="check only this target (repeatable)")
+    ap.add_argument("--no-alert", action="store_true", help="print results, send nothing to Slack")
+    ap.add_argument("--login", metavar="NAME", help="log in by hand for this target and save the session")
+    a = ap.parse_args()
+    if a.login:
+        asyncio.run(login(a.login))
+        sys.exit(0)
+    if PAUSE_FILE.exists() or os.getenv("MONITOR_PAUSED") == "1":
+        print("Paused (runs/PAUSE exists). Nothing checked.")
+        sys.exit(0)
+    if not acquire_lock():
+        print("Another check is running. Exiting.")
+        sys.exit(0)
+    try:
+        sys.exit(1 if asyncio.run(main(a.target, not a.no_alert)) else 0)
+    finally:
+        LOCK_FILE.unlink(missing_ok=True)

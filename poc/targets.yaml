@@ -1,0 +1,36 @@
+# POC targets. One stream is checked at a time, top to bottom.
+#
+# kind: hls  -> url is a raw .m3u8; check.py plays it in a local hls.js page (public test streams)
+# kind: page -> url is the platform's web player page; play_selector is clicked if set
+#
+# The control stream runs first. If it fails, the monitor itself is broken
+# (VM, network, Chrome), so channel checks are skipped and one MONITOR_ERROR alert is sent.
+
+defaults:
+  window_s: 25          # how long to watch after Play
+  expect_audio: true    # run silencedetect
+  live: false           # live streams also get the LIVE_STALLED rule
+
+targets:
+  - name: control-apple-bipbop
+    control: true
+    kind: hls
+    url: https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+
+  - name: apple-bipbop-16x9
+    kind: hls
+    url: https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8
+
+  - name: akamai-live-test
+    kind: hls
+    live: true
+    url: https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8
+
+  # --- Platform channels: fill in once the platform team gives an OK + a non-personal account ---
+  # - name: news-24x7
+  #   kind: page
+  #   live: true
+  #   url: https://www.example-ott.com/live/news-24x7
+  #   play_selector: "button[aria-label='Play']"
+  #   dismiss_selectors: ["button:has-text('Continue watching')"]
+  #   skip_s: 0           # seconds of pre-roll / intro to ignore
