@@ -2,8 +2,39 @@
 
 ## Standing rules (always, every chat)
 
-1. **Worklog:** log every request in `worklog/YYYY-MM-DD.md` (one file per day, append numbered entries). Each entry records what was **asked**, what was **done** (with results and numbers), and anything **blocked** or left for the user. Write the entry before ending the turn, including for questions that changed nothing.
-2. **Docs follow changes:** after any change (code, config, tools, status, test results), update **README.md** (status table, layout, changelog line) and **this CLAUDE.md** (layout, commands, rules) in the same turn, so neither is ever out of date.
+When rules conflict, **Safety wins**, then Testing, then the rest.
+
+### Records
+1. **Worklog:** log every request in `worklog/YYYY-MM-DD.md` (one file per day, numbered entries: **asked / done / blocked**, with real numbers). Write it before ending the turn, even when nothing changed.
+2. **Daily summary:** end each day's worklog with `## Summary`, three lines: **Done / Blocked / Next**. Rewrite it whenever a new entry is added that day.
+3. **Docs follow changes:** after any change, update **README.md** (status, layout, changelog) and **this CLAUDE.md** in the same turn.
+4. **TODO.md:** keep the open-task list current every chat. Tick finished items off and add new ones.
+5. **decisions.md:** record every decision (what, why, alternatives, date). Never delete an entry; mark replaced ones "Superseded by D-n".
+6. **PRD sync:** when a design decision changes something in the PRD, update `ott-monitor-prd.md` (and the `.html`) in the same change and note it in decisions.md.
+
+### Git and GitHub
+7. **Never commit to `main`.** Work on a branch (`feat/…`, `fix/…`, `docs/…`, `chore/…`) and open a pull request into `main` for the user to review and merge.
+8. **One change, one commit,** with a clear message saying what changed and why.
+9. **Push after every change:** push the branch to GitHub as soon as it's committed, once the checks in rules 10–13 pass.
+10. **Secret check before every commit:** scan the staged diff for tokens, passwords, cookies, `.env`, `state.json`, webhook URLs and personal emails. If anything is found, stop and tell the user.
+11. **Review before every push:** review the diff (gstack `/review`, or `code-review` for code changes) and fix anything real before pushing.
+12. **Tag milestones:** tag `v0.x` on `main` after a milestone merges (v0.1 = POC code, v0.2 = Docker fault run passes, v0.3 = Slack alerts, v1.0 = 48 h clean run = POC done).
+
+### Testing and quality
+13. **Tests before done:** run `python -m pytest -q tests` and show the output before saying anything is done.
+14. **Fault tests after detector changes:** any change to `check.py`, `inject.py` or a threshold → run `python inject.py` and show the table.
+15. **New rule or feature = new test** in `poc/tests/`.
+
+### Safety
+16. **Ask before installing** any software, package, plugin or tool.
+17. **Ask before deleting** any file the user or a teammate made. (My own temporary run output is fine.)
+18. **No real platform without written OK:** no platform URL goes in targets.yaml and nothing runs against the platform until the user confirms the platform team's OK in writing (a message counts).
+
+### Working with the user
+19. **Plan first** for any change touching more than one file: show a short plan and wait for OK. Single-file fixes go ahead directly.
+20. **Simple English, no jargon.** If a technical word is needed, explain it in a few words.
+21. **Short replies:** a summary table or a few bullets, then **Next step**. No long essays.
+22. **Ask only when blocked or when rules 16–19 require it.** Otherwise decide, do it, and say what was decided.
 
 A viewer-side monitor for an OTT platform. It plays channels in real Chrome (with DRM), watches them, and alerts Slack when one fails (won't start, buffers, freezes, goes black or silent, or the live stream stops).
 
@@ -13,6 +44,8 @@ We are in the **POC phase**: 1 week, 1 person. The POC has to prove two things: 
 
 ```
 README.md                     what it is, status table, quick start, changelog (keep current)
+TODO.md                       open tasks (keep current)
+decisions.md                  decision log D-1, D-2, ... (append only)
 worklog/                      YYYY-MM-DD.md per day: every request and what was done
 ott-monitor-prd.md            full PRD (PRD-00..PRD-11): read the relevant PRD before building a feature
 ott-monitor-architecture.md   Mermaid diagrams of the full system
