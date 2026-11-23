@@ -26,6 +26,13 @@
 - [ ] Day 5: 48 h clean run, zero false alerts → tag v1.0
 - [ ] 10-minute demo with live fault injection
 
+## From PRD v2.0 (2026-11-23)
+- [ ] Retry once only for test/lab streams, never platform targets (BR-001, D-12): check.py + test
+- [ ] inject.py: run each fault 20–30× and report the catch rate (POC criterion 2)
+- [ ] Hard negatives: dark scene, static scoreboard, intentional silence (POC criterion 3)
+- [ ] requestVideoFrameCallback frame counter for FROZEN (BR-204)
+- [ ] Widevine DRM test target (Shaka / DASH-IF)
+
 ## Watch
 - [ ] Clean start took 9.0 s vs the 15 s NO_START limit; recheck on the VM
 - [ ] FROZEN reached 3.0 s of 4 s during delay_segments; make sure stalls don't also show as FROZEN

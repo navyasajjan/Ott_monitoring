@@ -47,7 +47,7 @@ README.md                     what it is, status table, quick start, changelog (
 TODO.md                       open tasks (keep current)
 decisions.md                  decision log D-1, D-2, ... (append only)
 worklog/                      YYYY-MM-DD.md per day: every request and what was done
-ott-monitor-prd.md            full PRD (PRD-00..PRD-11): read the relevant PRD before building a feature
+ott-monitor-prd.md            full PRD v2.0 (PRD-00..PRD-14): read the relevant PRD before building a feature
 ott-monitor-architecture.md   Mermaid diagrams of the full system
 poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
@@ -88,15 +88,15 @@ Kill switch: `touch runs/PAUSE` (or remove the cron line).
 | BLACK | ffmpeg blackdetect ≥ 4 s inside the video rectangle |
 | AUDIO_SILENT | ffmpeg silencedetect ≥ 5 s at −50 dB (Linux/Docker only, needs PulseAudio) |
 
-A FAIL is retried once. A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
+A FAIL is retried once today. **PRD v2.0 BR-001 (D-12):** retry once only for test/lab streams, never for real platform targets; the code change is in TODO. A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
 
 On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video recording (video only, so the silence check is skipped). The real POC runs in Docker.
 
 ## POC success criteria
 
 1. DRM content plays and records real frames on the VM (not black).
-2. All 4 injected faults are detected and alerted in Slack within 15 min.
-3. **Zero false alerts** over 48 h on 5 healthy channels.
+2. Every injected fault class is detected in ≥ 90 % of 20–30 repetitions and alerted in Slack within 15 min.
+3. **Zero false alerts** over 48 h on healthy streams, including hard negatives (dark scene, static scoreboard, intentional silence).
 4. Each alert has a clip someone can understand without reproducing the problem.
 
 ## Next phase: real platform
@@ -109,7 +109,7 @@ OpenQoE/Grafana, cheap probe tier, load budgets, AI (Whisper/vision), audio-lang
 
 ## Rules
 
-- **Safety (it's still production):** 1 stream at a time, 1 retry, no load tests against the platform. A platform team OK and a non-personal account come before any platform URL goes in targets.yaml.
+- **Safety (it's still production):** 1 stream at a time, no automatic retry on platform targets (BR-001), no load tests against the platform. A platform team OK and a non-personal account come before any platform URL goes in targets.yaml.
 - **Credentials:** only in `.env` and `secrets/state.json` (chmod 600). Never in code, targets.yaml, logs, Slack messages or evidence. No HAR files or cookies in `runs/`.
 - **Login:** manual, once (`--login`). No OTP automation in the POC, and never bypass a captcha.
 - **Faults:** inject them only in our browser (page.route / page.evaluate). Never touch the platform itself.

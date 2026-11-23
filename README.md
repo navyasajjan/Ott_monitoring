@@ -15,7 +15,7 @@ A viewer-side monitor for an OTT platform. It plays channels in real Google Chro
 | Black screen | Black for ≥ 4 s inside the video area |
 | No sound | Silence for ≥ 5 s (Docker/Linux only) |
 
-A failed check is retried once. A channel alerts **DOWN** after 2 failed runs in a row and **RESOLVED** on the next pass. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
+A failed check is retried once today; under PRD v2.0 only test streams will retry, never real platform channels (see TODO). A channel alerts **DOWN** after 2 failed runs in a row and **RESOLVED** on the next pass. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
 
 ## Quick start (Windows/macOS, public test streams)
 
@@ -96,7 +96,7 @@ Steps 2–4 can be built against public test streams while waiting for the platf
 ## Layout
 
 ```
-ott-monitor-prd.md / .html     full PRD (PRD-00..PRD-11)
+ott-monitor-prd.md / .html     full PRD v2.0 (PRD-00..PRD-14)
 ott-monitor-architecture.md    Mermaid architecture diagrams
 CLAUDE.md                      instructions + 22 standing rules for Claude Code on this project
 TODO.md                        open tasks
@@ -129,6 +129,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** PRD v2.0 and architecture (13 diagrams) saved: YuppTV context, POC scope, no retry on production (BR-001), rVFC frame counter, OCR, PRD-12 app health, PRD-13 AI layer, PRD-14 probe interface.
 - **2026-11-18:** Added "Monitoring the real platform": safe login, prerequisites, coverage table, plan, open questions.
 - **2026-11-18:** 22 standing rules in CLAUDE.md (records, git/PR workflow, testing, safety); added TODO.md and decisions.md.
 - **2026-11-18:** Added the worklog and standing rules (log every chat; update README + CLAUDE.md after every change).

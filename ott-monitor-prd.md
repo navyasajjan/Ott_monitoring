@@ -1,8 +1,26 @@
 # OTT Stream Monitor — PRDs & Implementation Plan
 
+**YuppTV · Version 2.0 (final draft) · 23 Nov 2026 · Owner: Yuktha**
+
 Viewer-side automated monitoring for movies, live TV channels and live sports, using **one subscription (user-level) account**. Stack: Playwright + Chrome + ffmpeg + AI + OpenQoE (Grafana).
 
+### What changed in v2.0
+| Area | Change | Where |
+|---|---|---|
+| Context | YuppTV internal project, multiple OTT clients, Tech Ops status | [Project context](#project-context--status) |
+| POC | POC scope and pass criteria written into the PRD | [POC scope](#poc-scope-vs-production) |
+| Playback | `requestVideoFrameCallback` as the primary frozen-video signal (works on DRM) | PRD-02 |
+| Retries | **No automatic retries against production** (as promised to Tech Ops) | PRD-00 BR-001 |
+| Content | OCR layer for scoreboards/channel text before vision AI | PRD-04 |
+| Evaluation | 5 new fault types, specific hard negatives, Chaos Stream Proxy, 20–30 repetitions, new metrics | PRD-07, PRD-09 |
+| Stream probe | Eyevinn HLS Monitor when internal stream URLs are available | PRD-10 |
+| **New** | **App health check: home, navigation, banners, rails, error dialogs, visual regression** | **PRD-12** |
+| **New** | **AI analysis layer: incident summaries, root-cause hypotheses, OCR, later anomaly detection; licence policy** | **PRD-13** |
+| **New** | **Probe interface so Appium / TV devices plug in later** | **PRD-14** |
+
 **Contents**
+- [Project context & status](#project-context--status)
+- [POC scope vs production](#poc-scope-vs-production)
 - [0. Is the process right?](#0-is-the-process-right)
 - [PRD-00 · Master PRD](#prd-00--master-prd--viewer-side-stream-monitor)
 - [PRD-01 · Auth, OTP & Session](#prd-01--auth-otp--session-monitor)
@@ -16,9 +34,63 @@ Viewer-side automated monitoring for movies, live TV channels and live sports, u
 - [PRD-09 · Operational Hardening (Senior Design Review)](#prd-09--operational-hardening-senior-design-review)
 - [PRD-10 · Tiered Probing & Load Budget](#prd-10--tiered-probing--load-budget)
 - [PRD-11 · Credentials & Account Management](#prd-11--credentials--account-management)
+- [PRD-12 · App Health Check](#prd-12--app-health-check)
+- [PRD-13 · AI Analysis Layer](#prd-13--ai-analysis-layer)
+- [PRD-14 · Probe Interface & Device Roadmap](#prd-14--probe-interface--device-roadmap)
 - [Stack](#stack)
 - [Implementation Plan](#implementation-plan)
 - [Skills](#skills)
+
+---
+
+## Project context & status
+
+- **Organisation:** YuppTV. The project automates the monitoring team's manual checks of movies, live TV, live sports, audio, subtitles and app functions.
+- **Goal:** automate the repeatable checks, catch issues between manual rounds, and give the monitoring team evidence. **Not** to replace human monitoring.
+- **YuppTV runs several OTT clients/apps.** The first client to monitor must be named before anything runs against production.
+- **Access today:** no app source code, internal APIs, player SDK telemetry or streaming infrastructure. Subscriber-side only.
+- **Tech Ops status:** account request submitted. Tech Ops asked **which OTT client** and for **manager / account-manager approval** before provisioning.
+- **Promised to Tech Ops:** one browser session, one playback at a time, **no automatic retries** in production.
+
+### Critical path (blocking)
+| # | Action | Owner |
+|---|---|---|
+| 1 | Name the first OTT client/app to monitor | Manager |
+| 2 | Decide staging vs production (staging for login/navigation if it exists; production for real playback/DRM) | Manager / account manager |
+| 3 | Approve automated monitoring | Manager / account manager |
+| 4 | Confirm account entitlements and permitted test scope | Tech Ops / client team |
+| 5 | Provision the dedicated monitoring account (PRD-11) | Tech Ops |
+| 6 | Ask whether player analytics or stream monitoring already exists internally | Manager / engineering |
+| 7 | Validate the POC on approved content, then demo to the monitoring team | Engineering |
+
+### Because this is an internal project
+Internal access is a realistic later ask: player telemetry (PRD-08 Phase 2), internal origin stream URLs (PRD-10 HLS Monitor), release calendar (PRD-09). Ask for them once the POC shows value.
+
+---
+
+## POC scope vs production
+
+**POC question:** *Does it work on our platform, and does it catch real faults without false alarms?* Production answers *Can we rely on it every day?*
+
+| | POC (about 1 week) | Production (about 4 weeks after approval) |
+|---|---|---|
+| Content | Synthetic fault lab + public test streams (incl. 1 Widevine DRM stream), then 3–5 approved channels | All live channels, live sports, movie catalog, app pages |
+| Account | None at first; then the Tech Ops monitoring account | Same account, automatic login (PRD-11) |
+| Checks | Start, buffering, frozen, black, silence, live stuck | + audio language, subtitles, wrong content, login/paywall, catalog, app health |
+| Schedule | cron every 15 min, **one playback at a time, no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
+| Alerts | Slack after 2 consecutive failed runs, with clip | Incident states, grouping, P0–P3, AI summaries, runbooks |
+| Dashboards | None | Grafana via OpenQoE |
+| Proof | Fault lab: each fault 20–30×, plus 48 h clean run | Golden set + gates + monthly drills (PRD-07/09) |
+| Code | ~5 files, 3 pip packages | ~20 modules |
+
+### POC pass criteria
+1. DRM test content plays and records real frames (not black) on a Linux VM/Docker.
+2. Every injected fault class is detected in ≥ 90% of 20–30 repetitions; alerted within 15 min.
+3. **Zero** false alerts over 48 h on healthy streams, including the hard negatives (dark scene, static scoreboard, intentional silence).
+4. Every alert has a clip and a short summary someone can understand without reproducing it.
+
+### POC fault lab (no production access needed)
+Local ffmpeg-generated HLS (VOD + rolling live) served over HTTP, a local `player.html` (hls.js + Shaka), **Eyevinn Chaos Stream Proxy** in front of the streams for segment/manifest faults, plus `page.route` for browser-only faults. Fault list: PRD-07.
 
 ---
 
@@ -42,7 +114,8 @@ The direction is right, but the order isn't. Fix these four things before writin
 6. **Week 4:** Catalog sweep (PRD-05), threshold tuning, handover.
 
 ### Assumptions (change these if wrong)
-- The web player is the target; the mobile and TV apps are out of scope for v1.
+- The first target is **one named YuppTV OTT client** (to be confirmed by the manager).
+- The web player is the target; the mobile and TV apps are out of scope for v1 (PRD-14 keeps them pluggable).
 - Content is Widevine DRM over HLS or DASH.
 - The plan allows ≥ 2 concurrent screens; the monitor uses at most `screens − 1`.
 - One VM in an Indian cloud region; around 30 priority channels + a full movie catalog.
@@ -117,7 +190,7 @@ MUTED → previous    Trigger: mute expiry
 ```
 
 ### 📐 Global Business Rules
-- **BR-001** Every FAIL gets one immediate retry (fresh page) before it counts. *Rationale:* most single failures are flaky.
+- **BR-001** **Production (POC phase): no automatic retries.** A target is alerted only after **2 consecutive scheduled runs** fail. Test/lab streams may retry once. After the POC, one immediate retry may be enabled **only** with Tech Ops' written agreement (it then still counts toward the run caps in BR-1004). *Rationale:* honours the scope promised to Tech Ops; consecutive runs give the same flake protection more slowly.
 - **BR-002** Concurrent streams ≤ `plan_screens − 1`, enforced by a file lock / semaphore. *Edge:* "too many devices" → all checks in that run are `BLOCKED` (not FAIL) + one AUTH alert.
 - **BR-003** If the account check fails (login / subscription), **all** content checks pause as `BLOCKED`. Prevents 30 false "channel down" alerts.
 - **BR-004** If a known-good public test stream also fails → `MONITOR_ERROR`, alert the maintainer only.
@@ -202,7 +275,7 @@ Summary:      Opens the target, starts playback, watches 25 s while recording
 1. Acquire a concurrency slot (BR-002). Check that account health is OK (BR-003).
 2. Create a context with the saved session and `bypass_csp=True`; **inject the OpenQoE SDK (PRD-08)**; attach `page.on("response")` and console listeners.
 3. Open the target, click Play. Start ffmpeg recording (Xvfb + PulseAudio) for 25 s.
-4. Sample the player state every 1 s via `page.evaluate`.
+4. Sample the player state every 1 s via `page.evaluate`, and record presented frames via `requestVideoFrameCallback` (below).
 5. Stop recording → run `blackdetect`, `freezedetect`, `silencedetect` on the clip.
 6. Flush OpenQoE events (PRD-08, BR-806).
 7. Apply the decision rules → write result → update the incident state machine.
@@ -223,13 +296,25 @@ return {
 ```
 Network: status and latency for manifest (`.m3u8/.mpd`), segment (`.ts/.m4s/.mp4`) and licence requests. For live HLS, parse `#EXT-X-MEDIA-SEQUENCE` on each refresh.
 
+**Presented-frame evidence (`requestVideoFrameCallback`)** is the primary proof that new frames reach the screen. It reports each presented frame's `presentedFrames` count and `mediaTime` **without reading pixels**, so it works on DRM video where screenshots may be black. `currentTime` advancing alone is *not* proof of playback.
+```js
+// injected once per page; read window.__rvfc every second
+const v = document.querySelector('video');
+window.__rvfc = { n: 0, last: 0, mediaTime: 0 };
+const tick = (now, m) => {
+  Object.assign(window.__rvfc, { n: m.presentedFrames, last: now, mediaTime: m.mediaTime });
+  v.requestVideoFrameCallback(tick);
+};
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFrameCallback(tick);
+```
+
 ### 📐 Decision rules (thresholds are decisions; tune via PRD-07)
 | Rule | Condition | Result |
 |---|---|---|
 | BR-201 Start failure | No `currentTime > 0` within 15 s, OR `video.error`, OR manifest/licence 4xx/5xx | FAIL `NO_START` (+ `MANIFEST_4XX` / `LICENSE_FAIL` / `PLAYER_ERROR`) |
 | BR-202 Slow start | Time to first frame 8–15 s | WARN `SLOW_START` (trend only) |
 | BR-203 Stall | Any single stall > 3 s, OR total stall > 5% of window | FAIL `BUFFERING` |
-| BR-204 Freeze | ffmpeg `freezedetect=n=-60dB:d=4` fires, OR `totalVideoFrames` flat for 4 s while not paused | FAIL `FROZEN` |
+| BR-204 Freeze | **Primary:** `requestVideoFrameCallback` `presentedFrames` flat for 4 s while not paused and not buffering. **Fallback** (rVFC unsupported): `totalVideoFrames` flat for 4 s. **Cross-check:** ffmpeg `freezedetect=n=-60dB:d=4`. If only `freezedetect` fires while frames keep presenting → SUSPECT (likely static content such as a scoreboard/studio graphic) → vision confirm (PRD-04), never a direct FAIL. | FAIL `FROZEN` |
 | BR-205 Black | `blackdetect=d=4:pic_th=0.98` for ≥ 4 s while playing | SUSPECT `BLACK` → vision LLM confirm (PRD-04). If the spike shows DRM always captures black, disable and rely on BR-204's frame counter. |
 | BR-206 Live stopped | Media sequence unchanged ≥ 3 × target duration, OR `seekEnd` flat for 20 s | FAIL `LIVE_STALLED` |
 | BR-207 Live latency | `seekEnd − currentTime` > 60 s | WARN `LIVE_BEHIND` |
@@ -243,6 +328,8 @@ Network: status and latency for manifest (`.m3u8/.mpd`), segment (`.ts/.m4s/.mp4
 - **Autoplay blocked:** Chrome flag `--autoplay-policy=no-user-gesture-required`.
 - **Resume / "still watching?" dialog:** configurable selector list to dismiss.
 - **Legitimately dark scene:** vision LLM confirm + 2-consecutive-fail rule.
+- **Static scoreboard / studio graphic / news anchor:** frames still present (rVFC) → not FROZEN; see BR-204.
+- **Intentional silence (movie scene, sports pause):** see BR-301; silence alone on a single sample never FAILs.
 - **Geo-block page:** `MONITOR_ERROR`, not a channel failure.
 
 ### Acceptance criteria
@@ -303,7 +390,9 @@ Summary:  Cheap deterministic checks first; vision LLM only when needed.
 |---|---|---|
 | L1 Deterministic | The manifest URL / content ID requested contains `expected.content_id` | Free |
 | L2 Page metadata | Player overlay title matches `expected.title` (fuzzy ≥ 0.85) | Free |
-| L3 Vision LLM | Frame at t=10 s + expected channel/EPG/match → JSON verdict | ~1 API call |
+| L2.5 Logo match | OpenCV template match against `refs/<channel>.png` (≥ 0.8) | Free |
+| L2.6 OCR | OCR (EasyOCR first; PaddleOCR if accuracy needs it) on the scoreboard / channel-text region; match team names and channel text against EPG/schedule (fuzzy ≥ 0.8) | Free, CPU |
+| L3 Vision LLM | Only if L1–L2.6 are inconclusive: frame at t=10 s + expected channel/EPG/match → JSON verdict | ~1 API call |
 
 ### Vision prompt contract
 ```
@@ -316,7 +405,7 @@ Output: {"verdict":"match|mismatch|unclear",
 ```
 
 ### 📐 Business Rules
-- **BR-401** FAIL `WRONG_CONTENT` only if L1/L2 mismatches, OR L3 says `mismatch` with confidence ≥ 0.8 on **2 frames 10 s apart**.
+- **BR-401** FAIL `WRONG_CONTENT` only if L1/L2 mismatches, OR OCR (L2.6) reads **different teams/channel on 2 frames 10 s apart**, OR L3 says `mismatch` with confidence ≥ 0.8 on **2 frames 10 s apart**. OCR reading *nothing* (no scoreboard on screen) is inconclusive, never a mismatch.
 - **BR-402** `unclear` (ads, replays, studio, crowd) → `INCONCLUSIVE`, re-sample next run.
 - **BR-403** Expected live event comes from the EPG / schedule feed. With no schedule, L3 checks only "is this live sport X".
 - **BR-404** LLM budget cap: 300 calls/day; over the cap → L3 skipped and logged.
@@ -369,6 +458,10 @@ Path: `evidence/YYYY-MM-DD/<target>/<run_id>/` (optional S3 sync, 7-day pre-sign
 Since 14:20 IST (2 checks) · stall 7.4 s in 25 s window · segment p95 4.1 s
 Rules: BR-203 · Evidence: <clip link> · <HAR link> · <Grafana run trace>
 Account: OK · Monitor network: OK
+🤖 Summary (AI, PRD-13): Segments took 4–9 s to download across all renditions while
+   the manifest refreshed normally → likely CDN/edge slowness, not player or DRM.
+   Hypotheses (unconfirmed): CDN edge (high), origin (low). Check: CDN status for edge X.
+Runbook: #buffering
 ```
 ```
 🟢 RESOLVED · Star Sports 1 · was down 38 min (14:20–14:58 IST)
@@ -431,9 +524,24 @@ CREATE TABLE incidents (
 | AUDIO_SILENT | Abort audio segment requests / test stream with a silent track | 30 |
 | AUDIO_WRONG_LANG | Labelled 5 s clips from real tracks | 30 per lang |
 | WRONG_CONTENT | Swap expectations: point channel A's config at channel B | 30 |
-| Hard negatives | Night scenes, fades, ads, studio shows, music-only, replays | 50 |
+| SEGMENTS_404 | Valid playlist, segments return 404 (Chaos Stream Proxy status-code fault) | 30 |
+| VIDEO_ONLY | Stream with no audio track (ffmpeg `-an`) → expect `AUDIO_SILENT`/`TRACK_MISSING` | 30 |
+| AUDIO_ONLY | Stream with no video track → expect `NO_START` or `BLACK` | 30 |
+| SUBS_WRONG_LANG | Subtitle track labelled `en` carrying Hindi text → expect `SUBS_WRONG_LANG` | 30 |
+| SESSION_EXPIRED_MID | Clear cookies / revoke token mid-playback in the lab player → expect `SESSION_EXPIRED` + `BLOCKED`, **not** a channel failure | 20 |
+| LIVE_STALLED | Kill the local ffmpeg live source mid-check | 30 |
+| Hard negatives | Night scenes, fades, ads, music-only, replays, **static sports scoreboard / studio graphic / news anchor** (must not be FROZEN), **intentional silence in a movie or sports pause** (must not be AUDIO_SILENT) | 50 |
 
 Stored as `eval/golden/<class>/<id>/` → clip + `samples.json` + `qoe_events.json` + `label.json`. Public sources: Apple HLS bipbop, DASH-IF test vectors, Shaka demo assets.
+
+### Fault lab tooling
+| Tool | Use | Why |
+|---|---|---|
+| **Eyevinn Chaos Stream Proxy** (`docker run eyevinntechnology/chaos-stream-proxy`) | Segment/manifest delays, HTTP status codes, timeouts and corruption on chosen segments, via URL parameters | Works at the **network/proxy level**, so the same faults work later for Appium / Android TV / Fire TV probes, where `page.route` doesn't exist. Last image push > 1 year ago: pin the tag, run it as an external tool. |
+| `page.route` | Browser-only faults (block licence, block playlist) | Zero setup |
+| ffmpeg `lavfi` | Generate black, held-frame, silent, video-only, audio-only, wrong-subtitle streams; rolling live HLS | Known ground truth |
+
+**Repetitions:** each fault class is run **20–30 times**, then a **separate** healthy validation set (including hard negatives) is run to measure false alerts. Report both; never tune thresholds on the validation set.
 
 ### Metrics & gates
 | Metric | Gate (shadow → alerting) |
@@ -442,6 +550,9 @@ Stored as `eval/golden/<class>/<id>/` → clip + `samples.json` + `qoe_events.js
 | Recall per class | ≥ 0.90 |
 | False alerts on hard negatives | ≤ 2% |
 | Shadow mode in prod | 7 days, ≤ 1 false alert/day |
+| **False alerts per 100 checks** (healthy validation set) | ≤ 1 |
+| **Detection latency** (fault start → FAIL verdict) | p95 ≤ 2 check intervals |
+| **Monitor reliability** (runs that end in `MONITOR_ERROR` / crash) | ≤ 2% |
 | OpenQoE vs our probe agreement (stall / startup) | Reported, not gated. Large disagreements are investigated. |
 
 ### Implement
@@ -456,6 +567,7 @@ python eval/run_eval.py --detectors all
 - **BR-702** Every confirmed false alert becomes a hard negative within 24 h.
 - **BR-703** Every missed real incident becomes a positive sample.
 - **BR-704** Prompt or model changes need a full eval run; results pinned in `eval/results/<date>.json`.
+- **BR-705** Each fault-lab result records the probe type (browser, later device) so PRD-14 probes are evaluated with the same golden set.
 
 ---
 
@@ -663,6 +775,9 @@ New class:  SELECTOR_BROKEN (routed to maintainer only, never ops)
 | Monitor availability (cycles completed / scheduled) | ≥ 99% | Heartbeat |
 | Missed incidents (reported by users first) | 0 per month for P0 | Incident review |
 | Evidence attached to alerts | 100% | `runs.evidence_path` not null |
+| False alerts per 100 checks | ≤ 1 | Ops tags + run counts |
+| Monitor reliability (runs without crash / `MONITOR_ERROR`) | ≥ 98% | `runs.result` |
+| Cost per 1,000 checks (VM + bandwidth + AI calls) | Tracked, reviewed monthly | Billing + counters |
 
 - **BR-941** These are shown on a Grafana "Monitor Health" panel. If the false-page SLO is breached for 2 consecutive weeks → **freeze new detectors** and fix precision first.
 - **BR-942** Monthly **fault-injection drill**: inject one fault per family on a canary target (PRD-07 scripts) and confirm alerts arrive within SLO.
@@ -742,6 +857,8 @@ The trade-off is deliberate: delivery failures (stream down, stalled, CDN errors
 2. GET lowest-bandwidth media playlist → 200.
 3. Live: `#EXT-X-MEDIA-SEQUENCE` greater than last probe's value (if ≥ 1 target duration has passed). If present, `#EXT-X-PROGRAM-DATE-TIME` of the last segment is within `3 × target duration + 30 s` of now.
 4. HEAD (or ranged GET 0–1023) newest segment → 200/206, `Content-Length > 0`.
+
+**Internal stream URLs (later, as a YuppTV insider):** if engineering provides untokenised origin/CDN playlist URLs, run **Eyevinn HLS Monitor** (stale manifests, media-sequence and discontinuity errors, Prometheus metrics) for those channels instead of our probe, and scrape its metrics into Grafana. Keep our probe for tokenised subscriber URLs. For DASH, AWS's open-source HLS/DASH canary monitor is the equivalent.
 
 **Checks (DASH):** GET MPD → 200; `publishTime` advancing for dynamic MPDs; HEAD the latest `SegmentTimeline` segment.
 
@@ -901,6 +1018,176 @@ Pause monitor (kill switch)   |      ✅       |     ✅     |   ✅    |       
 
 ---
 
+## PRD-12 · App Health Check
+
+`POC: optional (1 page) · Production: Week 4` · `New in v2`
+
+### 📋 Feature Overview
+```
+Feature Name: App health check — home, navigation, banners, rails, content pages
+Feature Type: Scheduled check (browser probe)
+Trigger:      every 30 min (P1) per client app; after every platform release (PRD-09 §6)
+Summary:      Verifies that the parts of the app a subscriber sees before pressing
+              Play work: the home page loads, banners and content rails render with
+              images, navigation and search work, content pages open, and no error
+              dialogs, blank pages or unexpected redirects appear.
+```
+
+### Why
+The problem statement lists **"broken navigation, banners, redirects, content pages"**. Until v2 the monitor only checked playback; a broken home page or empty rail would go unnoticed even though users see it first.
+
+### Checks
+| # | Check | Pass condition | Fail type |
+|---|---|---|---|
+| A1 | Home page loads | HTTP 200, main content visible ≤ 8 s, no full-page error | `APP_HOME_DOWN` |
+| A2 | Hero banners render | ≥ 1 banner visible; every visible banner image loaded (`img.complete && naturalWidth > 0`) | `APP_BANNER_BROKEN` |
+| A3 | Content rails populated | Each configured rail (e.g. "Live TV", "Movies", "Sports") has ≥ N tiles (default 4) with loaded images | `APP_RAIL_EMPTY` |
+| A4 | Navigation | Each top-nav item opens its page ≤ 8 s, URL matches expected pattern, no redirect to login/error | `APP_NAV_BROKEN` |
+| A5 | Search | Query a known title → result list contains it | `APP_SEARCH_BROKEN` |
+| A6 | Content page | Open a known movie/channel page → title, poster, Play button present | `APP_CONTENT_PAGE_BROKEN` |
+| A7 | Error dialogs / blank screens | No visible element matching error patterns ("Something went wrong", "Error", "Try again") and the page isn't > 95% one colour | `APP_ERROR_DIALOG` / `APP_BLANK` |
+| A8 | Unexpected redirect | Final URL is in the allowed list (not a geo-block, maintenance or login page while logged in) | `APP_REDIRECT` |
+| A9 | Visual regression | Screenshot diff vs approved baseline (below) | `APP_VISUAL_CHANGE` (warn) |
+| A10 | Console / network health | No uncaught JS errors from the app bundle; < 5% of API calls 4xx/5xx | `APP_JS_ERRORS` (warn) |
+
+### Visual regression (A9)
+- Baseline screenshots per page are **approved by a person** and stored in `refs/app/<client>/<page>.png`.
+- Compare with a pixel diff (Pillow/NumPy), **masking dynamic regions** (banner carousel images, "Continue watching", clocks, live thumbnails) listed in config.
+- Diff > 15% of unmasked area → take one more screenshot 5 s later (carousels move); still > 15% → send both images to the vision model (PRD-13) with the question: *"Is this page broken (missing sections, overlapping layout, error message, blank area) or just updated content?"*
+- Vision says *broken* → `APP_VISUAL_BROKEN` (FAIL). Vision says *updated* → `APP_VISUAL_CHANGE` (maintainer only, offer to re-baseline).
+
+### 📐 Business Rules
+- **BR-1201** App checks reuse the long-running browser session (PRD-10 T1) and count toward the same request budget and concurrency cap.
+- **BR-1202** Selectors live in `pages.py` (PRD-09 §2). A missing selector on an otherwise healthy page is `SELECTOR_BROKEN` (maintainer), not an app failure.
+- **BR-1203** Banners and rails are **content-managed and change daily**. Checks assert *structure* (present, populated, images load), never specific titles, except for A5/A6's known stable titles.
+- **BR-1204** A1 failing → all other app checks for that client are `BLOCKED`, one incident (no cascade).
+- **BR-1205** If A1 and playback checks fail for the same client in the same window → correlate (PRD-09 §3) into one `PLATFORM_WIDE` incident.
+- **BR-1206** After every platform release (PRD-09 §6), run all app checks once immediately and diff against baseline.
+- **BR-1207** Severity: A1 = P0; A4/A6 = P1; A2/A3/A5 = P2; A9/A10 = P3 (digest).
+
+### Acceptance criteria
+- Breaking one rail's API (lab: `page.route` returns `[]`) → `APP_RAIL_EMPTY` within one cycle.
+- Swapping a banner image URL to 404 → `APP_BANNER_BROKEN`.
+- Changing banner *content* (new promo) produces **no** FAIL.
+- An injected "Something went wrong" overlay → `APP_ERROR_DIALOG`.
+
+---
+
+## PRD-13 · AI Analysis Layer
+
+`Production: Weeks 3–4 (anomaly detection: later)` · `New in v2`
+
+### Principle
+Deterministic checks first; AI only where rules are ambiguous or where it saves engineers time reading evidence. **AI can't get around DRM capture restrictions:** if frames or audio can't be captured, no model helps. Player stats and `requestVideoFrameCallback` remain the primary evidence.
+
+### Components
+| # | Component | Tech | Needs training? | Status |
+|---|---|---|---|---|
+| 1 | Black / freeze confirmation | Vision LLM on 2 frames (PRD-02 BR-204/205) | No | Production W3 |
+| 2 | Scoreboard / channel-text OCR | EasyOCR (→ PaddleOCR if needed) | No | Production W3 (PRD-04 L2.6) |
+| 3 | Audio language ID | faster-whisper (local CPU) | No | Production W3 (PRD-03) |
+| 4 | Wrong content (fallback) | Vision LLM JSON verdict | No | Production W3 (PRD-04 L3) |
+| 5 | **Incident summary** | LLM over the structured evidence bundle | No | **Production W4** |
+| 6 | **Root-cause hypotheses** | LLM over structured events (same call as 5) | No | **Production W4** |
+| 7 | App visual check | Vision LLM (PRD-12 A9) | No | Production W4 |
+| 8 | Playback anomaly detection | Isolation Forest on TTFF, stall time, frame rate, error rate per channel | **Yes, baseline data** | **Later:** after ≥ 4 weeks of Grafana history |
+
+### Incident summary & root-cause hypotheses (5 + 6)
+**Input (structured, never raw video):** verdict JSON, rule IDs, player samples, rVFC counters, network summary (status codes, latencies per request type: playlist, segment, licence, API), console errors, T0 probe results, other targets' state in the same window, OpenQoE events.
+
+**Prompt contract**
+```
+System: You summarise OTT monitoring incidents for on-call engineers. Use ONLY the
+        evidence given. Never state a root cause as fact. Answer only JSON.
+Output: {"summary": str (≤ 2 sentences, plain English),
+         "hypotheses": [{"cause": "cdn|origin|drm|auth|player|app|encoder|monitor|unknown",
+                         "likelihood": "high|medium|low",
+                         "evidence": [str]   # cite fields from the input
+                        }],
+         "next_checks": [str]  # ≤ 3 concrete steps
+        }
+```
+
+**Rules**
+- **BR-1301** Summaries are labelled **"AI summary, unconfirmed"** in every alert. Hypotheses must cite input evidence; a hypothesis with no cited evidence is dropped.
+- **BR-1302** The LLM never decides PASS/FAIL or severity. It only describes an incident the rules already opened.
+- **BR-1303** Inputs are scrubbed (no cookies, tokens, account IDs, OTPs) before the call (PRD-11 BR-1101).
+- **BR-1304** One call per incident open and one per resolve (not per run). Budget shared with BR-404.
+- **BR-1305** On-call tags each summary 👍 / 👎 in Slack; monthly review. If 👎 > 30% → revise the prompt (with a PRD-07 eval run per BR-704).
+- **BR-1306** If the LLM call fails or times out (10 s), the alert goes out **without** a summary. Alerts are never delayed by AI.
+
+### Anomaly detection (8): deferred
+- **Why later:** Isolation Forest needs a normal baseline (≥ 4 weeks per channel) or it flags normal variance.
+- **When:** after Grafana has 4 weeks of per-channel TTFF/stall/error history.
+- **Use:** trend alerts only (`#ott-qoe-trends`), never incident pages.
+
+### Open-source licence policy
+| Allowed without review | Needs legal review before use in company code |
+|---|---|
+| Apache-2.0, MIT, BSD (Playwright, ffmpeg via CLI, OpenQoE, Eyevinn tools, EasyOCR, PaddleOCR, faster-whisper, OpenCV) | **GPL-3.0** (e.g. Frame Checker), **AGPL-3.0** (e.g. Ultralytics YOLO) |
+
+- **BR-1307** GPL/AGPL code is not copied or imported into the monitor. Running an unmodified tool as a separate process is allowed only after the review.
+- **BR-1308** ffmpeg is used as a CLI tool (not linked), and the build's licence is noted in `docs/adr/`.
+
+### Evaluated and not adopted
+| Tool | Reason |
+|---|---|
+| Frame Checker | A GUI around the same ffmpeg filters we call directly; GPL-3.0 |
+| PySceneDetect | Detects scene cuts, not freezes |
+| Ultralytics YOLO | Needs per-logo training data; AGPL; OpenCV template matching covers static logos |
+
+---
+
+## PRD-14 · Probe Interface & Device Roadmap
+
+`POC: interface only · Devices: later phase` · `New in v2`
+
+### 📋 Feature Overview
+```
+Feature Name: Pluggable probe interface
+Summary:      The browser is ONE probe, not the whole system. Every way of observing
+              playback implements the same interface, so Appium (Android TV, Fire TV,
+              mobile), real devices with HDMI capture, stream probes and internal
+              telemetry plug in later without changing decide(), alerts or eval.
+```
+
+### Interface
+```python
+# probes/base.py
+class Probe(Protocol):
+    kind: str                       # "browser" | "stream" | "appium" | "hdmi" | "telemetry"
+    def capabilities(self) -> set[str]: ...   # {"frames","audio","network","player_state","ui"}
+    def run(self, target: Target, budget: Budget) -> Observations: ...
+
+@dataclass
+class Observations:
+    probe: str
+    started_at: datetime
+    player_samples: list[dict]      # currentTime, readyState, rvfc frames... (may be empty)
+    network: list[dict]             # request type, status, latency
+    clip_path: str | None           # recorded A/V if the probe can capture
+    screenshots: list[str]
+    ui: dict                        # app-health findings (PRD-12)
+    errors: list[str]
+```
+`decide(observations, expected) → verdict` only uses fields the probe's `capabilities()` declare; missing capabilities make the related rules **inconclusive**, never FAIL.
+
+### Roadmap
+| Probe | Covers | Prerequisite | Phase |
+|---|---|---|---|
+| `browser` (Playwright) | Web app + web player | Monitoring account | POC → Production |
+| `stream` (T0 / HLS Monitor) | Playlist/segment health | Tokens or internal URLs | Production W2 |
+| `telemetry` (OpenQoE / internal) | Real-user QoE | Platform engineering | After POC |
+| `appium` (Android TV, Fire TV, Android mobile) | App UI + playback state on devices | Test devices or emulators, app builds | Device phase |
+| `hdmi` (capture card on Tizen / webOS / set-top box) | Real TV picture and sound | Capture hardware (~₹20–40k per device) | Device phase |
+
+### 📐 Business Rules
+- **BR-1401** New probes must pass the same PRD-07 golden set (BR-705) before alerting.
+- **BR-1402** A failure seen by only one probe type is tagged with that type (e.g. "web only"), so device-specific failures are distinguishable.
+- **BR-1403** Chaos Stream Proxy is the shared fault source for all probe types.
+
+---
+
 ## Stack
 
 | Layer | Pick |
@@ -912,7 +1199,13 @@ Pause monitor (kill switch)   |      ✅       |     ✅     |   ✅    |       
 | Player state | `page.evaluate` on `<video>` + `page.on("response")` |
 | QoE telemetry | **OpenQoE SDK (injected) → Go worker → Alloy → Mimir/Loki/Tempo → Grafana** |
 | Audio language | faster-whisper (small, CPU) |
-| Content check | Vision LLM API, anomalies/samples only |
+| Content check | Content ID → title → logo match → **OCR (EasyOCR/PaddleOCR)** → vision LLM only if inconclusive |
+| Frame evidence | `requestVideoFrameCallback` presented-frame counter (works on DRM) |
+| App health | Playwright DOM checks + screenshot diff vs approved baseline + vision LLM for big diffs (PRD-12) |
+| AI summaries | LLM over the structured evidence bundle: summary + root-cause hypotheses (PRD-13) |
+| Fault lab | ffmpeg `lavfi` media + local player + **Eyevinn Chaos Stream Proxy** + `page.route` |
+| Stream monitoring (internal URLs, later) | Eyevinn HLS Monitor (HLS) / AWS canary monitor (DASH) |
+| Probe interface | `probes/base.py`: browser now; stream, telemetry, Appium, HDMI later (PRD-14) |
 | Scheduling | cron + priority queue feeding persistent surf sessions (PRD-10) |
 | Cheap probe (T0) | `requests` against playlists with tokens harvested from the browser (PRD-10) |
 | Rate limiting | Token bucket + circuit breaker + daily budget counters in SQLite (PRD-10) |
@@ -929,6 +1222,21 @@ Pause monitor (kill switch)   |      ✅       |     ✅     |   ✅    |       
 ---
 
 ## Implementation Plan
+
+### POC · about 1 week (in progress)
+- [x] POC code: `check.py`, `inject.py`, `targets.yaml`, Dockerfile, project skills; 20/20 unit tests
+- [x] 4 faults caught locally on Windows (block playlist, delay segments, black stream; mute audio pending Docker)
+- [ ] Get Docker running (WSL2 needs admin rights) **or** go straight to a Linux VM
+- [ ] Add a Widevine DRM test target (Shaka demo / DASH-IF) → POC criterion #1
+- [ ] Local ffmpeg live source + `live_stalled` fault
+- [ ] `requestVideoFrameCallback` frame counter in the probe (PRD-02 BR-204)
+- [ ] Chaos Stream Proxy in the lab + new faults: segments 404, video-only, audio-only, wrong subtitle language, session expired mid-playback
+- [ ] Hard negatives: dark scene, static scoreboard, intentional silence
+- [ ] Each fault 20–30×, plus a separate healthy validation set → precision / recall / false alerts per 100 checks
+- [ ] **No retries against production**; alert after 2 consecutive failed runs (BR-001)
+- [ ] Slack webhook + one test alert
+- [ ] Manager: name the client, staging vs production, approval → Tech Ops provisions the account
+- [ ] 48 h clean run on approved content → demo to the monitoring team
 
 ### Phase 0 · Day 1–2 · Spike & approvals
 - [ ] Email the platform team with all 6 asks from PRD-11 (approval incl. T0 probing, monitoring account with fixed OTP, whitelist + analytics/ads exclusion, analytics access, escalation contact + release feed, load commitments + kill switch)
@@ -995,6 +1303,10 @@ Pause monitor (kill switch)   |      ✅       |     ✅     |   ✅    |       
 - [ ] **Release coupling: smoke test + eval on platform deploy (PRD-09 §6)**
 - [ ] Ownership named in README; weekly review scheduled
 - [ ] **Leak drill (BR-1105) + pause drill (BR-1007) + 24 h budget verification (BR-1003)**
+- [ ] **App health check: home, banners, rails, nav, search, content page, error dialogs, visual baseline (PRD-12)**
+- [ ] **AI incident summary + root-cause hypotheses in alerts, with 👍/👎 feedback (PRD-13)**
+- [ ] **OCR layer for scoreboards / channel text (PRD-04 L2.6)**
+- [ ] **Probe interface `probes/base.py`; browser and stream probes implement it (PRD-14)**
 - [ ] Handover demo with live fault injection
 - [ ] Present the PRD-08 Phase 2 proposal (SDK in the production player)
 
@@ -1026,6 +1338,19 @@ ott-monitor/
 ├── refs/                   # channel logo templates (PRD-10 AI reduction)
 ├── pages.py                # ALL selectors + fallback chains (PRD-09 §2)
 ├── sweep.py                # PRD-05
+├── app_health.py           # home / banners / rails / nav / search / visual baseline (PRD-12)
+├── summarize.py            # AI incident summary + root-cause hypotheses (PRD-13)
+├── ocr.py                  # scoreboard / channel-text OCR (PRD-04 L2.6)
+├── probes/
+│   ├── base.py             # Probe protocol + Observations (PRD-14)
+│   ├── browser.py          # Playwright probe
+│   └── stream.py           # T0 / HLS Monitor adapter
+├── lab/
+│   ├── player.html         # hls.js + Shaka test player
+│   ├── live_source.sh      # rolling live HLS from ffmpeg
+│   ├── make_faults.sh      # black / held-frame / silent / video-only / audio-only / wrong-subs media
+│   └── docker-compose.yml  # chaos-stream-proxy + static server
+├── refs/app/               # approved app screenshots per client/page (PRD-12)
 ├── runbook.md              # one section per failure class (PRD-09 §7)
 ├── docs/adr/               # 001-build-vs-buy.md ... (PRD-09 §8)
 └── eval/
@@ -1110,6 +1435,10 @@ cd .. && docker compose up -d                                # worker + Alloy + 
 ## Skills
 
 **Found in the catalog:** `business-logic-dev` (used to structure these PRDs). There's no skill specific to OTT monitoring, video QA or detector evaluation.
+
+**Project skills (in the repo's `.claude/skills/`):** `run-check` · `fault-test` · `add-target` · `tune-detector`.
+
+**Optional from the web (review the SKILL.md first):** `lackeyjb/playwright-skill`, `oaustegard/processing-video`.
 
 **Installed and used during build:** `playwright-expert` · `python-pro` · `monitoring-expert` · `sre-engineer` · `test-master` · `debugging-wizard` · `devops-engineer`.
 
