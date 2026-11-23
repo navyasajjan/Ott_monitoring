@@ -30,7 +30,7 @@
 - [x] 1. Retry once only for test streams (`kind: hls`), never platform pages (BR-001, D-12) + test
 - [x] 2. Widevine DRM test stream (Shaka / DASH-IF) via a local Shaka player; prove playback on Windows Chrome (recording proven later in Docker)
 - [x] 3. requestVideoFrameCallback frame counter = primary FROZEN signal; totalVideoFrames fallback; freezedetect alone → SUSPECT, not FAIL (BR-204)
-- [ ] 4. Local ffmpeg live source + live_stalled fault
+- [x] 4. Local ffmpeg live source + live_stalled fault
 - [ ] 5. Lab faults: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only, audio-only and **held-frame (FROZEN)** streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
 - [ ] 6. Hard negatives (use the Angel One dark starfield intro, now hidden with skip_s: 10): dark scene, static scoreboard/graphic, intentional silence
 - [ ] 7. Template summary line in every alert (rule fired + key numbers), no AI

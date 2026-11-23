@@ -51,7 +51,7 @@ ott-monitor-prd.md            full PRD v2.0 (PRD-00..PRD-14): read the relevant 
 ott-monitor-architecture.md   Mermaid diagrams of the full system
 poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
-  inject.py       4 browser-side faults + a clean baseline; proves every detector fires
+  inject.py       browser-side faults + local ffmpeg live lab (live_none, live_stalled) + a clean baseline; proves every detector fires
   targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform)
   tests/          pytest for decide() and the ffmpeg log parser (no browser needed)
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
@@ -62,7 +62,7 @@ poc/
 ## Commands (run from poc/)
 
 ```bash
-python -m pytest -q tests                           # decision rules, ~0.1 s, works on Windows
+python -m pytest -q tests                           # decision rules + live lab (needs ffmpeg), ~7 s, works on Windows
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # local smoke run (no audio check)
 python inject.py                                     # fault table: every row must say CAUGHT
 python check.py --login <target>                     # one-time manual login, saves secrets/state.json

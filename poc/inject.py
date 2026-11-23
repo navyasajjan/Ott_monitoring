@@ -5,8 +5,9 @@ Usage:
     python inject.py --fault black_stream  # one fault
     python inject.py --alert               # also post each result to Slack, tagged [FAULT TEST]
 
-Faults are injected in the browser only (page.route / page.evaluate).
-Nothing is changed on the platform. Exit code 1 if any fault is missed.
+Faults are injected in the browser only (page.route / page.evaluate), or in our own
+local lab stream (live_*: ffmpeg writes a rolling live HLS into runs/lab-live/, served to
+the player by page.route). Nothing is changed on the platform. Exit code 1 if any fault is missed.
 """
 
 from __future__ import annotations
@@ -15,7 +16,11 @@ import argparse
 import asyncio
 import contextlib
 import re
+import shutil
+import subprocess
 import sys
+import time
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 import check
@@ -24,6 +29,55 @@ if TYPE_CHECKING:
     from playwright.async_api import Page, Route
 
 SEGMENT = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)
+
+# --------------------------------------------------------------------------- local live lab
+
+LAB_DIR = check.RUNS / "lab-live"
+LAB_URL = "https://monitor.local/lab/live.m3u8"
+LAB_WINDOW_S = 30  # the stall starts at first frame, so give LIVE_FLAT_S (20 s) room to show
+LAB: dict[str, subprocess.Popen[bytes]] = {}  # the running source, so a hook can kill it
+LAB_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t"}
+
+
+@contextlib.contextmanager
+def live_source() -> Iterator[subprocess.Popen[bytes]]:
+    """Run a rolling live HLS (test picture + 440 Hz tone, 2 s segments) until the block ends."""
+    shutil.rmtree(LAB_DIR, ignore_errors=True)
+    LAB_DIR.mkdir(parents=True)
+    proc = subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re",
+         "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=440",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0",
+         "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+         # omit_endlist: a killed source must look like a stall, not a stream that ended normally
+         "-hls_flags", "delete_segments+temp_file+omit_endlist", str(LAB_DIR / "live.m3u8")],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    LAB["proc"] = proc
+    try:
+        playlist, deadline = LAB_DIR / "live.m3u8", time.monotonic() + 30
+        while not (playlist.exists() and playlist.read_text().count("#EXTINF") >= 3):
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("lab live source did not start (is ffmpeg installed?)")
+            time.sleep(0.5)
+        yield proc
+    finally:
+        proc.kill()
+        proc.wait()
+        LAB.pop("proc", None)
+
+
+async def serve_lab(page: Page) -> None:
+    """Answer the player's requests for LAB_URL and its segments from LAB_DIR."""
+
+    async def handler(route: Route) -> None:
+        f = LAB_DIR / route.request.url.split("?")[0].rsplit("/", 1)[-1]
+        if f.is_file():
+            await route.fulfill(body=f.read_bytes(), content_type=LAB_TYPES.get(f.suffix, "application/octet-stream"),
+                               headers={"Cache-Control": "no-store"})
+        else:
+            await route.fulfill(status=404)
+
+    await page.route(re.compile(r"//monitor\.local/lab/"), handler)
 
 
 async def none(page: Page, phase: str) -> None:
@@ -60,6 +114,20 @@ async def black_stream(page: Page, phase: str) -> None:
         await page.evaluate("document.querySelector('video').style.filter = 'brightness(0)'")
 
 
+async def live_none(page: Page, phase: str) -> None:
+    """Clean live baseline on the lab stream: must PASS (no false LIVE_STALLED)."""
+    if phase == "setup":
+        await serve_lab(page)
+
+
+async def live_stalled(page: Page, phase: str) -> None:
+    """The live encoder dies after playback starts: the playlist stops moving (no ENDLIST)."""
+    if phase == "setup":
+        await serve_lab(page)
+    if phase == "playing":
+        LAB["proc"].kill()
+
+
 # fault name -> (hook, reason the monitor must report; None = must PASS)
 FAULTS = {
     "none": (none, None),
@@ -67,6 +135,8 @@ FAULTS = {
     "delay_segments": (delay_segments, "BUFFERING"),
     "mute_audio": (mute_audio, "AUDIO_SILENT"),
     "black_stream": (black_stream, "BLACK"),
+    "live_none": (live_none, None),
+    "live_stalled": (live_stalled, "LIVE_STALLED"),
 }
 
 
@@ -76,6 +146,8 @@ async def main(names: list[str], target_name: str | None, alert: bool) -> int:
 
     targets = check.load_targets()
     target = next(t for t in targets if t["name"] == target_name) if target_name else targets[0]
+    lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL,
+           "window_s": LAB_WINDOW_S, "skip_s": 0}
     missed = 0
     async with async_playwright() as pw:
         for name in names:
@@ -83,7 +155,11 @@ async def main(names: list[str], target_name: str | None, alert: bool) -> int:
             if expect == "AUDIO_SILENT" and not check.linux_capture():
                 print(f"{name:16} SKIPPED  needs Xvfb + PulseAudio (run inside Docker)")
                 continue
-            v, out = await check.check_once(pw, target, hook)
+            if name.startswith("live_"):  # fresh local live source per run
+                with live_source():
+                    v, out = await check.check_once(pw, lab, hook)
+            else:
+                v, out = await check.check_once(pw, target, hook)
             ok = v.ok if expect is None else expect in v.reasons
             missed += not ok
             got = "PASS" if v.ok else ",".join(v.reasons)

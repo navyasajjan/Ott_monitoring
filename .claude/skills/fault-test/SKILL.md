@@ -15,13 +15,17 @@ Work from `poc/`.
 
 Pass bar: every row says **CAUGHT**, including `none` (the clean baseline must PASS). Report the full table. A MISSED row is a failure, and so is a SKIPPED row that should have run.
 
-| Fault | How (browser only) | Must report |
+| Fault | How (our browser or our local lab only) | Must report |
 |---|---|---|
 | none | nothing | PASS |
 | block_playlist | `page.route` aborts .m3u8/.mpd | NO_START |
 | delay_segments | after first frame, every segment delayed 10 s | BUFFERING |
 | mute_audio | `video.muted = true` after first frame | AUDIO_SILENT |
 | black_stream | `filter: brightness(0)` on the video | BLACK |
+| live_none | local ffmpeg live HLS (`runs/lab-live/`, served by `page.route`), 30 s window | PASS |
+| live_stalled | same lab; the ffmpeg source is killed at first frame (no ENDLIST) | LIVE_STALLED |
+
+`live_*` faults start a fresh local live source per run (`inject.live_source()`), so they need ffmpeg but no network.
 
 ## Add a fault
 

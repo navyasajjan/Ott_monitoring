@@ -123,12 +123,13 @@ poc/
 
 ### Fault results (re-run `inject.py` after every build step)
 
-| Date | Step | Clean run | block_playlist | delay_segments | black_stream | mute_audio | Where |
-|---|---|---|---|---|---|---|---|
-| 2026-11-18 | POC code | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped | Windows |
-| 2026-11-23 | 1. Retry only on test streams | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows |
-| 2026-11-23 | 3. Frame counter for FROZEN | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows; no FROZEN fault yet (held-frame stream comes in step 5) |
-| 2026-11-23 | 2. Widevine DRM test stream | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows; DRM target PASS headed + headless, `drm: com.widevine.alpha` |
+| Date | Step | Clean run | block_playlist | delay_segments | black_stream | mute_audio | live_none | live_stalled | Where |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-11-18 | POC code | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped | — | — | Windows |
+| 2026-11-23 | 1. Retry only on test streams | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | — | — | Windows |
+| 2026-11-23 | 2. Widevine DRM test stream | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | — | — | Windows; DRM target PASS headed + headless, `drm: com.widevine.alpha` |
+| 2026-11-23 | 3. Frame counter for FROZEN | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | — | — | Windows; no FROZEN fault yet (held-frame stream comes in step 5) |
+| 2026-11-23 | 4. Local live lab + live_stalled | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | PASS ✅ | LIVE_STALLED ✅ (flat 26.3 s / 20 s) | Windows |
 
 ## Contributing
 
@@ -136,6 +137,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Local live lab: inject.py runs ffmpeg as a rolling live HLS source (served to the player by page.route, no server). New faults `live_none` (must PASS) and `live_stalled` (encoder killed at first frame → LIVE_STALLED). New `tests/test_lab.py` (needs ffmpeg, ~7 s).
 - **2026-11-23:** FROZEN now uses the browser's presented-frame counter (requestVideoFrameCallback, works on DRM), falling back to totalVideoFrames; ffmpeg freezedetect runs too but alone only marks `suspect: STATIC_SCENE`. 5 new tests (29).
 - **2026-11-23:** Widevine DRM test stream (`kind: dash`, local Shaka Player 4.12.6 + public test licence server). Chrome now keeps component updates on (Playwright's default blocked the Widevine module) and the local player page is served over https (DRM needs a secure page). Results show `stats.drm`.
 - **2026-11-23:** Retry once only for public test streams (`kind: hls`); platform pages never retry (BR-001). 3 new tests (23 total). Fault results table added.
