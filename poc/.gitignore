@@ -3,3 +3,5 @@ secrets/
 runs/
 __pycache__/
 .pytest_cache/
+dashboard/web/node_modules/
+dashboard/web/dist/

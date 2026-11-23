@@ -53,7 +53,8 @@ poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
   inject.py       12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS): browser-side + local ffmpeg lab streams (normal, video_gap, video_only, audio_only) + session expiry + clean baselines; proves every detector fires
   targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform; own login file via `state:`). Platform OK given 2026-11-23 (D-23): myplex-stag, manorama
-  tests/          pytest for decide() and the ffmpeg log parser (no browser needed)
+  tests/          pytest for decide() and the ffmpeg log parser (no browser needed); test_dashboard.py for the dashboard API
+  dashboard/      api.py (FastAPI, read-only over runs/, Pause + labels only writes) + web/ (React + TypeScript, Vite; same look as the reference mockup). D-24
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example    Slack + session settings. The real .env is never committed.
   runs/           (generated) evidence per run, state.json, .lock, PAUSE
@@ -67,6 +68,8 @@ HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # local sm
 python inject.py                                     # fault table: every row must say CAUGHT
 python inject.py --repeat 20 --healthy 15            # PRD-07 eval (~3.5 h): catch rate, false alerts, detection time -> runs/eval/
 python check.py --login <target>                     # one-time manual login, saves secrets/state.json
+cd dashboard/web && npm run build && cd ../..        # build the dashboard UI (after changing web/src)
+uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080 (never 0.0.0.0 without DASHBOARD_USER/PASSWORD)
 
 docker build -t ott-monitor-poc .
 docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" -v "$PWD/secrets:/app/secrets" ott-monitor-poc

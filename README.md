@@ -27,6 +27,19 @@ HEADLESS=1 python check.py --no-alert                # check every target
 HEADLESS=1 python inject.py                          # fault table: every row must say CAUGHT
 ```
 
+## Dashboard (read-only window into the monitor)
+
+A small website showing what the monitor did and found: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Fault lab, Health, Targets. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Only two buttons write: **Pause/Resume** (the existing `runs/PAUSE` kill switch) and **result labels** (`runs/labels.jsonl`), both logged to `runs/audit.jsonl`.
+
+```bash
+cd poc
+pip install fastapi uvicorn httpx                    # httpx only for the tests
+cd dashboard/web && npm install && npm run build && cd ../..
+uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # open http://127.0.0.1:8080
+```
+
+Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Not built yet: live step events + live screenshot (needs check.py changes), "Run now", Playwright traces, network summary (no HAR saved).
+
 ## Docker (the real POC setup: DRM + audio)
 
 ```bash
@@ -108,6 +121,9 @@ poc/
   inject.py                    fault injection (4 faults + clean baseline)
   targets.yaml                 what to check (control stream first)
   tests/test_decide.py         unit tests for the decision rules
+  tests/test_dashboard.py      dashboard API: secrets never served, kill switch, labels, incidents
+  dashboard/api.py             FastAPI: JSON over runs/ + safe evidence files + serves the built UI
+  dashboard/web/               React + TypeScript (Vite) UI, same look as the reference mockup
   Dockerfile, entrypoint.sh    Chrome + Xvfb + PulseAudio + ffmpeg
   .env.example                 Slack + session settings (real .env is never committed)
 ```
@@ -163,6 +179,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Monitor dashboard (`poc/dashboard/`): React + TypeScript UI with the reference glass design, FastAPI read-only API over `runs/`; Pause/Resume uses `runs/PAUSE`; labels saved to `runs/labels.jsonl`; 23 new tests (101 total pass). D-24.
 - **2026-11-23:** Per-site login file (`state:` per target, D-23) now goes through one helper, `state_path()`, with a test.
 - **2026-11-23:** Platform OK given (D-23): targets `myplex-stag` and `manorama` added (`kind: page`). Each target can keep its own login session (`state:`); `--login` prints the channel page URL.
 

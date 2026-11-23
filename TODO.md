@@ -7,6 +7,13 @@
 - [ ] **User:** sign gh in once: `gh auth login` (GitHub.com → HTTPS → login with a web browser)
 - [ ] Open the PR for `docs/rules-and-records` → user reviews and merges → tag v0.1 on main
 
+## Dashboard (D-24)
+- [x] Read-only dashboard: 9 pages, real runs/ data, Pause/Resume, labels, tests
+- [ ] User reviews the look against the reference; PR `feat/dashboard`
+- [ ] Step events + live screenshot from check.py (Live now page) → re-run inject.py, results must match
+- [ ] "Run now" button (same lock + kill switch; never on platform targets without the 2-run rule)
+- [ ] Playwright trace on FAIL + network summary (sanitised, no cookies)
+
 ## Real platform (README "Monitoring the real platform")
 - [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login
 - [ ] **User:** `python check.py --login myplex-stag` and `--login manorama` (type email + OTP, open a channel, press Enter)
