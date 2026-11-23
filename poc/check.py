@@ -35,6 +35,7 @@ LOCK_FILE = RUNS / ".lock"
 PAUSE_FILE = RUNS / "PAUSE"
 VIEW_W, VIEW_H = 1280, 720
 HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
+MEDIA_URL = re.compile(r"\.(m3u8|mpd|ts|m4s|aac|m4a)(\?|$)|licen[cs]e|widevine", re.I)  # errors worth keeping
 TEST_KINDS = ("hls", "dash")  # public test streams played in our local page; anything else is a platform page
 
 # Thresholds (PRD-02). Change them only together with tests/test_decide.py.
@@ -88,6 +89,7 @@ SAMPLE_JS = """() => {
     err: v.error ? 'MEDIA_ERR_' + v.error.code : (window.__fatal || null),
     seek_end: v.seekable.length ? v.seekable.end(v.seekable.length - 1) : null,
     frames: q.totalVideoFrames ?? null, pf: v.__rvfc ? v.__rvfc.n : null,
+    ab: v.webkitAudioDecodedByteCount ?? null,
     h: v.videoHeight, drm: window.__drm || null,
   };
 }"""
@@ -115,6 +117,20 @@ class Verdict:
 # --------------------------------------------------------------------------- rules
 
 
+def crop_area(rect: dict[str, float], page_w: int, page_h: int) -> dict[str, int]:
+    """Video area to judge for black, with even sizes for ffmpeg. A hidden or 0x0 <video>
+    (player error overlay, element removed) falls back to the whole page, never to no check."""
+    if rect["w"] < 16 or rect["h"] < 16:
+        return {"x": 0, "y": 0, "w": page_w, "h": page_h}
+    return {"x": int(rect["x"]), "y": int(rect["y"]), "w": int(rect["w"]) // 2 * 2, "h": int(rect["h"]) // 2 * 2}
+
+
+def needs_login(target: dict[str, Any]) -> bool:
+    """auth: required | none (PRD BR-1108). Default: platform pages need a login, public test streams don't,
+    so a 401/403 from a public CDN (geo-block) is never read as an expired session."""
+    return target.get("auth", "none" if target.get("kind") in TEST_KINDS else "required") == "required"
+
+
 def frame_count(s: dict[str, Any]) -> int | None:
     """rVFC presented frames if the browser supports it, else decoded totalVideoFrames."""
     return s["pf"] if s.get("pf") is not None else s.get("frames")
@@ -129,6 +145,7 @@ def decide(
     expect_audio: bool = True,
     skip_s: float = 0,
     freeze_s: float = 0,
+    auth_errors: int = 0,
 ) -> Verdict:
     """Turn 1 s player samples and ffmpeg detector output into PASS/FAIL.
 
@@ -136,12 +153,17 @@ def decide(
     {"ts": ...} alone when no <video> exists yet. FROZEN uses the rVFC presented-frame
     count ("pf"), falling back to totalVideoFrames ("frames"). ffmpeg freezedetect
     (freeze_s) alone only marks stats["suspect"] = ["STATIC_SCENE"], never FAIL (BR-204).
-    Pure function: unit tested.
+    auth_errors (401/403 on media or licence) means the login expired: SESSION_EXPIRED and
+    stats["blocked"], never a channel failure (PRD BR-003). Pure function: unit tested.
     """
     reasons: list[str] = []
     errs = [s["err"] for s in samples if s.get("err")]
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), None)
     stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "silence_s": silence_s, "still_s": freeze_s}
+
+    if auth_errors:  # stalls / errors that follow are symptoms of the expired session
+        stats["blocked"] = True
+        return Verdict(False, ["SESSION_EXPIRED"], stats)
 
     if errs:
         reasons.append(f"PLAYER_ERROR:{errs[0]}")
@@ -185,7 +207,12 @@ def decide(
 
     if black_s >= BLACK_S:
         reasons.append("BLACK")
-    if expect_audio and silence_s is not None and silence_s >= SILENCE_S:
+    audio = [s["ab"] for s in watched if s.get("ab") is not None]
+    if audio:
+        stats["audio_bytes"] = audio[-1]
+    # nothing decoded for the whole (long enough) window: no audio track
+    no_audio_track = len(audio) >= SILENCE_S and max(audio) == 0
+    if expect_audio and (no_audio_track or (silence_s is not None and silence_s >= SILENCE_S)):
         reasons.append("AUDIO_SILENT")
     return Verdict(not reasons, reasons, stats)
 
@@ -223,8 +250,7 @@ def longest(log: str, kind: str, total: float) -> float:
 async def detect(clip: Path, rect: dict[str, float], skip: float,
                  has_audio: bool) -> tuple[float, float | None, float]:
     """Return longest (black, silence or None, still-picture) seconds inside the video area."""
-    w, h = int(rect["w"]) // 2 * 2, int(rect["h"]) // 2 * 2
-    crop = f"crop={w}:{h}:{int(rect['x'])}:{int(rect['y'])}"
+    crop = f"crop={rect['w']}:{rect['h']}:{rect['x']}:{rect['y']}"  # already even ints (crop_area)
     cmd = ["ffmpeg", "-hide_banner", "-ss", f"{skip:.2f}", "-i", str(clip),
            "-vf", f"{crop},blackdetect=d=1:pic_th=0.98,freezedetect=n=-60dB:d=1"]
     cmd += ["-af", "silencedetect=n=-50dB:d=1"] if has_audio else ["-an"]
@@ -263,7 +289,7 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     page = await ctx.new_page()
     net_errors: list[str] = []
     page.on("response", lambda r: net_errors.append(f"{r.status} {r.url[:120]}")
-            if r.status >= 400 and re.search(r"\.(m3u8|mpd)|licen[cs]e|widevine", r.url, re.I) else None)
+            if r.status >= 400 and MEDIA_URL.search(r.url) else None)
 
     samples: list[dict[str, Any]] = []
     rec: asyncio.Task[str] | None = None
@@ -304,15 +330,16 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
             await asyncio.sleep(max(0.0, 1 - (time.monotonic() - t0 - s["ts"])))  # sampling interval
 
         await page.screenshot(path=str(out / "shot.png"))
-        rect = await page.evaluate(RECT_JS)
+        raw = await page.evaluate(RECT_JS)
     finally:
         await ctx.close()
         await browser.close()
 
+    rect = crop_area(raw, VIEW_W, VIEW_H)
     if rec:  # ffmpeg clip starts at rec_start
         await rec
         clip, clip_t0, has_audio = out / "clip.mp4", rec_start, True
-        rect = {**rect, "x": rect["x"] + rect["ox"], "y": rect["y"] + rect["oy"]}
+        rect = {**rect, "x": rect["x"] + int(raw["ox"]), "y": rect["y"] + int(raw["oy"])}
     else:  # Windows/macOS dev box: Playwright video, no audio, starts at page creation (~t0)
         clip = next((out / "pwvideo").glob("*.webm"))
         clip_t0, has_audio = 0.0, False
@@ -322,7 +349,8 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     skip = max(0.0, started - clip_t0 + target.get("skip_s", 0))
     black, silence, still = await detect(clip, rect, skip, has_audio)
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
-               skip_s=target.get("skip_s", 0), freeze_s=still)
+               skip_s=target.get("skip_s", 0), freeze_s=still,
+               auth_errors=sum(e.split()[0] in ("401", "403") for e in net_errors) if needs_login(target) else 0)
     if net_errors:
         v.stats["net_errors"] = net_errors[:5]
     if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):
@@ -462,6 +490,11 @@ async def main(names: list[str] | None, alert: bool) -> int:
                 print(f"  MONITOR_ERROR {type(e).__name__}: {e}")
                 v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), RUNS
             print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
+            if "SESSION_EXPIRED" in v.reasons:  # BR-003: one account incident, channels BLOCKED, not DOWN
+                print("  login expired: skipping channel checks (re-run --login)")
+                update_state("account", v, out, alert)
+                failed += 1
+                break
             update_state(t["name"], v, out, alert)
             failed += not v.ok
             if t.get("control") and not v.ok:

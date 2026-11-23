@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check import decide, longest  # noqa: E402
+from check import crop_area, decide, longest  # noqa: E402
 
 
 def play(n: int = 25, start: int = 2, **overrides: Any) -> list[dict[str, Any]]:
@@ -187,3 +187,81 @@ def test_longest_reads_freezedetect_log() -> None:
            "[freezedetect @ 0x1] lavfi.freezedetect.freeze_end: 8.75\n"
            "[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 20\n")
     assert longest(log, "freeze", total=22) == 6.25   # open period at the end is only 2 s
+
+
+# --- no audio track: Chrome's decoded audio byte count ("ab") stays 0 the whole window ---
+
+def test_no_audio_decoded_is_audio_silent() -> None:
+    v = decide(play(ab=0), 0, None)                  # Windows: no silencedetect, still caught
+    assert v.reasons == ["AUDIO_SILENT"]
+    assert v.stats["audio_bytes"] == 0
+
+
+def test_audio_bytes_moving_or_unknown_passes() -> None:
+    assert decide(play(ab=5000), 0, None).ok
+    assert decide(play(), 0, None).ok                # browser without the counter: rule skipped
+
+
+def test_no_audio_ignored_when_target_expects_none() -> None:
+    assert decide(play(ab=0), 0, None, expect_audio=False).ok
+
+
+# --- session expired: 401/403 on media or licence means the account, not the channel ---
+
+def test_auth_errors_are_session_expired_not_a_channel_failure() -> None:
+    v = decide(play(t=1.0), 0, 0, auth_errors=2)     # player also stalls, but that is a symptom
+    assert v.reasons == ["SESSION_EXPIRED"]
+    assert v.stats["blocked"] is True
+
+
+# --- black detection must not be skipped when the <video> is hidden or 0x0 ---
+
+def test_crop_area_falls_back_to_full_page_for_tiny_video() -> None:
+    page = {"x": 0, "y": 0, "w": 1280, "h": 720}
+    assert crop_area({"x": 0, "y": 0, "w": 0, "h": 0}, 1280, 720) == page
+    assert crop_area({"x": 10, "y": 20, "w": 641, "h": 361}, 1280, 720) == {"x": 10, "y": 20, "w": 640, "h": 360}
+
+
+def test_session_expired_alerts_the_account_and_skips_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import contextlib
+
+    import check
+    import playwright.async_api
+
+    checked: list[str] = []
+    recorded: list[str] = []
+
+    async def fake_target(pw: Any, t: dict[str, Any]) -> tuple[check.Verdict, Path]:
+        checked.append(t["name"])
+        return check.Verdict(False, ["SESSION_EXPIRED"], {"blocked": True}), Path(".")
+
+    @contextlib.asynccontextmanager
+    async def fake_pw() -> Any:
+        yield None
+
+    monkeypatch.setattr(check, "load_targets", lambda: [{"name": "ch1"}, {"name": "ch2"}])
+    monkeypatch.setattr(check, "check_target", fake_target)
+    monkeypatch.setattr(check, "update_state", lambda name, *a: recorded.append(name))
+    monkeypatch.setattr(playwright.async_api, "async_playwright", fake_pw)
+    asyncio.run(check.main(None, alert=False))
+    assert checked == ["ch1"]          # ch2 skipped: no false channel alerts
+    assert recorded == ["account"]     # one account incident, the channel is not marked down
+
+
+def test_no_audio_needs_enough_window_to_judge() -> None:
+    v = decide(play(n=17, start=14, ab=0), 0, None)  # starts in time, but only 3 s left to judge
+    assert "AUDIO_SILENT" not in v.reasons
+
+
+@pytest.mark.parametrize("target, counts", [
+    ({"kind": "hls"}, False),                         # public test stream: no login, a 403 is not auth
+    ({"kind": "dash"}, False),
+    ({"kind": "page"}, True),                         # platform page: login by default (BR-1108)
+    ({"kind": "hls", "auth": "required"}, True),      # lab stream that simulates a login
+    ({"kind": "page", "auth": "none"}, False),        # free platform content
+])
+def test_auth_errors_only_count_for_targets_with_a_login(target: dict[str, Any], counts: bool) -> None:
+    from check import needs_login
+
+    assert needs_login(target) is counts

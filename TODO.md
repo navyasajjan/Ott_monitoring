@@ -31,15 +31,18 @@
 - [x] 2. Widevine DRM test stream (Shaka / DASH-IF) via a local Shaka player; prove playback on Windows Chrome (recording proven later in Docker)
 - [x] 3. requestVideoFrameCallback frame counter = primary FROZEN signal; totalVideoFrames fallback; freezedetect alone → SUSPECT, not FAIL (BR-204)
 - [x] 4. Local ffmpeg live source + live_stalled fault
-- [ ] 5. Lab faults: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only, audio-only and **held-frame (FROZEN)** streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
+- [x] 5a. (done 2026-11-23, no Docker) video_gap, video_only, audio_only, player_hidden, session_expired; no-audio-decoded rule; SESSION_EXPIRED rule; hidden-video black fix
+- [ ] 5b. Needs Docker: Chaos Stream Proxy faults (segment 404, slow segments). Original item: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only, audio-only and **held-frame (FROZEN)** streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
 - [ ] 6. Hard negatives (use the Angel One dark starfield intro, now hidden with skip_s: 10): dark scene, static scoreboard/graphic, intentional silence
 - [ ] 7. Template summary line in every alert (rule fired + key numbers), no AI
 - [ ] 8. Every fault 20–30× + separate healthy set → catch rate, false alerts per 100 checks, detection time per class
 - [ ] Then (unchanged): Docker, Slack, VM, 48 h run. **User is unblocking WSL/VM and the Slack webhook today.**
 
 ## Watch
+- [ ] Find a working public **live** HLS stream to replace akamai-live-test (disabled, upstream 404, D-18)
+- [ ] tests/test_lab.py failed once on a cold first run (then 3/3 passes); watch for flakiness
+- [ ] audio_only also reports FROZEN (no frames at all); fine for now, maybe a clearer NO_VIDEO reason later
 - [ ] DRM test stream start time varies 5–15 s (public licence proxy), close to the 15 s NO_START limit; watch for false NO_START
-- [ ] Clean start took 9.0 s vs the 15 s NO_START limit; recheck on the VM
+- [ ] Public stream start time varies: control took 16.45 s once on 2026-11-23 (NO_START, re-run fine) vs the 15 s limit; recheck on the VM before the 48 h run (risk for zero false alerts)
 - [ ] FROZEN reached 3.0 s of 4 s during delay_segments; make sure stalls don't also show as FROZEN
-- [ ] Check that the Akamai live test URL still works
 - [ ] bipbop audio: make sure there's no gap ≥ 5 s that would false-alarm AUDIO_SILENT

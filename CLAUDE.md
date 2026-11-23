@@ -51,7 +51,7 @@ ott-monitor-prd.md            full PRD v2.0 (PRD-00..PRD-14): read the relevant 
 ott-monitor-architecture.md   Mermaid diagrams of the full system
 poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
-  inject.py       browser-side faults + local ffmpeg live lab (live_none, live_stalled) + a clean baseline; proves every detector fires
+  inject.py       12 faults: browser-side + local ffmpeg lab streams (normal, video_gap, video_only, audio_only) + session expiry + clean baselines; proves every detector fires
   targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform)
   tests/          pytest for decide() and the ffmpeg log parser (no browser needed)
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
@@ -62,7 +62,7 @@ poc/
 ## Commands (run from poc/)
 
 ```bash
-python -m pytest -q tests                           # decision rules + live lab (needs ffmpeg), ~7 s, works on Windows
+python -m pytest -q tests                           # decision rules + lab streams (needs ffmpeg), ~35 s, works on Windows
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # local smoke run (no audio check)
 python inject.py                                     # fault table: every row must say CAUGHT
 python check.py --login <target>                     # one-time manual login, saves secrets/state.json
@@ -85,8 +85,9 @@ Kill switch: `touch runs/PAUSE` (or remove the cron line).
 | BUFFERING | time stuck > 3 s while not paused, or total stall > 5 % of the window |
 | FROZEN | presented-frame counter (requestVideoFrameCallback; fallback totalVideoFrames) flat ≥ 4 s while time advances. ffmpeg freezedetect alone → PASS with `suspect: STATIC_SCENE`, never FAIL |
 | LIVE_STALLED | live only: seekable end flat ≥ 20 s |
-| BLACK | ffmpeg blackdetect ≥ 4 s inside the video rectangle |
-| AUDIO_SILENT | ffmpeg silencedetect ≥ 5 s at −50 dB (Linux/Docker only, needs PulseAudio) |
+| BLACK | ffmpeg blackdetect ≥ 4 s inside the video rectangle (whole page if the video is hidden or under 16 px) |
+| AUDIO_SILENT | ffmpeg silencedetect ≥ 5 s at −50 dB (Linux/Docker only, needs PulseAudio), or no audio decoded at all in the window (`webkitAudioDecodedByteCount` = 0 for ≥ 5 s of playback: no audio track; works everywhere) |
+| SESSION_EXPIRED | any 401/403 on manifest, segment or licence, only for targets with a login (`auth: required`; default for `kind: page`, never for public test streams). Wins over every other reason; recorded as the `account` incident, remaining channels skipped (BR-003) |
 
 A FAIL is retried once only for public test streams (`kind: hls`); platform pages (`kind: page`) are never retried (PRD BR-001, D-12). A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
 

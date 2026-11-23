@@ -71,7 +71,7 @@ Every check then reuses that session.
 | Frozen video | ✅ Built | PRD-02 |
 | Live channel stuck | ✅ Built | PRD-02 |
 | No sound | ✅ Built (Docker) | PRD-02 |
-| Login issues (session expired, logged out, lost subscription) | ❌ To build: about 1 day | PRD-01 |
+| Login issues (session expired, logged out, lost subscription) | 🟡 Session expired during playback detected (401/403 → SESSION_EXPIRED, 1 account alert); logged-out page and lost subscription still to build | PRD-01 |
 | Missing audio languages or subtitles | ❌ To build: about 1–2 days | PRD-03 |
 | Wrong channel or match | ❌ To build: about 2 days; checks the title and match details shown | PRD-04 (AI part later) |
 | Movies (on-demand) | 🟡 Same checks work; full catalogue sweep not built | PRD-05 |
@@ -123,13 +123,33 @@ poc/
 
 ### Fault results (re-run `inject.py` after every build step)
 
-| Date | Step | Clean run | block_playlist | delay_segments | black_stream | mute_audio | live_none | live_stalled | Where |
-|---|---|---|---|---|---|---|---|---|---|
-| 2026-11-18 | POC code | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped | — | — | Windows |
-| 2026-11-23 | 1. Retry only on test streams | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | — | — | Windows |
-| 2026-11-23 | 2. Widevine DRM test stream | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | — | — | Windows; DRM target PASS headed + headless, `drm: com.widevine.alpha` |
-| 2026-11-23 | 3. Frame counter for FROZEN | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | — | — | Windows; no FROZEN fault yet (held-frame stream comes in step 5) |
-| 2026-11-23 | 4. Local live lab + live_stalled | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | PASS ✅ | LIVE_STALLED ✅ (flat 26.3 s / 20 s) | Windows |
+Latest full run: **2026-11-23, step 5a, Windows.** Last full run: 11/12 CAUGHT. `player_hidden` got NO_START because the control stream took 16.45 s to start (limit 15 s, slow public CDN). On re-run it was CAUGHT and the clean run passed.
+
+| Fault | Must report | Got |
+|---|---|---|
+| none (clean) | PASS | PASS ✅ |
+| block_playlist | NO_START | NO_START ✅ |
+| delay_segments | BUFFERING | BUFFERING ✅ |
+| mute_audio | AUDIO_SILENT | skipped: needs Docker |
+| black_stream | BLACK | BLACK ✅ |
+| player_hidden | BLACK | BLACK ✅ |
+| live_none (lab) | PASS | PASS ✅ |
+| live_stalled (lab) | LIVE_STALLED | LIVE_STALLED ✅ (+ BUFFERING) |
+| video_gap (lab) | BUFFERING | BUFFERING ✅ |
+| video_only (lab) | AUDIO_SILENT | AUDIO_SILENT ✅ |
+| audio_only (lab) | BLACK | BLACK ✅ (+ FROZEN) |
+| session_expired (lab) | SESSION_EXPIRED | SESSION_EXPIRED ✅ |
+
+History:
+
+| Date | Step | Faults caught | Notes |
+|---|---|---|---|
+| 2026-11-18 | POC code | 3/3 run (+ clean PASS) | mute_audio skipped |
+| 2026-11-23 | 1. Retry only on test streams | 3/3 | |
+| 2026-11-23 | 2. Widevine DRM test stream | 3/3 | DRM target PASS headed + headless, `drm: com.widevine.alpha` |
+| 2026-11-23 | 3. Frame counter for FROZEN | 3/3 | no FROZEN fault (see D-17) |
+| 2026-11-23 | 4. Local live lab | 4/4 (+ 2 clean PASS) | live edge flat 26.3 s / 20 s |
+| 2026-11-23 | 5a. Lab faults (no Docker) | 9/9 (+ 2 clean PASS) | Chaos Stream Proxy faults wait for Docker |
 
 ## Contributing
 
@@ -137,6 +157,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Step 5a lab faults: `player_hidden`, `video_gap`, `video_only`, `audio_only`, `session_expired`. New rules: no audio decoded → AUDIO_SILENT (works on Windows); 401/403 on media/licence → SESSION_EXPIRED (one `account` incident, channels skipped); hidden video → black judged on the whole page (fixes a silent skip). `akamai-live-test` disabled (dead upstream). PRD-07 FROZEN row corrected (D-17).
 - **2026-11-23:** Local live lab: inject.py runs ffmpeg as a rolling live HLS source (served to the player by page.route, no server). New faults `live_none` (must PASS) and `live_stalled` (encoder killed at first frame → LIVE_STALLED). New `tests/test_lab.py` (needs ffmpeg, ~7 s).
 - **2026-11-23:** FROZEN now uses the browser's presented-frame counter (requestVideoFrameCallback, works on DRM), falling back to totalVideoFrames; ffmpeg freezedetect runs too but alone only marks `suspect: STATIC_SCENE`. 5 new tests (29).
 - **2026-11-23:** Widevine DRM test stream (`kind: dash`, local Shaka Player 4.12.6 + public test licence server). Chrome now keeps component updates on (Playwright's default blocked the Widevine module) and the local player page is served over https (DRM needs a secure page). Results show `stats.drm`.

@@ -39,16 +39,28 @@ LAB: dict[str, subprocess.Popen[bytes]] = {}  # the running source, so a hook ca
 LAB_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t"}
 
 
+VIDEO = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25"]
+AUDIO = ["-f", "lavfi", "-i", "sine=frequency=440"]
+V_ENC = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0"]
+# variant -> ffmpeg inputs + encoding. video_gap: no video frames from 8 s to 18 s while audio and
+# time carry on, so the player presents no new frames (FROZEN) even though it keeps "playing".
+LAB_VARIANTS = {
+    "normal": VIDEO + AUDIO + V_ENC + ["-c:a", "aac"],
+    "video_only": VIDEO + V_ENC + ["-an"],
+    "audio_only": AUDIO + ["-vn", "-c:a", "aac"],
+    "video_gap": VIDEO + AUDIO + V_ENC + ["-vf", "select='not(between(t,8,18))'", "-fps_mode", "passthrough",
+                                          "-c:a", "aac"],
+}
+
+
 @contextlib.contextmanager
-def live_source() -> Iterator[subprocess.Popen[bytes]]:
-    """Run a rolling live HLS (test picture + 440 Hz tone, 2 s segments) until the block ends."""
+def live_source(variant: str = "normal") -> Iterator[subprocess.Popen[bytes]]:
+    """Run a rolling live HLS lab stream (LAB_VARIANTS, 2 s segments) until the block ends."""
     shutil.rmtree(LAB_DIR, ignore_errors=True)
     LAB_DIR.mkdir(parents=True)
     proc = subprocess.Popen(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re",
-         "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=440",
-         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0",
-         "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", *LAB_VARIANTS[variant],
+         "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
          # omit_endlist: a killed source must look like a stall, not a stream that ended normally
          "-hls_flags", "delete_segments+temp_file+omit_endlist", str(LAB_DIR / "live.m3u8")],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
@@ -128,15 +140,34 @@ async def live_stalled(page: Page, phase: str) -> None:
         LAB["proc"].kill()
 
 
-# fault name -> (hook, reason the monitor must report; None = must PASS)
+async def player_hidden(page: Page, phase: str) -> None:
+    """The player hides its <video> (error overlay, element removed): the black check must still run."""
+    if phase == "playing":
+        await page.evaluate("document.querySelector('video').style.display = 'none'")
+
+
+async def session_expired(page: Page, phase: str) -> None:
+    """The login is revoked mid-playback: cookies gone, media requests now answer 401."""
+    await live_none(page, phase)
+    if phase == "playing":
+        await page.context.clear_cookies()
+        await page.route(re.compile(r"//monitor\.local/lab/"), lambda r: r.fulfill(status=401))  # newest route wins
+
+
+# fault name -> (hook, reason the monitor must report or None = must PASS, lab stream variant or None)
 FAULTS = {
-    "none": (none, None),
-    "block_playlist": (block_playlist, "NO_START"),
-    "delay_segments": (delay_segments, "BUFFERING"),
-    "mute_audio": (mute_audio, "AUDIO_SILENT"),
-    "black_stream": (black_stream, "BLACK"),
-    "live_none": (live_none, None),
-    "live_stalled": (live_stalled, "LIVE_STALLED"),
+    "none": (none, None, None),
+    "block_playlist": (block_playlist, "NO_START", None),
+    "delay_segments": (delay_segments, "BUFFERING", None),
+    "mute_audio": (mute_audio, "AUDIO_SILENT", None),
+    "black_stream": (black_stream, "BLACK", None),
+    "player_hidden": (player_hidden, "BLACK", None),
+    "live_none": (live_none, None, "normal"),
+    "live_stalled": (live_stalled, "LIVE_STALLED", "normal"),
+    "video_gap": (live_none, "BUFFERING", "video_gap"),      # Chrome waits for missing video = a stall
+    "video_only": (live_none, "AUDIO_SILENT", "video_only"),  # no audio track: decoded audio stays 0
+    "audio_only": (live_none, "BLACK", "audio_only"),        # no video track: nothing on screen
+    "session_expired": (session_expired, "SESSION_EXPIRED", "normal"),
 }
 
 
@@ -146,17 +177,17 @@ async def main(names: list[str], target_name: str | None, alert: bool) -> int:
 
     targets = check.load_targets()
     target = next(t for t in targets if t["name"] == target_name) if target_name else targets[0]
-    lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL,
+    lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL, "auth": "required",
            "window_s": LAB_WINDOW_S, "skip_s": 0}
     missed = 0
     async with async_playwright() as pw:
         for name in names:
-            hook, expect = FAULTS[name]
-            if expect == "AUDIO_SILENT" and not check.linux_capture():
+            hook, expect, variant = FAULTS[name]
+            if name == "mute_audio" and not check.linux_capture():  # muted audio still decodes: needs silencedetect
                 print(f"{name:16} SKIPPED  needs Xvfb + PulseAudio (run inside Docker)")
                 continue
-            if name.startswith("live_"):  # fresh local live source per run
-                with live_source():
+            if variant:  # fresh local lab stream per run
+                with live_source(variant):
                     v, out = await check.check_once(pw, lab, hook)
             else:
                 v, out = await check.check_once(pw, target, hook)
