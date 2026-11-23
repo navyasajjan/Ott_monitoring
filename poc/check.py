@@ -296,9 +296,10 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
 
 
 async def check_target(pw: Playwright, target: dict[str, Any]) -> tuple[Verdict, Path]:
-    """One check plus one immediate retry on FAIL (BR-001)."""
+    """One check. Public test streams (kind: hls) get one immediate retry on FAIL; platform
+    pages never do (BR-001, D-12): they alert only after 2 failed scheduled runs in a row."""
     v, out = await check_once(pw, target)
-    if not v.ok:
+    if not v.ok and target.get("kind") == "hls":
         print(f"  {target['name']}: FAIL {v.reasons}, retrying once")
         v, out = await check_once(pw, target)
     return v, out

@@ -27,7 +27,7 @@
 - [ ] 10-minute demo with live fault injection
 
 ## POC build order (user, 2026-11-23, D-13). Re-run inject.py after each step; results table in README
-- [ ] 1. Retry once only for test streams (`kind: hls`), never platform pages (BR-001, D-12) + test
+- [x] 1. Retry once only for test streams (`kind: hls`), never platform pages (BR-001, D-12) + test
 - [ ] 2. Widevine DRM test stream (Shaka / DASH-IF) via a local Shaka player; prove playback on Windows Chrome (recording proven later in Docker)
 - [ ] 3. requestVideoFrameCallback frame counter = primary FROZEN signal; totalVideoFrames fallback; freezedetect alone → SUSPECT, not FAIL (BR-204)
 - [ ] 4. Local ffmpeg live source + live_stalled fault

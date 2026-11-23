@@ -15,7 +15,7 @@ A viewer-side monitor for an OTT platform. It plays channels in real Google Chro
 | Black screen | Black for ≥ 4 s inside the video area |
 | No sound | Silence for ≥ 5 s (Docker/Linux only) |
 
-A failed check is retried once today; under PRD v2.0 only test streams will retry, never real platform channels (see TODO). A channel alerts **DOWN** after 2 failed runs in a row and **RESOLVED** on the next pass. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
+A failed check on a public test stream is retried once; platform channels are never retried (PRD BR-001). A channel alerts **DOWN** after 2 failed runs in a row and **RESOLVED** on the next pass. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
 
 ## Quick start (Windows/macOS, public test streams)
 
@@ -121,7 +121,12 @@ poc/
 | 3. Zero false alerts over 48 h on 5 healthy channels | ⏳ not started |
 | 4. Each alert has an understandable clip | 🟡 clips saved on FAIL; Slack upload not tested yet |
 
-Latest fault run (2026-11-18, Windows, Apple test stream): none PASS · block_playlist NO_START · delay_segments BUFFERING · black_stream BLACK · mute_audio skipped.
+### Fault results (re-run `inject.py` after every build step)
+
+| Date | Step | Clean run | block_playlist | delay_segments | black_stream | mute_audio | Where |
+|---|---|---|---|---|---|---|---|
+| 2026-11-18 | POC code | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped | Windows |
+| 2026-11-23 | 1. Retry only on test streams | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows |
 
 ## Contributing
 
@@ -129,6 +134,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Retry once only for public test streams (`kind: hls`); platform pages never retry (BR-001). 3 new tests (23 total). Fault results table added.
 - **2026-11-23:** PRD v2.0 and architecture (13 diagrams) saved: YuppTV context, POC scope, no retry on production (BR-001), rVFC frame counter, OCR, PRD-12 app health, PRD-13 AI layer, PRD-14 probe interface.
 - **2026-11-18:** Added "Monitoring the real platform": safe login, prerequisites, coverage table, plan, open questions.
 - **2026-11-18:** 22 standing rules in CLAUDE.md (records, git/PR workflow, testing, safety); added TODO.md and decisions.md.

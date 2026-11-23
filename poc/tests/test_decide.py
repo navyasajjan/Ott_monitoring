@@ -122,3 +122,27 @@ def test_longest_parses_closed_and_open_periods() -> None:
            "[silencedetect] silence_start: 10\n")
     assert longest(log, "black", 25) == 2
     assert longest(log, "silence", 25) == 15  # open period runs to clip end
+
+
+# --- BR-001 / D-12: retry once only for public test streams, never platform pages ---
+
+@pytest.mark.parametrize("target, retries", [
+    ({"name": "lab", "kind": "hls"}, True),
+    ({"name": "platform", "kind": "page"}, False),
+    ({"name": "unknown"}, False),          # no kind: treat as platform (safe default)
+])
+def test_retry_only_for_test_streams(monkeypatch: pytest.MonkeyPatch, target: dict[str, Any], retries: bool) -> None:
+    import asyncio
+
+    import check
+
+    calls: list[str] = []
+
+    async def failing_check(pw: Any, t: dict[str, Any]) -> tuple[check.Verdict, Path]:
+        calls.append(t["name"])
+        return check.Verdict(False, ["NO_START"]), Path(".")
+
+    monkeypatch.setattr(check, "check_once", failing_check)
+    v, _ = asyncio.run(check.check_target(None, target))  # type: ignore[arg-type]
+    assert not v.ok
+    assert len(calls) == (2 if retries else 1)

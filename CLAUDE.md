@@ -88,7 +88,7 @@ Kill switch: `touch runs/PAUSE` (or remove the cron line).
 | BLACK | ffmpeg blackdetect ≥ 4 s inside the video rectangle |
 | AUDIO_SILENT | ffmpeg silencedetect ≥ 5 s at −50 dB (Linux/Docker only, needs PulseAudio) |
 
-A FAIL is retried once today. **PRD v2.0 BR-001 (D-12):** retry once only for test/lab streams, never for real platform targets; the code change is in TODO. A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
+A FAIL is retried once only for public test streams (`kind: hls`); platform pages (`kind: page`) are never retried (PRD BR-001, D-12). A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
 
 On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video recording (video only, so the silence check is skipped). The real POC runs in Docker.
 
