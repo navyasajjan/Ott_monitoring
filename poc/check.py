@@ -126,6 +126,11 @@ def crop_area(rect: dict[str, float], page_w: int, page_h: int) -> dict[str, int
     return {"x": int(rect["x"]), "y": int(rect["y"]), "w": int(rect["w"]) // 2 * 2, "h": int(rect["h"]) // 2 * 2}
 
 
+def state_path(target: dict[str, Any]) -> Path:
+    """Saved login session for a target: its own `state:` file (one per site, D-23), else STATE_PATH."""
+    return Path(target.get("state") or os.getenv("STATE_PATH", "secrets/state.json"))
+
+
 def needs_login(target: dict[str, Any]) -> bool:
     """auth: required | none (PRD BR-1108). Default: platform pages need a login, public test streams don't,
     so a 401/403 from a public CDN (geo-block) is never read as an expired session."""
@@ -301,7 +306,7 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     out = RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
     capture = linux_capture()
-    state = Path(target.get("state") or os.getenv("STATE_PATH", "secrets/state.json"))  # one file per site
+    state = state_path(target)
 
     browser = await pw.chromium.launch(
         channel=os.getenv("CHROME_CHANNEL", "chrome"),  # real Chrome: Widevine DRM; bundled Chromium has none
@@ -529,7 +534,7 @@ async def login(name: str) -> None:
     from playwright.async_api import async_playwright
 
     target = next(t for t in load_targets() if t["name"] == name)
-    state = Path(target.get("state") or os.getenv("STATE_PATH", "secrets/state.json"))  # one file per site
+    state = state_path(target)
     state.parent.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"), headless=False)

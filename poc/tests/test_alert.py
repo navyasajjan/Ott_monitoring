@@ -57,3 +57,16 @@ def test_down_alert_has_the_summary_and_evidence_not_raw_json(monkeypatch: pytes
     assert "DOWN `ch1`: BLACK" in sent[0]
     assert "Black and not moving for 7.2 s (limit 4 s)" in sent[0]
     assert "run1" in sent[0] and "dark_s" not in sent[0]
+
+
+# --- D-23: each platform target can keep its own login session file ---
+
+def test_each_target_can_name_its_own_session_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    from check import state_path
+
+    monkeypatch.delenv("STATE_PATH", raising=False)
+    assert state_path({"state": "secrets/state-myplex.json"}) == Path("secrets/state-myplex.json")
+    assert state_path({}) == Path("secrets/state.json")                   # default
+    monkeypatch.setenv("STATE_PATH", "/app/secrets/other.json")
+    assert state_path({}) == Path("/app/secrets/other.json")             # env default still works
+    assert state_path({"state": "secrets/state-manorama.json"}) == Path("secrets/state-manorama.json")

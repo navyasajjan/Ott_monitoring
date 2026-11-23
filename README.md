@@ -163,6 +163,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Per-site login file (`state:` per target, D-23) now goes through one helper, `state_path()`, with a test.
 - **2026-11-23:** Platform OK given (D-23): targets `myplex-stag` and `manorama` added (`kind: page`). Each target can keep its own login session (`state:`); `--login` prints the channel page URL.
 
 - **2026-11-23:** Step 7 alert text: every DOWN alert (and `inject.py --alert`) has one plain-English line per reason with the key number and its limit, plus the evidence folder, instead of raw JSON. Failing URLs are stored without query strings so signed tokens never reach Slack. Live checks now record `live_flat_s`.
