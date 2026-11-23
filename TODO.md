@@ -34,7 +34,7 @@
 - [x] 5a. (done 2026-11-23, no Docker) video_gap, video_only, audio_only, player_hidden, session_expired; no-audio-decoded rule; SESSION_EXPIRED rule; hidden-video black fix
 - [ ] 5b. Needs Docker: Chaos Stream Proxy faults (segment 404, slow segments). Original item: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only, audio-only and **held-frame (FROZEN)** streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
 - [x] 6. Hard negatives (Angel One intro now PASSes without skip_s): dark scene, static scoreboard/graphic, intentional silence
-- [ ] 7. Template summary line in every alert (rule fired + key numbers), no AI
+- [x] 7. Template summary line in every alert (rule fired + key numbers), no AI
 - [ ] 8. Every fault 20–30× + separate healthy set → catch rate, false alerts per 100 checks, detection time per class
 - [ ] Then (unchanged): Docker, Slack, VM, 48 h run. **User is unblocking WSL/VM and the Slack webhook today.**
 

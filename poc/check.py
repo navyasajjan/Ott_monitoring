@@ -198,6 +198,8 @@ def decide(
             prev = s
         span = watched[-1]["ts"] - watched[0]["ts"]
         stats.update(stall_max_s=stall_max, stall_total_s=stall_total, frozen_s=frozen_max)
+        if live:
+            stats["live_flat_s"] = round(flat_max, 1)
         if stall_max > STALL_MAX_S or (span and stall_total / span > STALL_MAX_RATIO and stall_total > 1):
             reasons.append("BUFFERING")
         if frozen_max >= FROZEN_S:
@@ -317,7 +319,7 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     )
     page = await ctx.new_page()
     net_errors: list[str] = []
-    page.on("response", lambda r: net_errors.append(f"{r.status} {r.url[:120]}")
+    page.on("response", lambda r: net_errors.append(f"{r.status} {clean_url(r.url)}")
             if r.status >= 400 and MEDIA_URL.search(r.url) else None)
 
     samples: list[dict[str, Any]] = []
@@ -443,6 +445,41 @@ def _slack_api(method: str, token: str, payload: dict[str, Any], form: bool = Fa
     return r
 
 
+def clean_url(url: str) -> str:
+    """URL for evidence and alerts: no query string (signed tokens live there, BR-1101), max 120 chars."""
+    return url.split("?", 1)[0][:120]
+
+
+def summary(v: Verdict) -> str:
+    """One plain-English line per failure reason with its key number and limit (step 7, no AI)."""
+    st = v.stats
+    lines = {
+        "NO_START": lambda: f"Did not start within {START_TIMEOUT_S} s",
+        "BUFFERING": lambda: f"Stalled {st.get('stall_max_s', 0):.1f} s at once (limit {STALL_MAX_S} s), "
+                             f"{st.get('stall_total_s', 0):.1f} s in total",
+        "FROZEN": lambda: f"No new frames for {st.get('frozen_s', 0):.1f} s while time ran (limit {FROZEN_S} s)",
+        "LIVE_STALLED": lambda: f"Live edge did not move for {st.get('live_flat_s', 0):.1f} s (limit {LIVE_FLAT_S} s)",
+        "LIVE_ENDED": lambda: "Live stream ended",
+        "BLACK": lambda: f"Black and not moving for {st.get('black_s', 0):.1f} s (limit {BLACK_S} s)",
+        "AUDIO_SILENT": lambda: ("No audio decoded: the stream has no audio track" if st.get("audio_bytes") == 0
+                                 else f"Silent for {st.get('silence_s') or 0:.1f} s of the window"),
+        "SESSION_EXPIRED": lambda: "Login expired: media requests refused (401/403). Re-run check.py --login",
+    }
+    out = []
+    for r in v.reasons:
+        name, _, detail = r.partition(":")
+        if name == "PLAYER_ERROR":
+            out.append(f"Player error: {detail}")
+        elif name == "MONITOR_ERROR":
+            out.append(f"Monitor error ({detail}), not a channel problem")
+        else:
+            out.append(lines[name]() if name in lines else r)
+    text = "; ".join(out)
+    if st.get("net_errors"):
+        text += f". First network error: {st['net_errors'][0]}"
+    return text
+
+
 def update_state(name: str, v: Verdict, out: Path, alert: bool) -> None:
     """Fail twice in a row -> DOWN alert. First PASS after DOWN -> RESOLVED alert."""
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
@@ -456,7 +493,8 @@ def update_state(name: str, v: Verdict, out: Path, alert: bool) -> None:
         s["fails"] += 1
         if s["fails"] >= 2 and not s["down"]:
             s["down"] = True
-            msg = f":red_circle: DOWN `{name}`: {', '.join(v.reasons)}\n```{json.dumps(v.stats)}```"
+            msg = (f":red_circle: DOWN `{name}`: {', '.join(v.reasons)}\n{summary(v)}\n"
+                   f"Failed 2 checks in a row. Evidence: `{out}`")
     STATE_FILE.write_text(json.dumps(state, indent=1))
     if msg and alert:
         slack(msg, None if v.ok else out)

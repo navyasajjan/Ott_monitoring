@@ -211,7 +211,8 @@ async def main(names: list[str], target_name: str | None, alert: bool) -> int:
             print(f"{name:16} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}  {out}")
             if alert:
                 check.slack(f"[FAULT TEST] `{name}` on `{target['name']}`: {'caught' if ok else 'MISSED'} "
-                            f"(expected {expect or 'PASS'}, got {got})", None if v.ok else out)
+                            f"(expected {expect or 'PASS'}, got {got})" + ("" if v.ok else "\n" + check.summary(v)),
+                            None if v.ok else out)
     return missed
 
 

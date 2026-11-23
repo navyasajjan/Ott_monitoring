@@ -89,6 +89,8 @@ Kill switch: `touch runs/PAUSE` (or remove the cron line).
 | AUDIO_SILENT | ffmpeg silencedetect at −50 dB covering ≥ 80 % of the judged window and ≥ 5 s (Linux/Docker only; shorter → PASS, `suspect: SILENT_SCENE`), or no audio decoded at all in the window (`webkitAudioDecodedByteCount` = 0 for ≥ 5 s of playback: no audio track; works everywhere) |
 | SESSION_EXPIRED | any 401/403 on manifest, segment or licence, only for targets with a login (`auth: required`; default for `kind: page`, never for public test streams). Wins over every other reason; recorded as the `account` incident, remaining channels skipped (BR-003) |
 
+Every DOWN alert carries one plain-English line per reason with its number and limit (`summary()`, e.g. "Black and not moving for 7.2 s (limit 4 s)") and the evidence folder; raw stats stay in `result.json`. URLs are recorded without their query string (tokens, BR-1101).
+
 A FAIL is retried once only for public test streams (`kind: hls`); platform pages (`kind: page`) are never retried (PRD BR-001, D-12). A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
 
 DRM needs two Chrome settings that check.py sets: Playwright's `--disable-component-update` is removed (it blocks the Widevine module: SHAKA_6001) and the local player page is https (DRM needs a secure page).
