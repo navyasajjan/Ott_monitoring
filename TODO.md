@@ -33,12 +33,13 @@
 - [x] 4. Local ffmpeg live source + live_stalled fault
 - [x] 5a. (done 2026-11-23, no Docker) video_gap, video_only, audio_only, player_hidden, session_expired; no-audio-decoded rule; SESSION_EXPIRED rule; hidden-video black fix
 - [ ] 5b. Needs Docker: Chaos Stream Proxy faults (segment 404, slow segments). Original item: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only, audio-only and **held-frame (FROZEN)** streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
-- [ ] 6. Hard negatives (use the Angel One dark starfield intro, now hidden with skip_s: 10): dark scene, static scoreboard/graphic, intentional silence
+- [x] 6. Hard negatives (Angel One intro now PASSes without skip_s): dark scene, static scoreboard/graphic, intentional silence
 - [ ] 7. Template summary line in every alert (rule fired + key numbers), no AI
 - [ ] 8. Every fault 20–30× + separate healthy set → catch rate, false alerts per 100 checks, detection time per class
 - [ ] Then (unchanged): Docker, Slack, VM, 48 h run. **User is unblocking WSL/VM and the Slack webhook today.**
 
 ## Watch
+- [ ] silence_gap + mute_audio on Linux: prove the 80 % silence rule in Docker (only unit-tested on Windows)
 - [ ] Find a working public **live** HLS stream to replace akamai-live-test (disabled, upstream 404, D-18)
 - [ ] tests/test_lab.py failed once on a cold first run (then 3/3 passes); watch for flakiness
 - [ ] audio_only also reports FROZEN (no frames at all); fine for now, maybe a clearer NO_VIDEO reason later

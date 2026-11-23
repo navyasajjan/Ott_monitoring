@@ -35,7 +35,6 @@ targets:
     kind: dash
     url: https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd
     license_url: https://cwip-shaka-proxy.appspot.com/no_auth
-    skip_s: 10            # opens on a ~7 s dark starfield (>98 % black pixels); real fix = hard negatives, TODO step 6
 
   # --- Platform channels: fill in once the platform team gives an OK + a non-personal account ---
   # - name: news-24x7

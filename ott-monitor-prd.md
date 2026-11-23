@@ -315,7 +315,7 @@ if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFra
 | BR-202 Slow start | Time to first frame 8–15 s | WARN `SLOW_START` (trend only) |
 | BR-203 Stall | Any single stall > 3 s, OR total stall > 5% of window | FAIL `BUFFERING` |
 | BR-204 Freeze | **Primary:** `requestVideoFrameCallback` `presentedFrames` flat for 4 s while not paused and not buffering. **Fallback** (rVFC unsupported): `totalVideoFrames` flat for 4 s. **Cross-check:** ffmpeg `freezedetect=n=-60dB:d=4`. If only `freezedetect` fires while frames keep presenting → SUSPECT (likely static content such as a scoreboard/studio graphic) → vision confirm (PRD-04), never a direct FAIL. | FAIL `FROZEN` |
-| BR-205 Black | `blackdetect=d=4:pic_th=0.98` for ≥ 4 s while playing | SUSPECT `BLACK` → vision LLM confirm (PRD-04). If the spike shows DRM always captures black, disable and rely on BR-204's frame counter. |
+| BR-205 Black | `blackdetect=d=4:pic_th=0.98` for ≥ 4 s while playing. **POC (D-19):** the black period must also be motionless (frame difference: no pixel changes by > 10 %); black but moving (night scene, starfield) → PASS with `suspect: DARK_SCENE` | SUSPECT `BLACK` → vision LLM confirm (PRD-04). If the spike shows DRM always captures black, disable and rely on BR-204's frame counter. |
 | BR-206 Live stopped | Media sequence unchanged ≥ 3 × target duration, OR `seekEnd` flat for 20 s | FAIL `LIVE_STALLED` |
 | BR-207 Live latency | `seekEnd − currentTime` > 60 s | WARN `LIVE_BEHIND` |
 | BR-208 Unexpected end | Live target fires `ended` | FAIL `LIVE_ENDED` (unless the EPG says it ended) |
@@ -358,7 +358,7 @@ Summary:  List audio + subtitle tracks, switch to each one, verify it plays,
 5. Per subtitle track: select → subtitle file request returns 200 → over 20 s, distinct `activeCues` texts ≥ 1 → optional OCR.
 
 ### 📐 Business Rules
-- **BR-301** Silence ≥ 5 s of an 8 s sample on 2 consecutive samples → FAIL `AUDIO_SILENT`.
+- **BR-301** Silence ≥ 5 s of an 8 s sample on 2 consecutive samples → FAIL `AUDIO_SILENT`. **POC (D-20):** one 25 s window instead of 8 s samples: silence must cover ≥ 80 % of the judged window (and ≥ 5 s); shorter → PASS with `suspect: SILENT_SCENE`. No audio decoded at all → `AUDIO_SILENT`.
 - **BR-302** Whisper's top language ≠ expected with p ≥ 0.7 on 2 samples → FAIL `AUDIO_WRONG_LANG`. p < 0.7 → `INCONCLUSIVE`. Code-mixed content: `allowed_langs: [hi, en]`.
 - **BR-303** No speech segments (music) → re-sample 60 s later before deciding.
 - **BR-304** Subtitle 4xx/5xx → FAIL `SUBS_NOT_LOADING`. 0 cues in a known dialogue scene → FAIL `SUBS_EMPTY`. Live with no dialogue → `INCONCLUSIVE`.

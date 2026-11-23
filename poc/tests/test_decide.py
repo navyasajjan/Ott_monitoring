@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check import crop_area, decide, longest  # noqa: E402
+from check import crop_area, decide, intervals, longest, longest_overlap  # noqa: E402
 
 
 def play(n: int = 25, start: int = 2, **overrides: Any) -> list[dict[str, Any]]:
@@ -104,10 +104,15 @@ def test_black_threshold(black: float, ok: bool) -> None:
     assert decide(play(), black, 0).ok is ok
 
 
-@pytest.mark.parametrize(("silence", "expect_audio", "ok"),
-                         [(4.9, True, True), (5.0, True, False), (20, False, True), (None, True, True)])
+@pytest.mark.parametrize(("silence", "expect_audio", "ok"),   # 22 s window: limit 0.8 x 22 = 17.6 s
+                         [(17.5, True, True), (17.6, True, False), (20, False, True), (None, True, True)])
 def test_silence(silence: float | None, expect_audio: bool, ok: bool) -> None:
     assert decide(play(), 0, silence, expect_audio=expect_audio).ok is ok
+
+
+@pytest.mark.parametrize(("silence", "ok"), [(4.9, True), (5.0, False)])
+def test_silence_floor_in_a_short_window(silence: float, ok: bool) -> None:
+    assert decide(play(n=8), 0, silence).ok is ok   # 5 s window: the 5 s SILENCE_S floor applies
 
 
 def test_skip_s_ignores_intro_stall() -> None:
@@ -169,24 +174,17 @@ def test_rvfc_moving_beats_flat_decoder_count() -> None:
     assert v.ok, v.reasons
 
 
-def test_freezedetect_alone_is_suspect_not_fail() -> None:
+def test_still_picture_alone_is_suspect_not_fail() -> None:
     v = decide(with_pf(play()), 0, 0, freeze_s=8)    # static scoreboard: pixels still, frames presented
     assert v.ok, v.reasons
     assert v.stats["suspect"] == ["STATIC_SCENE"]
 
 
-def test_freezedetect_with_flat_frames_is_frozen_without_suspect() -> None:
+def test_still_picture_with_flat_frames_is_frozen_without_suspect() -> None:
     v = decide(with_pf(play(), flat_from=10), 0, 0, freeze_s=8)
     assert v.reasons == ["FROZEN"]
     assert "suspect" not in v.stats
 
-
-def test_longest_reads_freezedetect_log() -> None:
-    log = ("[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 2.5\n"
-           "[freezedetect @ 0x1] lavfi.freezedetect.freeze_duration: 6.25\n"
-           "[freezedetect @ 0x1] lavfi.freezedetect.freeze_end: 8.75\n"
-           "[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 20\n")
-    assert longest(log, "freeze", total=22) == 6.25   # open period at the end is only 2 s
 
 
 # --- no audio track: Chrome's decoded audio byte count ("ab") stays 0 the whole window ---
@@ -265,3 +263,53 @@ def test_auth_errors_only_count_for_targets_with_a_login(target: dict[str, Any],
     from check import needs_login
 
     assert needs_login(target) is counts
+
+
+# --- step 6 hard negatives: BLACK = black AND motionless; black but moving = dark scene ---
+
+LOG = ("[blackdetect@pic @ 0x1] black_start:0 black_end:12.5 black_duration:12.5\n"
+       "[blackdetect@still @ 0x2] black_start:6 black_end:9 black_duration:3\n"
+       "[blackdetect@still @ 0x2] black_start:20 black_end:30 black_duration:10\n")
+
+
+def test_intervals_reads_one_named_detector() -> None:
+    assert intervals(LOG, "pic") == [(0.0, 12.5)]
+    assert intervals(LOG, "still") == [(6.0, 9.0), (20.0, 30.0)]
+
+
+def test_longest_overlap_of_black_and_motionless() -> None:
+    assert longest_overlap(intervals(LOG, "pic"), intervals(LOG, "still")) == 3.0
+    assert longest_overlap([(0, 5)], [(5, 9)]) == 0.0
+
+
+def test_dark_but_moving_is_a_dark_scene_not_black() -> None:
+    v = decide(play(), black_s=0, silence_s=0, dark_s=12)   # starfield: black pixels, stars moving
+    assert v.ok, v.reasons
+    assert v.stats["suspect"] == ["DARK_SCENE"]
+
+
+def test_black_and_motionless_is_black() -> None:
+    v = decide(play(), black_s=12, silence_s=0, dark_s=12)
+    assert v.reasons == ["BLACK"]
+    assert "suspect" not in v.stats
+
+
+# --- intentional silence (BR-301): a pause in a film is not an audio outage ---
+
+def test_silence_over_the_whole_window_is_audio_silent() -> None:
+    v = decide(play(), 0, silence_s=22)              # mute fault: silent from first frame to the end
+    assert v.reasons == ["AUDIO_SILENT"]
+
+
+def test_short_silence_is_a_silent_scene_not_a_failure() -> None:
+    v = decide(play(), 0, silence_s=8)               # 8 s pause in a 22 s window
+    assert v.ok, v.reasons
+    assert v.stats["suspect"] == ["SILENT_SCENE"]
+
+
+def test_longest_overlap_is_never_negative() -> None:
+    assert longest_overlap([(0, 2)], [(5, 9)]) == 0.0      # periods far apart
+
+
+def test_silent_scene_uses_the_silence_limit() -> None:
+    assert "suspect" not in decide(play(), 0, silence_s=4.5).stats   # under SILENCE_S (5 s): nothing to flag

@@ -12,8 +12,8 @@ A viewer-side monitor for an OTT platform. It plays channels in real Google Chro
 | Buffering | Video stuck > 3 s (or > 5 % of the window) |
 | Frozen picture | No new frames shown for ≥ 4 s while time advances (browser frame counter, works on DRM). A still picture with frames still arriving (scoreboard) is only marked "suspect" |
 | Live stream stuck | Live edge doesn't move for 20 s |
-| Black screen | Black for ≥ 4 s inside the video area |
-| No sound | Silence for ≥ 5 s (Docker/Linux only) |
+| Black screen | Black and not moving for ≥ 4 s inside the video area (a dark scene with movement passes) |
+| No sound | No audio track at all, or silence over most of the window (Docker/Linux); a short pause passes |
 
 A failed check on a public test stream is retried once; platform channels are never retried (PRD BR-001). A channel alerts **DOWN** after 2 failed runs in a row and **RESOLVED** on the next pass. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
 
@@ -123,7 +123,7 @@ poc/
 
 ### Fault results (re-run `inject.py` after every build step)
 
-Latest full run: **2026-11-23, step 5a, Windows.** Last full run: 11/12 CAUGHT. `player_hidden` got NO_START because the control stream took 16.45 s to start (limit 15 s, slow public CDN). On re-run it was CAUGHT and the clean run passed.
+Latest full run: **2026-11-23, step 6, Windows, exit 0: all 15 rows as expected** (mute_audio skipped, needs Docker).
 
 | Fault | Must report | Got |
 |---|---|---|
@@ -139,6 +139,11 @@ Latest full run: **2026-11-23, step 5a, Windows.** Last full run: 11/12 CAUGHT. 
 | video_only (lab) | AUDIO_SILENT | AUDIO_SILENT ✅ |
 | audio_only (lab) | BLACK | BLACK ✅ (+ FROZEN) |
 | session_expired (lab) | SESSION_EXPIRED | SESSION_EXPIRED ✅ |
+| dark_scene (hard negative) | PASS | PASS ✅ (`DARK_SCENE`) |
+| static_scene (hard negative) | PASS | PASS ✅ (`STATIC_SCENE`) |
+| silence_gap (hard negative) | PASS | PASS ✅ (silence rule unit-tested; Linux proof needs Docker) |
+
+Real hard negative: the Angel One DRM intro (7 s dark starfield) now PASSes with no `skip_s` (was BLACK).
 
 History:
 
@@ -150,6 +155,7 @@ History:
 | 2026-11-23 | 3. Frame counter for FROZEN | 3/3 | no FROZEN fault (see D-17) |
 | 2026-11-23 | 4. Local live lab | 4/4 (+ 2 clean PASS) | live edge flat 26.3 s / 20 s |
 | 2026-11-23 | 5a. Lab faults (no Docker) | 9/9 (+ 2 clean PASS) | Chaos Stream Proxy faults wait for Docker |
+| 2026-11-23 | 6. Hard negatives | 9/9 + 3/3 hard negatives PASS (+ 2 clean PASS) | BLACK needs black + motionless; silence needs 80 % of the window |
 
 ## Contributing
 
@@ -157,6 +163,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Step 6 hard negatives: `dark_scene`, `static_scene`, `silence_gap` lab streams must PASS. BLACK now needs black **and** motionless (frame difference), so dark scenes pass as `DARK_SCENE`; still-picture detection uses the same frame difference (replaces freezedetect); silence must cover 80 % of the window (`SILENT_SCENE` otherwise). Angel One `skip_s` removed. PRD BR-205/BR-301 notes (D-19, D-20).
 - **2026-11-23:** Step 5a lab faults: `player_hidden`, `video_gap`, `video_only`, `audio_only`, `session_expired`. New rules: no audio decoded → AUDIO_SILENT (works on Windows); 401/403 on media/licence → SESSION_EXPIRED (one `account` incident, channels skipped); hidden video → black judged on the whole page (fixes a silent skip). `akamai-live-test` disabled (dead upstream). PRD-07 FROZEN row corrected (D-17).
 - **2026-11-23:** Local live lab: inject.py runs ffmpeg as a rolling live HLS source (served to the player by page.route, no server). New faults `live_none` (must PASS) and `live_stalled` (encoder killed at first frame → LIVE_STALLED). New `tests/test_lab.py` (needs ffmpeg, ~7 s).
 - **2026-11-23:** FROZEN now uses the browser's presented-frame counter (requestVideoFrameCallback, works on DRM), falling back to totalVideoFrames; ffmpeg freezedetect runs too but alone only marks `suspect: STATIC_SCENE`. 5 new tests (29).

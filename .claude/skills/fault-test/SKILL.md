@@ -29,6 +29,9 @@ Pass bar: every row says **CAUGHT**, including `none` (the clean baseline must P
 | video_only | lab stream without an audio track (decoded audio stays 0) | AUDIO_SILENT |
 | audio_only | lab stream without a video track | BLACK |
 | session_expired | lab stream; at first frame cookies cleared and media answers 401 | SESSION_EXPIRED |
+| dark_scene (hard negative) | lab starfield: black with 4 moving dots | PASS (`suspect: DARK_SCENE`) |
+| static_scene (hard negative) | lab picture held from 2 s, audio on | PASS (`suspect: STATIC_SCENE`) |
+| silence_gap (hard negative) | lab audio silent 8–16 s | PASS (Linux: `suspect: SILENT_SCENE`) |
 
 Chaos Stream Proxy faults (segment 404, slow segments at the proxy) wait for Docker. There is no FROZEN fault: Chrome turns every lab attempt into BUFFERING or a static scene (D-17).
 

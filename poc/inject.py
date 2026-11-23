@@ -50,6 +50,16 @@ LAB_VARIANTS = {
     "audio_only": AUDIO + ["-vn", "-c:a", "aac"],
     "video_gap": VIDEO + AUDIO + V_ENC + ["-vf", "select='not(between(t,8,18))'", "-fps_mode", "passthrough",
                                           "-c:a", "aac"],
+    # Hard negatives (PRD-07): healthy streams that look like faults. All must PASS.
+    "dark_scene": ["-f", "lavfi", "-i", "color=black:size=640x360:rate=25"] + AUDIO + [  # starfield: 4 moving dots
+        "-filter_complex", "color=white:size=6x6:rate=25,split=4[a][b][c][d];"
+        "[0:v][a]overlay=x='mod(t*40,W)':y=60[v1];[v1][b]overlay=x='mod(t*90,W)':y=170[v2];"
+        "[v2][c]overlay=x='mod(t*25,W)':y=250[v3];[v3][d]overlay=x='mod(t*65,W)':y=320[v]",
+        "-map", "[v]", "-map", "1:a"] + V_ENC + ["-c:a", "aac"],
+    "static_scene": VIDEO + AUDIO + V_ENC + ["-vf", "loop=loop=-1:size=1:start=50,realtime",  # scoreboard: frame 50 repeats, at real-time speed
+                                             "-c:a", "aac"],
+    "silence_gap": VIDEO + AUDIO + V_ENC + ["-af", "volume=enable='between(t,8,16)':volume=0",  # pause in a film
+                                            "-c:a", "aac"],
 }
 
 
@@ -168,6 +178,10 @@ FAULTS = {
     "video_only": (live_none, "AUDIO_SILENT", "video_only"),  # no audio track: decoded audio stays 0
     "audio_only": (live_none, "BLACK", "audio_only"),        # no video track: nothing on screen
     "session_expired": (session_expired, "SESSION_EXPIRED", "normal"),
+    # hard negatives: healthy streams that look like faults; any FAIL here is a false alarm
+    "dark_scene": (live_none, None, "dark_scene"),        # night scene / starfield, not BLACK
+    "static_scene": (live_none, None, "static_scene"),    # scoreboard / studio graphic, not FROZEN
+    "silence_gap": (live_none, None, "silence_gap"),      # 8 s pause in a film, not AUDIO_SILENT
 }
 
 

@@ -39,6 +39,9 @@ def streams_in_first_segment() -> set[str]:
     ("video_only", {"video"}),
     ("audio_only", {"audio"}),
     ("video_gap", {"video", "audio"}),
+    ("dark_scene", {"video", "audio"}),      # hard negatives: must PASS
+    ("static_scene", {"video", "audio"}),
+    ("silence_gap", {"video", "audio"}),
 ])
 def test_lab_variants_have_the_right_tracks(variant: str, expected: set[str]) -> None:
     with inject.live_source(variant):

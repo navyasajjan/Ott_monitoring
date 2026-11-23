@@ -46,6 +46,7 @@ FROZEN_S = 4
 LIVE_FLAT_S = 20
 BLACK_S = 4
 SILENCE_S = 5
+SILENCE_RATIO = 0.8  # silence must cover most of the window: a pause in a film is not an outage (BR-301)
 
 # Plays a raw .m3u8 in Chrome (which has no native HLS) for public test streams.
 HARNESS_HTML = """<!doctype html><html><body style="margin:0;background:#000">
@@ -146,20 +147,23 @@ def decide(
     skip_s: float = 0,
     freeze_s: float = 0,
     auth_errors: int = 0,
+    dark_s: float = 0,
 ) -> Verdict:
     """Turn 1 s player samples and ffmpeg detector output into PASS/FAIL.
 
     Each sample is the SAMPLE_JS result plus "ts" (seconds since load), or
     {"ts": ...} alone when no <video> exists yet. FROZEN uses the rVFC presented-frame
-    count ("pf"), falling back to totalVideoFrames ("frames"). ffmpeg freezedetect
-    (freeze_s) alone only marks stats["suspect"] = ["STATIC_SCENE"], never FAIL (BR-204).
+    count ("pf"), falling back to totalVideoFrames ("frames"). A still picture
+    (freeze_s, from frame differences) alone only marks stats["suspect"] = ["STATIC_SCENE"], never FAIL (BR-204). black_s is
+    black AND motionless; dark_s (black pixels but moving) alone only marks "DARK_SCENE" (D-19).
     auth_errors (401/403 on media or licence) means the login expired: SESSION_EXPIRED and
     stats["blocked"], never a channel failure (PRD BR-003). Pure function: unit tested.
     """
     reasons: list[str] = []
     errs = [s["err"] for s in samples if s.get("err")]
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), None)
-    stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "silence_s": silence_s, "still_s": freeze_s}
+    stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "dark_s": dark_s, "silence_s": silence_s,
+                             "still_s": freeze_s}
 
     if auth_errors:  # stalls / errors that follow are symptoms of the expired session
         stats["blocked"] = True
@@ -198,8 +202,6 @@ def decide(
             reasons.append("BUFFERING")
         if frozen_max >= FROZEN_S:
             reasons.append("FROZEN")
-        elif freeze_s >= FROZEN_S:  # pixels still but frames presented: scoreboard, studio graphic
-            stats["suspect"] = ["STATIC_SCENE"]
         if live and flat_max >= LIVE_FLAT_S:
             reasons.append("LIVE_STALLED")
         if live and watched[-1]["ended"]:
@@ -212,8 +214,15 @@ def decide(
         stats["audio_bytes"] = audio[-1]
     # nothing decoded for the whole (long enough) window: no audio track
     no_audio_track = len(audio) >= SILENCE_S and max(audio) == 0
-    if expect_audio and (no_audio_track or (silence_s is not None and silence_s >= SILENCE_S)):
+    span = watched[-1]["ts"] - watched[0]["ts"] if watched else 0.0
+    silent = silence_s is not None and silence_s >= max(SILENCE_S, SILENCE_RATIO * span)
+    if expect_audio and (no_audio_track or silent):
         reasons.append("AUDIO_SILENT")
+    # Hard negatives (step 6): look like faults to one detector, but the picture is alive. PASS runs only.
+    suspects = [name for name, secs, limit in (("STATIC_SCENE", freeze_s, FROZEN_S), ("DARK_SCENE", dark_s, BLACK_S),
+                                               ("SILENT_SCENE", silence_s or 0, SILENCE_S)) if secs >= limit]
+    if suspects and not reasons:
+        stats["suspect"] = suspects
     return Verdict(not reasons, reasons, stats)
 
 
@@ -247,19 +256,39 @@ def longest(log: str, kind: str, total: float) -> float:
     return best
 
 
+def intervals(log: str, name: str) -> list[tuple[float, float]]:
+    """(start, end) periods printed by the ffmpeg filter instance blackdetect@<name>."""
+    pat = rf"\[blackdetect@{name} @[^\]]*\] black_start:([\d.]+) black_end:([\d.]+)"
+    return [(float(a), float(b)) for a, b in re.findall(pat, log)]
+
+
+def longest_overlap(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> float:
+    """Longest time that is inside a period of `a` and a period of `b` at once."""
+    return max((max(0.0, min(e1, e2) - max(s1, s2)) for s1, e1 in a for s2, e2 in b), default=0.0)
+
+
 async def detect(clip: Path, rect: dict[str, float], skip: float,
-                 has_audio: bool) -> tuple[float, float | None, float]:
-    """Return longest (black, silence or None, still-picture) seconds inside the video area."""
+                 has_audio: bool) -> tuple[float, float | None, float, float]:
+    """Return longest (black, silence or None, still, dark) seconds inside the video area.
+
+    dark  = blackdetect@pic: ≥ 98 % of pixels black (a night scene or starfield also counts).
+    still = blackdetect@still on frame differences: no pixel changed by more than 10 %
+            (pixel-max, so a few moving stars are motion; mean-based freezedetect missed them).
+    black = dark AND still at the same time: a dead screen (D-19).
+    """
     crop = f"crop={rect['w']}:{rect['h']}:{rect['x']}:{rect['y']}"  # already even ints (crop_area)
     cmd = ["ffmpeg", "-hide_banner", "-ss", f"{skip:.2f}", "-i", str(clip),
-           "-vf", f"{crop},blackdetect=d=1:pic_th=0.98,freezedetect=n=-60dB:d=1"]
+           "-vf", f"{crop},split[a][b];[a]blackdetect@pic=d=1:pic_th=0.98,nullsink;"
+                  "[b]tblend=all_mode=difference,blackdetect@still=d=1:pix_th=0.10:pic_th=1.0"]
     cmd += ["-af", "silencedetect=n=-50dB:d=1"] if has_audio else ["-an"]
     log = await run(*cmd, "-f", "null", "-")
     (clip.parent / "ffmpeg.log").write_text(log, encoding="utf-8")
     times = re.findall(r"time=(\d+):(\d+):([\d.]+)", log)  # last progress line = clip length
     total = int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
     silence = longest(log, "silence", total) if has_audio else None
-    return longest(log, "black", total), silence, longest(log, "freeze", total)
+    dark, still = intervals(log, "pic"), intervals(log, "still")
+    longest_of = lambda ps: max((e - s for s, e in ps), default=0.0)  # noqa: E731
+    return longest_overlap(dark, still), silence, longest_of(still), longest_of(dark)
 
 
 # --------------------------------------------------------------------------- one check
@@ -347,9 +376,9 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     # Only judge black/silence from the first frame on (loading spinners are not outages).
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), clip_t0)
     skip = max(0.0, started - clip_t0 + target.get("skip_s", 0))
-    black, silence, still = await detect(clip, rect, skip, has_audio)
+    black, silence, still, dark = await detect(clip, rect, skip, has_audio)
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
-               skip_s=target.get("skip_s", 0), freeze_s=still,
+               skip_s=target.get("skip_s", 0), freeze_s=still, dark_s=dark,
                auth_errors=sum(e.split()[0] in ("401", "403") for e in net_errors) if needs_login(target) else 0)
     if net_errors:
         v.stats["net_errors"] = net_errors[:5]
