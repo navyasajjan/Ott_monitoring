@@ -26,12 +26,16 @@
 - [ ] Day 5: 48 h clean run, zero false alerts → tag v1.0
 - [ ] 10-minute demo with live fault injection
 
-## From PRD v2.0 (2026-11-23)
-- [ ] Retry once only for test/lab streams, never platform targets (BR-001, D-12): check.py + test
-- [ ] inject.py: run each fault 20–30× and report the catch rate (POC criterion 2)
-- [ ] Hard negatives: dark scene, static scoreboard, intentional silence (POC criterion 3)
-- [ ] requestVideoFrameCallback frame counter for FROZEN (BR-204)
-- [ ] Widevine DRM test target (Shaka / DASH-IF)
+## POC build order (user, 2026-11-23, D-13). Re-run inject.py after each step; results table in README
+- [ ] 1. Retry once only for test streams (`kind: hls`), never platform pages (BR-001, D-12) + test
+- [ ] 2. Widevine DRM test stream (Shaka / DASH-IF) via a local Shaka player; prove playback on Windows Chrome (recording proven later in Docker)
+- [ ] 3. requestVideoFrameCallback frame counter = primary FROZEN signal; totalVideoFrames fallback; freezedetect alone → SUSPECT, not FAIL (BR-204)
+- [ ] 4. Local ffmpeg live source + live_stalled fault
+- [ ] 5. Lab faults: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only and audio-only streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
+- [ ] 6. Hard negatives: dark scene, static scoreboard/graphic, intentional silence
+- [ ] 7. Template summary line in every alert (rule fired + key numbers), no AI
+- [ ] 8. Every fault 20–30× + separate healthy set → catch rate, false alerts per 100 checks, detection time per class
+- [ ] Then (unchanged): Docker, Slack, VM, 48 h run. **User is unblocking WSL/VM and the Slack webhook today.**
 
 ## Watch
 - [ ] Clean start took 9.0 s vs the 15 s NO_START limit; recheck on the VM
