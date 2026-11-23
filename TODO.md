@@ -8,7 +8,10 @@
 - [ ] Open the PR for `docs/rules-and-records` → user reviews and merges → tag v0.1 on main
 
 ## Real platform (README "Monitoring the real platform")
-- [ ] **User:** answer the 4 open questions (platform, OK, login type, account)
+- [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login
+- [ ] **User:** `python check.py --login myplex-stag` and `--login manorama` (type email + OTP, open a channel, press Enter)
+- [ ] Put the printed channel URLs in targets.yaml; add play_selector if needed; one check each
+- [ ] Shared (non-personal) monitoring account before cron / 48 h run
 - [ ] Login check (PRD-01): expired session / logged out → 1 alert
 - [ ] Audio-language + subtitle check (PRD-03)
 - [ ] Wrong channel/match check from page title + match details (PRD-04, no AI)
@@ -20,7 +23,8 @@
 - [x] Day 4 (Windows): fault injection, 4/5 caught; mute_audio needs Docker
 - [ ] Day 1: VM + Docker + Chrome/Xvfb/ffmpeg; play 1 DRM channel; confirm the recording isn't black
 - [ ] Slack: add webhook or bot token to `.env`; run `inject.py --alert` → tag v0.3
-- [ ] Platform team OK (written) + non-personal account
+- [x] Platform team OK (written, D-23)
+- [ ] Non-personal account
 - [ ] Add 3–5 real channels to targets.yaml (rule 18: only after the OK)
 - [ ] Cron every 15 min on the VM
 - [ ] Day 5: 48 h clean run, zero false alerts → tag v1.0
@@ -39,6 +43,7 @@
 - [ ] Then (unchanged): Docker, Slack, VM, 48 h run. **User is unblocking WSL/VM and the Slack webhook today.**
 
 ## Watch
+- [ ] BUFFERING on healthy apple-bipbop-16x9 (eval smoke, 2026-11-23): real 2.0 s rebuffer = 10.5 % of a 19 s window > 5 % (BR-203). Decide from the step 8 numbers whether the 5 % ratio is too sensitive for 25 s windows
 - [ ] silence_gap + mute_audio on Linux: prove the 80 % silence rule in Docker (only unit-tested on Windows)
 - [ ] Find a working public **live** HLS stream to replace akamai-live-test (disabled, upstream 404, D-18)
 - [ ] tests/test_lab.py failed once on a cold first run (then 3/3 passes); watch for flakiness

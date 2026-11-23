@@ -36,11 +36,18 @@ targets:
     url: https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd
     license_url: https://cwip-shaka-proxy.appspot.com/no_auth
 
-  # --- Platform channels: fill in once the platform team gives an OK + a non-personal account ---
-  # - name: news-24x7
-  #   kind: page
-  #   live: true
-  #   url: https://www.example-ott.com/live/news-24x7
-  #   play_selector: "button[aria-label='Play']"
-  #   dismiss_selectors: ["button:has-text('Continue watching')"]
-  #   skip_s: 0           # seconds of pre-roll / intro to ignore
+  # --- Platform channels (platform team OK given 2026-11-23, D-19). Login by hand once per site:
+  #     python check.py --login <name>   (type email + OTP yourself; session saved to its own state file)
+  # url = the channel player page printed at the end of --login. Until then it is the site home page.
+  # Add play_selector / dismiss_selectors after the first run if the player needs a click.
+  - name: myplex-stag
+    kind: page
+    login_url: https://falcon-stagweb.myplex.com/
+    url: https://falcon-stagweb.myplex.com/
+    state: secrets/state-myplex.json
+
+  - name: manorama
+    kind: page
+    login_url: https://id.manoramaonline.com/login
+    url: https://id.manoramaonline.com/login
+    state: secrets/state-manorama.json

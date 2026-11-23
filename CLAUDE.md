@@ -52,7 +52,7 @@ ott-monitor-architecture.md   Mermaid diagrams of the full system
 poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
   inject.py       12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS): browser-side + local ffmpeg lab streams (normal, video_gap, video_only, audio_only) + session expiry + clean baselines; proves every detector fires
-  targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform)
+  targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform; own login file via `state:`). Platform OK given 2026-11-23 (D-23): myplex-stag, manorama
   tests/          pytest for decide() and the ffmpeg log parser (no browser needed)
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example    Slack + session settings. The real .env is never committed.

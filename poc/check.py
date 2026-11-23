@@ -301,7 +301,7 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     out = RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
     capture = linux_capture()
-    state = Path(os.getenv("STATE_PATH", "secrets/state.json"))
+    state = Path(target.get("state") or os.getenv("STATE_PATH", "secrets/state.json"))  # one file per site
 
     browser = await pw.chromium.launch(
         channel=os.getenv("CHROME_CHANNEL", "chrome"),  # real Chrome: Widevine DRM; bundled Chromium has none
@@ -529,13 +529,15 @@ async def login(name: str) -> None:
     from playwright.async_api import async_playwright
 
     target = next(t for t in load_targets() if t["name"] == name)
-    state = Path(os.getenv("STATE_PATH", "secrets/state.json"))
+    state = Path(target.get("state") or os.getenv("STATE_PATH", "secrets/state.json"))  # one file per site
     state.parent.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"), headless=False)
         ctx = await browser.new_context()
-        await (await ctx.new_page()).goto(target.get("login_url", target["url"]))
-        await asyncio.to_thread(input, "Log in in the browser window, then press Enter here... ")
+        page = await ctx.new_page()
+        await page.goto(target.get("login_url", target["url"]))
+        await asyncio.to_thread(input, "Log in, open the channel to monitor, then press Enter here... ")
+        print(f"Channel page: {clean_url(page.url)}  (put this in targets.yaml as url)")
         await ctx.storage_state(path=str(state))
         await browser.close()
     state.chmod(0o600)

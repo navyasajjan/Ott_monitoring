@@ -163,6 +163,8 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Platform OK given (D-23): targets `myplex-stag` and `manorama` added (`kind: page`). Each target can keep its own login session (`state:`); `--login` prints the channel page URL.
+
 - **2026-11-23:** Step 7 alert text: every DOWN alert (and `inject.py --alert`) has one plain-English line per reason with the key number and its limit, plus the evidence folder, instead of raw JSON. Failing URLs are stored without query strings so signed tokens never reach Slack. Live checks now record `live_flat_s`.
 - **2026-11-23:** Step 6 hard negatives: `dark_scene`, `static_scene`, `silence_gap` lab streams must PASS. BLACK now needs black **and** motionless (frame difference), so dark scenes pass as `DARK_SCENE`; still-picture detection uses the same frame difference (replaces freezedetect); silence must cover 80 % of the window (`SILENT_SCENE` otherwise). Angel One `skip_s` removed. PRD BR-205/BR-301 notes (D-19, D-20).
 - **2026-11-23:** Step 5a lab faults: `player_hidden`, `video_gap`, `video_only`, `audio_only`, `session_expired`. New rules: no audio decoded → AUDIO_SILENT (works on Windows); 401/403 on media/licence → SESSION_EXPIRED (one `account` incident, channels skipped); hidden video → black judged on the whole page (fixes a silent skip). `akamai-live-test` disabled (dead upstream). PRD-07 FROZEN row corrected (D-17).
