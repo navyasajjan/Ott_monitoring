@@ -116,7 +116,7 @@ poc/
 
 | POC success criterion | Status |
 |---|---|
-| 1. DRM content plays and records real frames on the VM | ⏳ waiting for Docker (WSL2) |
+| 1. DRM content plays and records real frames on the VM | 🟡 Widevine plays and real frames are recorded on Windows Chrome (`shaka-angel-one-widevine`, 2026-11-23); VM/Docker still to prove |
 | 2. All 4 injected faults detected and alerted | 🟡 3 of 4 caught on Windows; mute_audio needs Docker; Slack not configured yet |
 | 3. Zero false alerts over 48 h on 5 healthy channels | ⏳ not started |
 | 4. Each alert has an understandable clip | 🟡 clips saved on FAIL; Slack upload not tested yet |
@@ -127,6 +127,7 @@ poc/
 |---|---|---|---|---|---|---|---|
 | 2026-11-18 | POC code | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped | Windows |
 | 2026-11-23 | 1. Retry only on test streams | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows |
+| 2026-11-23 | 2. Widevine DRM test stream | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows; DRM target PASS headed + headless, `drm: com.widevine.alpha` |
 
 ## Contributing
 
@@ -134,6 +135,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** Widevine DRM test stream (`kind: dash`, local Shaka Player 4.12.6 + public test licence server). Chrome now keeps component updates on (Playwright's default blocked the Widevine module) and the local player page is served over https (DRM needs a secure page). Results show `stats.drm`.
 - **2026-11-23:** Retry once only for public test streams (`kind: hls`); platform pages never retry (BR-001). 3 new tests (23 total). Fault results table added.
 - **2026-11-23:** PRD v2.0 and architecture (13 diagrams) saved: YuppTV context, POC scope, no retry on production (BR-001), rVFC frame counter, OCR, PRD-12 app health, PRD-13 AI layer, PRD-14 probe interface.
 - **2026-11-18:** Added "Monitoring the real platform": safe login, prerequisites, coverage table, plan, open questions.

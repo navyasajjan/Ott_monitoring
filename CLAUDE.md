@@ -52,7 +52,7 @@ ott-monitor-architecture.md   Mermaid diagrams of the full system
 poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
   inject.py       4 browser-side faults + a clean baseline; proves every detector fires
-  targets.yaml    what to check; the control stream comes first
+  targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform)
   tests/          pytest for decide() and the ffmpeg log parser (no browser needed)
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example    Slack + session settings. The real .env is never committed.
@@ -89,6 +89,8 @@ Kill switch: `touch runs/PAUSE` (or remove the cron line).
 | AUDIO_SILENT | ffmpeg silencedetect ≥ 5 s at −50 dB (Linux/Docker only, needs PulseAudio) |
 
 A FAIL is retried once only for public test streams (`kind: hls`); platform pages (`kind: page`) are never retried (PRD BR-001, D-12). A target alerts **DOWN** after 2 failed runs in a row, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken: channel checks are skipped.
+
+DRM needs two Chrome settings that check.py sets: Playwright's `--disable-component-update` is removed (it blocks the Widevine module: SHAKA_6001) and the local player page is https (DRM needs a secure page).
 
 On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video recording (video only, so the silence check is skipped). The real POC runs in Docker.
 

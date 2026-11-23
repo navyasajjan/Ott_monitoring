@@ -128,6 +128,7 @@ def test_longest_parses_closed_and_open_periods() -> None:
 
 @pytest.mark.parametrize("target, retries", [
     ({"name": "lab", "kind": "hls"}, True),
+    ({"name": "drm-lab", "kind": "dash"}, True),
     ({"name": "platform", "kind": "page"}, False),
     ({"name": "unknown"}, False),          # no kind: treat as platform (safe default)
 ])

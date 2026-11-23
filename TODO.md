@@ -28,11 +28,11 @@
 
 ## POC build order (user, 2026-11-23, D-13). Re-run inject.py after each step; results table in README
 - [x] 1. Retry once only for test streams (`kind: hls`), never platform pages (BR-001, D-12) + test
-- [ ] 2. Widevine DRM test stream (Shaka / DASH-IF) via a local Shaka player; prove playback on Windows Chrome (recording proven later in Docker)
+- [x] 2. Widevine DRM test stream (Shaka / DASH-IF) via a local Shaka player; prove playback on Windows Chrome (recording proven later in Docker)
 - [ ] 3. requestVideoFrameCallback frame counter = primary FROZEN signal; totalVideoFrames fallback; freezedetect alone → SUSPECT, not FAIL (BR-204)
 - [ ] 4. Local ffmpeg live source + live_stalled fault
 - [ ] 5. Lab faults: Chaos Stream Proxy (Docker) for segment 404 + delays; ffmpeg video-only and audio-only streams; session expired mid-playback → SESSION_EXPIRED/BLOCKED, not a channel failure
-- [ ] 6. Hard negatives: dark scene, static scoreboard/graphic, intentional silence
+- [ ] 6. Hard negatives (use the Angel One dark starfield intro, now hidden with skip_s: 10): dark scene, static scoreboard/graphic, intentional silence
 - [ ] 7. Template summary line in every alert (rule fired + key numbers), no AI
 - [ ] 8. Every fault 20–30× + separate healthy set → catch rate, false alerts per 100 checks, detection time per class
 - [ ] Then (unchanged): Docker, Slack, VM, 48 h run. **User is unblocking WSL/VM and the Slack webhook today.**

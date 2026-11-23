@@ -34,7 +34,8 @@ STATE_FILE = RUNS / "state.json"
 LOCK_FILE = RUNS / ".lock"
 PAUSE_FILE = RUNS / "PAUSE"
 VIEW_W, VIEW_H = 1280, 720
-HARNESS_URL = "http://monitor.local/player.html"
+HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
+TEST_KINDS = ("hls", "dash")  # public test streams played in our local page; anything else is a platform page
 
 # Thresholds (PRD-02). Change them only together with tests/test_decide.py.
 START_TIMEOUT_S = 15
@@ -56,6 +57,21 @@ hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) window.__fatal = d.details; })
 hls.loadSource(__SRC__); hls.attachMedia(v); v.play().catch(() => {});
 </script></body></html>"""
 
+# Plays a DASH/HLS test stream in Shaka Player, with a Widevine licence server if set (PRD POC criterion 1).
+SHAKA_HTML = """<!doctype html><html><body style="margin:0;background:#000">
+<video id="v" autoplay playsinline style="width:100vw;height:100vh;display:block"></video>
+<script src="https://cdn.jsdelivr.net/npm/shaka-player@4.12.6/dist/shaka-player.compiled.js"></script>
+<script>
+const v = document.getElementById('v'), cfg = __CFG__;
+shaka.polyfill.installAll();
+const p = new shaka.Player();
+p.addEventListener('error', e => { window.__fatal = 'SHAKA_' + e.detail.code; });
+if (cfg.license_url) p.configure({drm: {servers: {'com.widevine.alpha': cfg.license_url}}});
+p.attach(v).then(() => p.load(cfg.url))
+  .then(() => { window.__drm = p.keySystem() || 'none'; v.play().catch(() => {}); })
+  .catch(e => { window.__fatal = 'SHAKA_' + (e.code || e); });
+</script></body></html>"""
+
 SAMPLE_JS = """() => {
   const v = document.querySelector('video');
   if (!v) return null;
@@ -64,7 +80,7 @@ SAMPLE_JS = """() => {
     t: v.currentTime, paused: v.paused, ended: v.ended, rs: v.readyState,
     err: v.error ? 'MEDIA_ERR_' + v.error.code : (window.__fatal || null),
     seek_end: v.seekable.length ? v.seekable.end(v.seekable.length - 1) : null,
-    frames: q.totalVideoFrames ?? null, h: v.videoHeight,
+    frames: q.totalVideoFrames ?? null, h: v.videoHeight, drm: window.__drm || null,
   };
 }"""
 
@@ -212,7 +228,8 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     browser = await pw.chromium.launch(
         channel=os.getenv("CHROME_CHANNEL", "chrome"),  # real Chrome: Widevine DRM; bundled Chromium has none
         headless=os.getenv("HEADLESS") == "1",
-        ignore_default_args=["--mute-audio"],
+        # Playwright's --disable-component-update stops Chrome loading its Widevine CDM (SHAKA_6001)
+        ignore_default_args=["--mute-audio", "--disable-component-update"],
         args=["--autoplay-policy=no-user-gesture-required", "--disable-dev-shm-usage",
               "--kiosk", f"--window-size={VIEW_W},{VIEW_H}", "--window-position=0,0"],
     )
@@ -233,8 +250,10 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     try:
         if fault:
             await fault(page, "setup")
-        if target["kind"] == "hls":
-            html = HARNESS_HTML.replace("__SRC__", json.dumps(target["url"]))
+        if target["kind"] in TEST_KINDS:
+            html = (HARNESS_HTML.replace("__SRC__", json.dumps(target["url"])) if target["kind"] == "hls" else
+                    SHAKA_HTML.replace("__CFG__", json.dumps({"url": target["url"],
+                                                              "license_url": target.get("license_url")})))
             await page.route(HARNESS_URL, lambda r: r.fulfill(content_type="text/html", body=html))
             await page.goto(HARNESS_URL)
         else:
@@ -285,6 +304,8 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
                skip_s=target.get("skip_s", 0))
     if net_errors:
         v.stats["net_errors"] = net_errors[:5]
+    if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):
+        v.stats["drm"] = drm  # e.g. com.widevine.alpha: proof the licence path ran
     (out / "samples.json").write_text(json.dumps(samples, indent=1), encoding="utf-8")
     (out / "result.json").write_text(json.dumps(asdict(v), indent=1), encoding="utf-8")
     if v.ok:  # keep disk small: clips are only evidence for failures
@@ -296,10 +317,10 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
 
 
 async def check_target(pw: Playwright, target: dict[str, Any]) -> tuple[Verdict, Path]:
-    """One check. Public test streams (kind: hls) get one immediate retry on FAIL; platform
+    """One check. Public test streams (kind: hls/dash) get one immediate retry on FAIL; platform
     pages never do (BR-001, D-12): they alert only after 2 failed scheduled runs in a row."""
     v, out = await check_once(pw, target)
-    if not v.ok and target.get("kind") == "hls":
+    if not v.ok and target.get("kind") in TEST_KINDS:
         print(f"  {target['name']}: FAIL {v.reasons}, retrying once")
         v, out = await check_once(pw, target)
     return v, out
