@@ -65,6 +65,7 @@ poc/
 python -m pytest -q tests                           # decision rules + lab streams (needs ffmpeg), ~35 s, works on Windows
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # local smoke run (no audio check)
 python inject.py                                     # fault table: every row must say CAUGHT
+python inject.py --repeat 20 --healthy 15            # PRD-07 eval (~3.5 h): catch rate, false alerts, detection time -> runs/eval/
 python check.py --login <target>                     # one-time manual login, saves secrets/state.json
 
 docker build -t ott-monitor-poc .
