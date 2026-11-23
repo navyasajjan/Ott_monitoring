@@ -10,7 +10,7 @@ A viewer-side monitor for an OTT platform. It plays channels in real Google Chro
 |---|---|
 | Won't start | No video within 15 s, or a player error |
 | Buffering | Video stuck > 3 s (or > 5 % of the window) |
-| Frozen picture | Frames stop changing for ≥ 4 s while time advances |
+| Frozen picture | No new frames shown for ≥ 4 s while time advances (browser frame counter, works on DRM). A still picture with frames still arriving (scoreboard) is only marked "suspect" |
 | Live stream stuck | Live edge doesn't move for 20 s |
 | Black screen | Black for ≥ 4 s inside the video area |
 | No sound | Silence for ≥ 5 s (Docker/Linux only) |
@@ -127,6 +127,7 @@ poc/
 |---|---|---|---|---|---|---|---|
 | 2026-11-18 | POC code | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped | Windows |
 | 2026-11-23 | 1. Retry only on test streams | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows |
+| 2026-11-23 | 3. Frame counter for FROZEN | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows; no FROZEN fault yet (held-frame stream comes in step 5) |
 | 2026-11-23 | 2. Widevine DRM test stream | PASS | NO_START ✅ | BUFFERING ✅ | BLACK ✅ | skipped (needs Docker) | Windows; DRM target PASS headed + headless, `drm: com.widevine.alpha` |
 
 ## Contributing
@@ -135,6 +136,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-23:** FROZEN now uses the browser's presented-frame counter (requestVideoFrameCallback, works on DRM), falling back to totalVideoFrames; ffmpeg freezedetect runs too but alone only marks `suspect: STATIC_SCENE`. 5 new tests (29).
 - **2026-11-23:** Widevine DRM test stream (`kind: dash`, local Shaka Player 4.12.6 + public test licence server). Chrome now keeps component updates on (Playwright's default blocked the Widevine module) and the local player page is served over https (DRM needs a secure page). Results show `stats.drm`.
 - **2026-11-23:** Retry once only for public test streams (`kind: hls`); platform pages never retry (BR-001). 3 new tests (23 total). Fault results table added.
 - **2026-11-23:** PRD v2.0 and architecture (13 diagrams) saved: YuppTV context, POC scope, no retry on production (BR-001), rVFC frame counter, OCR, PRD-12 app health, PRD-13 AI layer, PRD-14 probe interface.

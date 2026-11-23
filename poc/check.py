@@ -75,12 +75,20 @@ p.attach(v).then(() => p.load(cfg.url))
 SAMPLE_JS = """() => {
   const v = document.querySelector('video');
   if (!v) return null;
+  // rVFC counts frames actually presented, without reading pixels, so it works on DRM (BR-204).
+  // Attached on first sight and again if the player replaces the <video> element.
+  if (!v.__rvfc && 'requestVideoFrameCallback' in v) {
+    v.__rvfc = {n: 0};
+    const tick = (now, m) => { v.__rvfc.n = m.presentedFrames; v.requestVideoFrameCallback(tick); };
+    v.requestVideoFrameCallback(tick);
+  }
   const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
   return {
     t: v.currentTime, paused: v.paused, ended: v.ended, rs: v.readyState,
     err: v.error ? 'MEDIA_ERR_' + v.error.code : (window.__fatal || null),
     seek_end: v.seekable.length ? v.seekable.end(v.seekable.length - 1) : null,
-    frames: q.totalVideoFrames ?? null, h: v.videoHeight, drm: window.__drm || null,
+    frames: q.totalVideoFrames ?? null, pf: v.__rvfc ? v.__rvfc.n : null,
+    h: v.videoHeight, drm: window.__drm || null,
   };
 }"""
 
@@ -107,6 +115,11 @@ class Verdict:
 # --------------------------------------------------------------------------- rules
 
 
+def frame_count(s: dict[str, Any]) -> int | None:
+    """rVFC presented frames if the browser supports it, else decoded totalVideoFrames."""
+    return s["pf"] if s.get("pf") is not None else s.get("frames")
+
+
 def decide(
     samples: list[dict[str, Any]],
     black_s: float,
@@ -115,16 +128,20 @@ def decide(
     live: bool = False,
     expect_audio: bool = True,
     skip_s: float = 0,
+    freeze_s: float = 0,
 ) -> Verdict:
     """Turn 1 s player samples and ffmpeg detector output into PASS/FAIL.
 
     Each sample is the SAMPLE_JS result plus "ts" (seconds since load), or
-    {"ts": ...} alone when no <video> exists yet. Pure function: unit tested.
+    {"ts": ...} alone when no <video> exists yet. FROZEN uses the rVFC presented-frame
+    count ("pf"), falling back to totalVideoFrames ("frames"). ffmpeg freezedetect
+    (freeze_s) alone only marks stats["suspect"] = ["STATIC_SCENE"], never FAIL (BR-204).
+    Pure function: unit tested.
     """
     reasons: list[str] = []
     errs = [s["err"] for s in samples if s.get("err")]
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), None)
-    stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "silence_s": silence_s}
+    stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "silence_s": silence_s, "still_s": freeze_s}
 
     if errs:
         reasons.append(f"PLAYER_ERROR:{errs[0]}")
@@ -144,7 +161,8 @@ def decide(
                 last_move = s["ts"]
             else:
                 stall_total += dt
-            if s["frames"] is None or s["frames"] != prev["frames"] or not moving:
+            fc, prev_fc = frame_count(s), frame_count(prev)
+            if fc is None or fc != prev_fc or not moving:
                 last_frame = s["ts"]  # frames only "freeze" while time still advances
             if s["seek_end"] is None or s["seek_end"] != prev["seek_end"]:
                 last_edge = s["ts"]
@@ -158,6 +176,8 @@ def decide(
             reasons.append("BUFFERING")
         if frozen_max >= FROZEN_S:
             reasons.append("FROZEN")
+        elif freeze_s >= FROZEN_S:  # pixels still but frames presented: scoreboard, studio graphic
+            stats["suspect"] = ["STATIC_SCENE"]
         if live and flat_max >= LIVE_FLAT_S:
             reasons.append("LIVE_STALLED")
         if live and watched[-1]["ended"]:
@@ -200,19 +220,20 @@ def longest(log: str, kind: str, total: float) -> float:
     return best
 
 
-async def detect(clip: Path, rect: dict[str, float], skip: float, has_audio: bool) -> tuple[float, float | None]:
-    """Return (longest black seconds inside the video area, longest silence seconds or None)."""
+async def detect(clip: Path, rect: dict[str, float], skip: float,
+                 has_audio: bool) -> tuple[float, float | None, float]:
+    """Return longest (black, silence or None, still-picture) seconds inside the video area."""
     w, h = int(rect["w"]) // 2 * 2, int(rect["h"]) // 2 * 2
     crop = f"crop={w}:{h}:{int(rect['x'])}:{int(rect['y'])}"
     cmd = ["ffmpeg", "-hide_banner", "-ss", f"{skip:.2f}", "-i", str(clip),
-           "-vf", f"{crop},blackdetect=d=1:pic_th=0.98"]
+           "-vf", f"{crop},blackdetect=d=1:pic_th=0.98,freezedetect=n=-60dB:d=1"]
     cmd += ["-af", "silencedetect=n=-50dB:d=1"] if has_audio else ["-an"]
     log = await run(*cmd, "-f", "null", "-")
     (clip.parent / "ffmpeg.log").write_text(log, encoding="utf-8")
     times = re.findall(r"time=(\d+):(\d+):([\d.]+)", log)  # last progress line = clip length
     total = int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
     silence = longest(log, "silence", total) if has_audio else None
-    return longest(log, "black", total), silence
+    return longest(log, "black", total), silence, longest(log, "freeze", total)
 
 
 # --------------------------------------------------------------------------- one check
@@ -299,9 +320,9 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     # Only judge black/silence from the first frame on (loading spinners are not outages).
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), clip_t0)
     skip = max(0.0, started - clip_t0 + target.get("skip_s", 0))
-    black, silence = await detect(clip, rect, skip, has_audio)
+    black, silence, still = await detect(clip, rect, skip, has_audio)
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
-               skip_s=target.get("skip_s", 0))
+               skip_s=target.get("skip_s", 0), freeze_s=still)
     if net_errors:
         v.stats["net_errors"] = net_errors[:5]
     if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):

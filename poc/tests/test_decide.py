@@ -147,3 +147,43 @@ def test_retry_only_for_test_streams(monkeypatch: pytest.MonkeyPatch, target: di
     v, _ = asyncio.run(check.check_target(None, target))  # type: ignore[arg-type]
     assert not v.ok
     assert len(calls) == (2 if retries else 1)
+
+
+# --- BR-204: requestVideoFrameCallback presented frames ("pf") are the primary FROZEN signal ---
+
+def with_pf(samples: list[dict[str, Any]], flat_from: float | None = None) -> list[dict[str, Any]]:
+    """Add an rVFC presented-frame counter that advances, or stays flat from `flat_from` on."""
+    for s in samples:
+        if "t" in s:
+            s["pf"] = int(min(s["ts"], flat_from) * 25) if flat_from is not None else int(s["ts"] * 25)
+    return samples
+
+
+def test_rvfc_flat_is_frozen_even_if_decoder_count_moves() -> None:
+    v = decide(with_pf(play(), flat_from=10), 0, 0)  # totalVideoFrames keeps moving, nothing presented
+    assert v.reasons == ["FROZEN"]
+
+
+def test_rvfc_moving_beats_flat_decoder_count() -> None:
+    v = decide(with_pf(play(frames=500)), 0, 0)      # totalVideoFrames flat, frames still presented
+    assert v.ok, v.reasons
+
+
+def test_freezedetect_alone_is_suspect_not_fail() -> None:
+    v = decide(with_pf(play()), 0, 0, freeze_s=8)    # static scoreboard: pixels still, frames presented
+    assert v.ok, v.reasons
+    assert v.stats["suspect"] == ["STATIC_SCENE"]
+
+
+def test_freezedetect_with_flat_frames_is_frozen_without_suspect() -> None:
+    v = decide(with_pf(play(), flat_from=10), 0, 0, freeze_s=8)
+    assert v.reasons == ["FROZEN"]
+    assert "suspect" not in v.stats
+
+
+def test_longest_reads_freezedetect_log() -> None:
+    log = ("[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 2.5\n"
+           "[freezedetect @ 0x1] lavfi.freezedetect.freeze_duration: 6.25\n"
+           "[freezedetect @ 0x1] lavfi.freezedetect.freeze_end: 8.75\n"
+           "[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 20\n")
+    assert longest(log, "freeze", total=22) == 6.25   # open period at the end is only 2 s

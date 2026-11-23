@@ -83,7 +83,7 @@ Kill switch: `touch runs/PAUSE` (or remove the cron line).
 |---|---|
 | NO_START | no `currentTime > 0` within 15 s, or a player/hls.js fatal error |
 | BUFFERING | time stuck > 3 s while not paused, or total stall > 5 % of the window |
-| FROZEN | frame counter flat ≥ 4 s while time advances |
+| FROZEN | presented-frame counter (requestVideoFrameCallback; fallback totalVideoFrames) flat ≥ 4 s while time advances. ffmpeg freezedetect alone → PASS with `suspect: STATIC_SCENE`, never FAIL |
 | LIVE_STALLED | live only: seekable end flat ≥ 20 s |
 | BLACK | ffmpeg blackdetect ≥ 4 s inside the video rectangle |
 | AUDIO_SILENT | ffmpeg silencedetect ≥ 5 s at −50 dB (Linux/Docker only, needs PulseAudio) |
