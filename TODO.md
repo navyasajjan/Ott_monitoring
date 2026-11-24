@@ -9,14 +9,35 @@
 
 ## Dashboard (D-24)
 - [x] Read-only dashboard: 9 pages, real runs/ data, Pause/Resume, labels, tests
+- [x] Platform-only view, no typed-in values (D-25)
 - [ ] User reviews the look against the reference; PR `feat/dashboard`
 - [ ] Step events + live screenshot from check.py (Live now page) → re-run inject.py, results must match
 - [ ] "Run now" button (same lock + kill switch; never on platform targets without the 2-run rule)
 - [ ] Playwright trace on FAIL + network summary (sanitised, no cookies)
 
+## Tomorrow (2026-11-24)
+- [ ] Fix start rule: "started" = first frame shown (pf/readyState), not currentTime > 0 (Tv9 Telugu false BUFFERING) → test first, inject.py, re-check Tv9
+- [ ] Run inject.py (check.py --login changed), then commit + push the open changes on `feat/dashboard`
+- [x] sweep.py: all 2,103 aha movies/episodes/trailers/shorts, one at a time, no retry, no Slack, resumable, stops on PAUSE; Catalogue page on the dashboard (2026-11-24, D-28)
+- [x] First sweep run `--limit 10` (1 PASS, 9 NOT_AVAILABLE, 0 FAIL)
+- [ ] **User:** review the 10 results (dashboard → Catalogue)
+- [ ] **User:** get Tech Ops OK for batches of 200 (~95 min each); then `python sweep.py --limit 200`
+- [x] Dashboard shows all runs with a Source badge + filter + Title column; counts = platform + sweep (2026-11-24, D-29)
+- [ ] **User:** decide whether cron `check.py` should stop sending Slack DOWN alerts for public test streams (today it still alerts for them and for the control stream; dashboard and inject.py without `--alert` send nothing)
+- [ ] inject.py guard: refuse `--target` on a platform target (`kind: page`) and leave platform targets out of the `--healthy` set (no fault test has ever run on aha/Manorama; checked 2026-11-24)
+- [ ] Sweep: FAIL path and clip cap only tested in unit tests (no real FAIL yet); check the first real FAIL's clip
+- [ ] Investigate healthy-set false FAILs (5 / 100, gate ≤ 1)
+
 ## Real platform (README "Monitoring the real platform")
 - [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login
-- [ ] **User:** `python check.py --login myplex-stag` and `--login manorama` (type email + OTP, open a channel, press Enter)
+- [x] myplex-stag logged in (2026-11-23, OTP given by the user, D-26); catalogue listed: 2,320 items
+- [ ] **User:** `python check.py --login manorama` (window opened 2026-11-24), then set a Manorama channel page as its `url`
+- [x] First real aha (`myplex-stag`) check: PASS (2026-11-24, after the "Continue Watching" selector fix)
+- [x] aha staging app discovery: `docs/APP_DISCOVERY_GUIDE.md` (2026-11-24, D-27)
+- [ ] **User:** ask the platform team for a staging title with Widevine DRM and one with 2+ audio tracks (none found; guide §11)
+- [ ] Language check (PRD-03, after POC): aha "Aadi Shambhala" advertises Tamil/Kannada/Malayalam but the stream has only "Telugu Stereo"; use it as the first real test case
+- [ ] aha targets: point `url` straight at `/player/...` pages (they autoplay; no play-button click needed)
+- [ ] Re-run `python inject.py` (check.py has uncommitted changes; the 2026-11-24 run was stopped)
 - [ ] Put the printed channel URLs in targets.yaml; add play_selector if needed; one check each
 - [ ] Shared (non-personal) monitoring account before cron / 48 h run
 - [ ] Login check (PRD-01): expired session / logged out → 1 alert

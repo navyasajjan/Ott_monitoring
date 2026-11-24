@@ -29,7 +29,7 @@ HEADLESS=1 python inject.py                          # fault table: every row mu
 
 ## Dashboard (read-only window into the monitor)
 
-A small website showing what the monitor did and found: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Fault lab, Health, Targets. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Only two buttons write: **Pause/Resume** (the existing `runs/PAUSE` kill switch) and **result labels** (`runs/labels.jsonl`), both logged to `runs/audit.jsonl`.
+A small website showing **every check and run**: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Catalogue (sweep results), Health, Targets. Each run carries a **Source** badge: **Platform** (aha, Manorama), **Catalogue sweep**, **Test stream** (public streams) or **Fault lab** (`inject.py`). The Runs page has a Source filter and a Title column with the real name (e.g. "#Viral Prapancham"). Only Platform + Catalogue sweep runs count in Overview, Health and Incidents; test-stream and fault-lab runs are shown but never counted. "Not released yet" shows as a grey **Not available** badge, not FAIL. Live now shows whatever is running, with its source (D-29, replaces D-25). The dashboard sends no Slack messages. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Only two buttons write: **Pause/Resume** (the existing `runs/PAUSE` kill switch) and **result labels** (`runs/labels.jsonl`), both logged to `runs/audit.jsonl`.
 
 ```bash
 cd poc
@@ -39,6 +39,25 @@ uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # open http://127.0.0.1
 ```
 
 Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Not built yet: live step events + live screenshot (needs check.py changes), "Run now", Playwright traces, network summary (no HAR saved).
+
+## Catalogue sweep (aha staging)
+
+Plays every movie, episode, trailer and short in `runs/catalog-myplex.json` (2,103 items) once, one at a time, ~28 s each (about 95 min per 200). Same rules as the monitor; no retry, no Slack.
+
+```bash
+cd poc
+python sweep.py --limit 10                  # next 10 unchecked items, types mixed
+python sweep.py --limit 200 --type movie    # one batch (only after Tech Ops agrees)
+```
+
+| Result | Meaning |
+|---|---|
+| PASS | played |
+| FAIL | won't start / buffering / frozen / black / no sound (Windows: "no sound" only when no audio is decoded at all) |
+| NOT_AVAILABLE | the platform says "not released yet" or "coming soon": not a fault |
+| ERROR | the monitor broke (e.g. no play button), not the item |
+
+Results go to `runs/sweep/results.jsonl`; items already there are skipped, so a stopped sweep continues where it left off. It stops on `runs/PAUSE` and on a login expiry. Clips are kept only for FAIL, up to `SWEEP_CLIP_CAP_MB` (default 2000 MB); past that it warns and keeps only the screenshot. At the end it prints PASS/FAIL/NOT_AVAILABLE/ERROR by type and every failed item. The dashboard's **Catalogue** page shows the same results.
 
 ## Docker (the real POC setup: DRM + audio)
 
@@ -87,7 +106,7 @@ Every check then reuses that session.
 | Login issues (session expired, logged out, lost subscription) | 🟡 Session expired during playback detected (401/403 → SESSION_EXPIRED, 1 account alert); logged-out page and lost subscription still to build | PRD-01 |
 | Missing audio languages or subtitles | ❌ To build: about 1–2 days | PRD-03 |
 | Wrong channel or match | ❌ To build: about 2 days; checks the title and match details shown | PRD-04 (AI part later) |
-| Movies (on-demand) | 🟡 Same checks work; full catalogue sweep not built | PRD-05 |
+| Movies (on-demand) | 🟡 Catalogue sweep built (`sweep.py`); first 10 items run 2026-11-24 (1 PASS, 9 not released); batches of 200 wait for Tech Ops | PRD-05 |
 
 ### Plan
 
@@ -111,6 +130,7 @@ Steps 2–4 can be built against public test streams while waiting for the platf
 ```
 ott-monitor-prd.md / .html     full PRD v2.0 (PRD-00..PRD-14)
 ott-monitor-architecture.md    Mermaid architecture diagrams
+docs/APP_DISCOVERY_GUIDE.md    aha staging as a viewer sees it: pages, selectors, player, tracks, errors (+ docs/app-discovery/ screenshots)
 CLAUDE.md                      instructions + 22 standing rules for Claude Code on this project
 TODO.md                        open tasks
 decisions.md                   decision log (why things are the way they are)
@@ -119,6 +139,8 @@ worklog/                       one file per day: every request and what was done
 poc/
   check.py                     the monitor
   inject.py                    fault injection (4 faults + clean baseline)
+  sweep.py                     catalogue sweep: every movie/episode/trailer/short once, resumable (runs/sweep/results.jsonl)
+  tests/test_sweep.py          sweep: order, resume, result words, clip cap, summary
   targets.yaml                 what to check (control stream first)
   tests/test_decide.py         unit tests for the decision rules
   tests/test_dashboard.py      dashboard API: secrets never served, kill switch, labels, incidents
@@ -139,7 +161,7 @@ poc/
 
 ### Fault results (re-run `inject.py` after every build step)
 
-Latest full run: **2026-11-23, step 6, Windows, exit 0: all 15 rows as expected** (mute_audio skipped, needs Docker).
+Latest full run: **2026-11-24, after the dashboard source labels (inject.py writes fault.json), Windows, exit 0: all 14 rows CAUGHT** (mute_audio skipped, needs Docker). Same results as 2026-11-23.
 
 | Fault | Must report | Got |
 |---|---|---|
@@ -179,6 +201,11 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-24:** Dashboard shows **all** runs with a Source badge (Platform / Catalogue sweep / Test stream / Fault lab), a Source filter and a Title column on Runs; counts (Overview, Health, Incidents) use Platform + sweep only; sweep "not released yet" = grey Not available; Live now shows any source. `inject.py` now writes `fault.json` into each fault run so the dashboard can tell it apart (older browser-side fault runs show as Test stream). aha target gets `title:`. 112 tests pass. D-29 replaces D-25.
+- **2026-11-24:** Catalogue sweep `poc/sweep.py` + dashboard **Catalogue** page (`GET /api/sweep`): one item at a time, 20 s window, PASS / FAIL / NOT_AVAILABLE / ERROR, resumable, clips only for FAIL under a disk cap, summary by type. First run `--limit 10`: 1 PASS, 9 NOT_AVAILABLE, 0 FAIL. 7 new tests (110 pass). D-28.
+- **2026-11-24:** `docs/APP_DISCOVERY_GUIDE.md`: aha staging explored by hand in real Chrome (read-only): site map, selectors, player (video.js + dash.js 5.1.1), audio/subtitle tracks, measured start times, error texts, what was not verified. Found: advertised audio languages differ from the stream; staging VOD uses a non-DRM sample stream. D-27.
+- **2026-11-24:** aha (`myplex-stag`) play button now matches "Start Watching" or "Continue Watching" (the label changes after a first view). First real aha check: PASS (start 5.5 s, no black, no stall, audio decoded).
+- **2026-11-23:** Dashboard shows only platform targets (`kind: page`) and their runs; test streams, fault-lab runs, the Fault lab and Design spec pages and all typed-in text removed (D-25). `--login` started without a terminal pre-fills `LOGIN_EMAIL`, saves the session every 2 s and stops when the browser window is closed (the OTP is still typed by hand).
 - **2026-11-23:** Monitor dashboard (`poc/dashboard/`): React + TypeScript UI with the reference glass design, FastAPI read-only API over `runs/`; Pause/Resume uses `runs/PAUSE`; labels saved to `runs/labels.jsonl`; 23 new tests (101 total pass). D-24.
 - **2026-11-23:** Per-site login file (`state:` per target, D-23) now goes through one helper, `state_path()`, with a test.
 - **2026-11-23:** Platform OK given (D-23): targets `myplex-stag` and `manorama` added (`kind: page`). Each target can keep its own login session (`state:`); `--login` prints the channel page URL.

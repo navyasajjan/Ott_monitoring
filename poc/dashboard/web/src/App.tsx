@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ago, clock, dayTime, duration, fpsSeries, getJSON, human, postJSON, stuckWindow,
-  type Incident, type Overview, type Result, type Run, type Sample, type Status, type Target,
+  counts, type Incident, type Overview, type Result, type Run, type Sample, type Source, type Status, type Sweep,
+  type SweepResult, type Target,
 } from "./data";
 
 // ---------------------------------------------------------------- small pieces
@@ -14,8 +15,15 @@ const Icon = ({ id, cls = "icon" }: { id: string; cls?: string }) => (
 
 const RES: Record<Result, [string, string]> = {
   PASS: ["b-ok", "i-check"], WARN: ["b-warn", "i-minus"], FAIL: ["b-bad", "i-x"],
-  BLOCKED: ["b-idle", "i-lock"], MONITOR_ERROR: ["b-warn", "i-alert"],
+  BLOCKED: ["b-idle", "i-lock"], MONITOR_ERROR: ["b-warn", "i-alert"], NOT_AVAILABLE: ["b-idle", "i-clock"],
 };
+const SOURCE: Record<Source, [string, string, string]> = {
+  platform: ["s-platform", "i-target", "Platform"], sweep: ["s-sweep", "i-book", "Catalogue sweep"],
+  test: ["s-test", "i-play", "Test stream"], fault: ["s-fault", "i-flask", "Fault lab"],
+};
+const SourceBadge = ({ s }: { s: Source }) => (
+  <span className={`badge ${SOURCE[s][0]}`}><Icon id={SOURCE[s][1]} />{SOURCE[s][2]}</span>
+);
 type TileState = "ok" | "warn" | "down" | "blocked" | "idle";
 const STATE: Record<TileState, [string, string, string]> = {
   ok: ["b-ok", "i-check", "OK"], warn: ["b-warn", "i-minus", "Suspect"], down: ["b-bad", "i-x", "Down"],
@@ -26,7 +34,7 @@ const Badge = ({ c, i, children }: { c: string; i: string; children: ReactNode }
   <span className={`badge ${c}`}><Icon id={i} />{children}</span>
 );
 const ResultBadge = ({ r, extra }: { r: Result; extra?: string }) => (
-  <Badge c={RES[r][0]} i={RES[r][1]}>{r.replace("_", " ")}{extra ? ` · ${extra}` : ""}</Badge>
+  <Badge c={RES[r][0]} i={RES[r][1]}>{r === "NOT_AVAILABLE" ? "Not available" : r.replace("_", " ")}{extra ? ` · ${extra}` : ""}</Badge>
 );
 
 const REASON_ICON: Record<string, string> = { FROZEN: "i-snow", BLACK: "i-eye", SESSION_EXPIRED: "i-lock", NO_START: "i-play" };
@@ -101,7 +109,8 @@ function runSteps(run: Run, target: Target | undefined, samples: Sample[]): Step
 
 const NAV: [string, string, string][] = [
   ["overview", "i-grid", "Overview"], ["live", "i-live", "Live now"], ["runs", "i-list", "Runs"],
-  ["incidents", "i-alert", "Incidents"], ["lab", "i-flask", "Fault lab"], ["health", "i-pulse", "Health"], ["targets", "i-target", "Targets"],
+  ["incidents", "i-alert", "Incidents"], ["catalogue", "i-book", "Catalogue"], ["health", "i-pulse", "Health"],
+  ["targets", "i-target", "Targets"],
 ];
 
 const useHash = () => {
@@ -123,7 +132,6 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
-  const [spec, setSpec] = useState(false);
   const [runFilter, setRunFilter] = useState("");
 
   const toast = useCallback((m: string) => {
@@ -147,7 +155,6 @@ export default function App() {
     return () => { clearInterval(a); clearInterval(b); clearInterval(c); };
   }, [loadOverview]);
 
-  useEffect(() => { document.body.classList.toggle("spec", spec); }, [spec]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setDialog(false); };
     document.addEventListener("keydown", k);
@@ -159,7 +166,7 @@ export default function App() {
       .then((s) => { setStatus(s); toast(action === "pause" ? "Checks paused · logged to audit" : "Checks resumed"); })
       .catch(() => toast("Could not reach the monitor"));
 
-  const view = hash.startsWith("run/") ? "run" : NAV.some((n) => n[0] === hash) || hash === "spec" ? hash : "overview";
+  const view = hash.startsWith("run/") ? "run" : NAV.some((n) => n[0] === hash) ? hash : "overview";
   const navOn = view === "run" ? "runs" : view;
   const fresh = Math.round((now - lastUpdate) / 1000);
   const paused = status?.state === "paused";
@@ -184,9 +191,6 @@ export default function App() {
             <Icon id="i-refresh" />
             <span>{error ? "Can't reach the API" : fresh < 2 ? "Updated just now" : `Updated ${fresh} s ago`}</span>
           </span>
-          <button className="btn btn-ghost btn-sm" id="specBtn" aria-pressed={spec} title="Show component names and data sources" onClick={() => setSpec(!spec)}>
-            <Icon id="i-eye" />Spec notes
-          </button>
           <button className="btn btn-sm" onClick={() => (paused ? control("resume") : setDialog(true))}>
             <Icon id={paused ? "i-play" : "i-pause"} /><span>{paused ? "Resume" : "Pause"}</span>
           </button>
@@ -200,8 +204,7 @@ export default function App() {
             </a>
           ))}
           <hr />
-          <a href="#spec" aria-current={navOn === "spec" ? "page" : undefined}><Icon id="i-book" cls="icon icon-lg" />Design spec</a>
-          <div className="hint">Live data · read-only</div>
+          <div className="hint">All runs · counts: platform + sweep only</div>
         </nav>
 
         <main id="main">
@@ -219,10 +222,9 @@ export default function App() {
               {view === "runs" && <RunsView ov={ov} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunView id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
               {view === "incidents" && <IncidentsView ov={ov} />}
-              {view === "lab" && <LabView ov={ov} />}
+              {view === "catalogue" && <CatalogueView />}
               {view === "health" && <HealthView ov={ov} status={status} now={now} />}
               {view === "targets" && <TargetsView targets={ov.targets} />}
-              {view === "spec" && <SpecView />}
             </>
           )}
         </main>
@@ -256,11 +258,12 @@ function tileState(t: Target, runs: Run[], incidents: Incident[]): TileState {
 
 function OverviewView({ ov, now, onTile, toast }: { ov: Overview; now: number; onTile: (id: string) => void; toast: (m: string) => void }) {
   const today = new Date(now).toISOString().slice(0, 10);
-  const realRuns = ov.runs.filter((r) => ov.targets.some((t) => t.id === r.target));
-  const runsToday = ov.runs.filter((r) => r.started_at.slice(0, 10) === today);
+  const counted = ov.runs.filter(counts);  // test-stream and fault-lab runs are never counted (D-29)
+  const realRuns = counted.filter((r) => ov.targets.some((t) => t.id === r.target));
+  const runsToday = counted.filter((r) => r.started_at.slice(0, 10) === today);
   const open = ov.incidents.filter((i) => i.open);
-  const labelled = ov.runs.filter((r) => r.label);
-  const falsePer100 = labelled.length ? (100 * ov.runs.filter((r) => r.label === "false").length) / ov.runs.length : 0;
+  const labelled = counted.filter((r) => r.label);
+  const falsePer100 = labelled.length ? (100 * counted.filter((r) => r.label === "false").length) / counted.length : 0;
   const first = open[0];
   const firstRun = first ? first.runs[first.runs.length - 1] : realRuns.find((r) => !r.ok)?.id;
 
@@ -273,14 +276,13 @@ function OverviewView({ ov, now, onTile, toast }: { ov: Overview; now: number; o
             <>
               <Badge c="b-bad" i="i-alert">{open.length} incident{open.length > 1 ? "s" : ""} open</Badge>
               <h2>{first.target} is down</h2>
-              <p>{first.reason}. Failed {first.runs.length} runs in a row since {clock(first.started_at)}.{" "}
-                {ov.targets.length - open.length} other target{ov.targets.length - open.length === 1 ? " is" : "s are"} not in an incident.</p>
+              <p>{first.reason}. Failed {first.runs.length} runs in a row since {clock(first.started_at)}.</p>
             </>
           ) : (
             <>
-              <Badge c="b-ok" i="i-check">No open incidents</Badge>
-              <h2>All targets are playing</h2>
-              <p>No target has failed twice in a row. Last check {ago(ov.health.last_run_at, now)}.</p>
+              <Badge c={counted.length ? "b-ok" : "b-idle"} i={counted.length ? "i-check" : "i-clock"}>No open incidents</Badge>
+              <h2>{counted.length ? "No target has failed twice in a row" : "No platform runs yet"}</h2>
+              <p>{counted.length ? `Last check ${ago(ov.health.last_run_at, now)}.` : "Log in once, then run a check: the results appear here."}</p>
             </>
           )}
           {firstRun && (
@@ -288,8 +290,8 @@ function OverviewView({ ov, now, onTile, toast }: { ov: Overview; now: number; o
           )}
         </div>
         <div className="kpis">
-          <div className="kpi glass-strong"><div className="v">{runsToday.length}</div><div className="l">Checks today</div></div>
-          <div className="kpi glass-strong"><div className="v">{runsToday.filter((r) => !r.ok).length}</div><div className="l">Failed runs today</div></div>
+          <div className="kpi glass-strong"><div className="v">{runsToday.length}</div><div className="l">Checks today (platform + sweep)</div></div>
+          <div className="kpi glass-strong"><div className="v">{runsToday.filter((r) => r.result === "FAIL").length}</div><div className="l">Failed runs today</div></div>
           <div className="kpi glass-strong"><div className="v">{open.length}</div><div className="l">Open incidents</div></div>
           <div className="kpi glass-strong"><div className="v">{falsePer100.toFixed(1)}</div><div className="l">False alerts / 100 checks</div></div>
         </div>
@@ -318,7 +320,6 @@ function OverviewView({ ov, now, onTile, toast }: { ov: Overview; now: number; o
               </div>
               <div className="tile-foot">
                 <span title={last ? dayTime(last.started_at) : ""}><Icon id="i-clock" /> {last ? ago(last.started_at, now) : "never"}</span>
-                <span>cron · every 15 min</span>
                 <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); toast(RUN_NOW_HELP(t.id)); }}><Icon id="i-play" />Run now</button>
               </div>
             </article>
@@ -349,15 +350,12 @@ function LiveView({ ov, status }: { ov: Overview; status: Status | null }) {
   const target = ov.targets.find((t) => t.id === (cur?.target ?? last?.target));
   const samples = data?.samples ?? [];
   const fps = fpsSeries(samples);
-  const win = target?.window_s ?? 25;
+  const win = target?.window_s ?? ((cur ?? last)?.source === "sweep" ? 20 : 25);
 
   const steps: Step[] = cur
     ? [
         ["Run started", cur.id, clock(cur.started_at), "done"],
-        ["Opening and watching the stream", `${cur.elapsed_s} s so far`, "now", "cur"],
-        ["Checking the recording", "black · freeze · silence", "", "pend"],
-        ["Deciding result", "PRD-02 rules", "", "pend"],
-        ["Alert if needed", "only after the 2nd failure in a row", "", "pend"],
+        ["Running", `${cur.elapsed_s} s so far`, "now", "cur"],
       ]
     : data ? runSteps(data, target, samples) : [];
 
@@ -365,7 +363,7 @@ function LiveView({ ov, status }: { ov: Overview; status: Status | null }) {
     <section className="view on" aria-labelledby="h-live">
       <div className="page-head">
         <div><h1 id="h-live">Live now</h1>
-          <p>{cur ? "What the browser is doing this second." : status?.state === "paused" ? "Paused: no new runs start until you resume." : `Idle. Showing the most recent run${last ? ` (${ago(last.started_at)})` : ""}.`}</p></div>
+          <p>{cur ? `What the browser is doing this second (${SOURCE[cur.source][2].toLowerCase()}).` : status?.state === "paused" ? "Paused: no new runs start until you resume." : `Idle. Showing the most recent run${last ? ` (${ago(last.started_at)})` : ""}.`}</p></div>
         <div className="actions">
           <span className="badge b-info"><Icon id="i-clock" /><span className="num">{cur ? `${cur.elapsed_s} s` : data?.duration_s != null ? `${data.duration_s} s` : "—"}</span>&nbsp;/ {win} s</span>
         </div>
@@ -375,7 +373,7 @@ function LiveView({ ov, status }: { ov: Overview; status: Status | null }) {
       ) : (
         <div className="live-grid">
           <div className="glass card" data-spec="LiveFrame · shot.png of the run">
-            <h2>{target?.id ?? cur?.target ?? last?.target} <span className="type">{target?.type}</span><span className="sub mono">{cur ? cur.id : last?.id}</span></h2>
+            <h2>{cur ? cur.title : last?.title} <SourceBadge s={cur ? cur.source : last!.source} /><span className="sub mono">{cur ? cur.id : last?.id}</span></h2>
             <div className="frame">
               {!cur && last?.files.includes("shot.png") ? (
                 <img src={`/evidence/${last.id}/shot.png`} alt="Last screenshot of the player" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
@@ -385,7 +383,6 @@ function LiveView({ ov, status }: { ov: Overview; status: Status | null }) {
                 </svg>
               )}
               <span className="tag">{cur ? "screenshot after the run" : `screenshot · ${last ? ago(last.started_at) : ""}`}</span>
-              <span className="tag r">1280×720</span>
             </div>
             <p className="small muted" style={{ margin: "8px 0 0" }}>May look black on DRM content. Playback is judged by the frame counter, not this image.</p>
             <div className="progress" aria-hidden="true"><i style={{ width: `${Math.min(100, ((cur ? cur.elapsed_s : data?.duration_s ?? 0) / win) * 100)}%` }} /></div>
@@ -398,7 +395,7 @@ function LiveView({ ov, status }: { ov: Overview; status: Status | null }) {
           <div className="glass card" data-spec="StepTimeline · rebuilt from result.json + samples.json">
             <h2>What Playwright {cur ? "is doing" : "did"}<span className="sub">{steps.length} steps</span></h2>
             <Steps list={steps} />
-            {cur && <p className="small muted" style={{ margin: "8px 0 0" }}>Step-by-step events and a live screenshot come with the next step (check.py instrumentation).</p>}
+            {cur && <p className="small muted" style={{ margin: "8px 0 0" }}>Steps and the screenshot appear when the run finishes.</p>}
           </div>
         </div>
       )}
@@ -412,18 +409,25 @@ const PAGE = 50;
 
 function RunsView({ ov, filter, setFilter }: { ov: Overview; filter: string; setFilter: (s: string) => void }) {
   const [res, setRes] = useState("");
+  const [src, setSrc] = useState("");
   const [page, setPage] = useState(0);
-  const names = useMemo(() => [...new Set(ov.runs.map((r) => r.target))].sort(), [ov.runs]);
-  const rows = ov.runs.filter((r) => (!filter || r.target === filter) && (!res || r.result === res));
+  // sweep items are one run each: filter them with Source, not one target entry per title
+  const names = useMemo(() => [...new Set(ov.runs.filter((r) => r.source !== "sweep").map((r) => r.target))].sort(), [ov.runs]);
+  const rows = ov.runs.filter((r) => (!filter || r.target === filter) && (!res || r.result === res) && (!src || r.source === src));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const p = Math.min(page, pages - 1);
-  useEffect(() => setPage(0), [filter, res]);
+  useEffect(() => setPage(0), [filter, res, src]);
 
   return (
     <section className="view on" aria-labelledby="h-runs">
-      <div className="page-head"><div><h1 id="h-runs">Runs</h1><p>Every check, newest first.</p></div></div>
+      <div className="page-head"><div><h1 id="h-runs">Runs</h1><p>Every check from every source, newest first. Only Platform and Catalogue sweep runs count toward failures and incidents.</p></div></div>
       <div className="glass card" data-spec="RunsTable · GET /api/overview → runs">
         <div className="filters">
+          <label className="sr-only" htmlFor="fSource">Source</label>
+          <select id="fSource" value={src} onChange={(e) => setSrc(e.target.value)}>
+            <option value="">All sources</option>
+            {(Object.keys(SOURCE) as Source[]).map((s) => <option key={s} value={s}>{SOURCE[s][2]}</option>)}
+          </select>
           <label className="sr-only" htmlFor="fTarget">Target</label>
           <select id="fTarget" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">All targets</option>
@@ -432,7 +436,7 @@ function RunsView({ ov, filter, setFilter }: { ov: Overview; filter: string; set
           <label className="sr-only" htmlFor="fResult">Result</label>
           <select id="fResult" value={res} onChange={(e) => setRes(e.target.value)}>
             <option value="">All results</option>
-            {["PASS", "WARN", "FAIL", "BLOCKED", "MONITOR_ERROR"].map((r) => <option key={r}>{r}</option>)}
+            {["PASS", "WARN", "FAIL", "NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR"].map((r) => <option key={r} value={r}>{r === "NOT_AVAILABLE" ? "NOT AVAILABLE" : r}</option>)}
           </select>
           <span className="muted small">{rows.length} runs</span>
           {pages > 1 && (
@@ -445,19 +449,101 @@ function RunsView({ ov, filter, setFilter }: { ov: Overview; filter: string; set
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Time (IST)</th><th>Target</th><th>Result</th><th>What happened</th><th>Duration</th><th>Label</th></tr></thead>
+            <thead><tr><th>Time (IST)</th><th>Source</th><th>Title</th><th>Result</th><th>What happened</th><th>Duration</th><th>Label</th></tr></thead>
             <tbody>
               {rows.slice(p * PAGE, (p + 1) * PAGE).map((r) => (
                 <tr key={r.id} className="click" tabIndex={0} onClick={() => (location.hash = `run/${r.id}`)} onKeyDown={(e) => e.key === "Enter" && (location.hash = `run/${r.id}`)}>
                   <td className="num" title={r.started_at}>{dayTime(r.started_at)}</td>
-                  <td><b>{r.target}</b></td>
+                  <td><SourceBadge s={r.source} /></td>
+                  <td><b>{r.title}</b>{r.title !== r.target && <div className="small muted mono">{r.target}</div>}</td>
                   <td><ResultBadge r={r.result} /></td>
                   <td>{r.summary}</td>
                   <td className="num">{r.duration_s != null ? `${Math.round(r.duration_s)} s` : "—"}</td>
                   <td>{r.label ? <Badge c="b-info" i="i-check">{r.label === "false" ? "False alarm" : r.label === "real" ? "Real" : "Not sure"}</Badge> : <span className="muted">—</span>}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={6} className="muted">{ov.runs.length ? "No runs match these filters." : "No runs yet: start the monitor with python check.py --no-alert"}</td></tr>}
+              {!rows.length && <tr><td colSpan={7} className="muted">{ov.runs.length ? "No runs match these filters." : "No runs yet: start the monitor with python check.py --no-alert"}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- catalogue sweep
+
+const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
+  PASS: ["b-ok", "i-check", "Pass"], FAIL: ["b-bad", "i-x", "Fail"],
+  NOT_AVAILABLE: ["b-idle", "i-clock", "Not available"], ERROR: ["b-warn", "i-alert", "Monitor error"],
+};
+const TYPE_NAME: Record<string, string> = { movie: "Movie", tvEpisode: "Episode", trailer: "Trailer", shortVideo: "Short" };
+
+function CatalogueView() {
+  const [sw, setSw] = useState<Sweep | null>(null);
+  const [res, setRes] = useState("");
+  const [typ, setTyp] = useState("");
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    const load = () => getJSON<Sweep>("/api/sweep").then(setSw).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => setPage(0), [res, typ]);
+  if (!sw) return <section className="view on"><div className="glass card"><h2>Loading…</h2></div></section>;
+
+  const all = (r: SweepResult) => Object.values(sw.counts).reduce((n, c) => n + (c[r] ?? 0), 0);
+  const rows = sw.items.filter((i) => (!res || i.result === res) && (!typ || i.type === typ));
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const p = Math.min(page, pages - 1);
+
+  return (
+    <section className="view on" aria-labelledby="h-cat">
+      <div className="page-head"><div><h1 id="h-cat">Catalogue</h1>
+        <p>Every movie, episode, trailer and short played once for 15 s by <span className="mono">python sweep.py</span>.</p></div></div>
+      <div className="kpis" style={{ marginBottom: 16 }}>
+        <div className="kpi glass-strong"><div className="v">{sw.checked}<span className="small muted"> / {sw.total}</span></div><div className="l">Checked</div></div>
+        {(["PASS", "FAIL", "NOT_AVAILABLE", "ERROR"] as SweepResult[]).map((r) => (
+          <div key={r} className="kpi glass-strong"><div className="v">{all(r)}</div><div className="l">{SWEEP_RES[r][2]}</div></div>
+        ))}
+      </div>
+      <div className="glass card" data-spec="SweepTable · GET /api/sweep">
+        <div className="filters">
+          <label className="sr-only" htmlFor="sResult">Result</label>
+          <select id="sResult" value={res} onChange={(e) => setRes(e.target.value)}>
+            <option value="">All results</option>
+            {(Object.keys(SWEEP_RES) as SweepResult[]).map((r) => <option key={r} value={r}>{SWEEP_RES[r][2]}</option>)}
+          </select>
+          <label className="sr-only" htmlFor="sType">Type</label>
+          <select id="sType" value={typ} onChange={(e) => setTyp(e.target.value)}>
+            <option value="">All types</option>
+            {Object.keys(sw.counts).sort().map((t) => <option key={t} value={t}>{TYPE_NAME[t] ?? t}</option>)}
+          </select>
+          <span className="muted small">{rows.length} items</span>
+          {pages > 1 && (
+            <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
+              <button className="btn btn-sm" disabled={p === 0} onClick={() => setPage(p - 1)} aria-label="Previous page"><Icon id="i-left" /></button>
+              <span className="small muted num">page {p + 1} of {pages}</span>
+              <button className="btn btn-sm" disabled={p >= pages - 1} onClick={() => setPage(p + 1)} aria-label="Next page"><span style={{ display: "inline-flex", transform: "rotate(180deg)" }}><Icon id="i-left" /></span></button>
+            </span>
+          )}
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Checked (IST)</th><th>Title</th><th>Type</th><th>Result</th><th>Reason</th><th>Evidence</th></tr></thead>
+            <tbody>
+              {rows.slice(p * PAGE, (p + 1) * PAGE).map((i) => (
+                <tr key={i.id}>
+                  <td className="num" title={i.at}>{dayTime(i.at)}</td>
+                  <td><b>{i.title}</b><div className="small muted mono">{i.path}</div></td>
+                  <td>{TYPE_NAME[i.type] ?? i.type}</td>
+                  <td><Badge c={SWEEP_RES[i.result][0]} i={SWEEP_RES[i.result][1]}>{SWEEP_RES[i.result][2]}</Badge></td>
+                  <td>{i.reason}</td>
+                  <td>{i.run ? <a href={`#run/${i.run}`}>{i.clip ? "clip + screenshot" : "screenshot"}</a> : <span className="muted">—</span>}</td>
+                </tr>
+              ))}
+              {!rows.length && <tr><td colSpan={6} className="muted">{sw.checked ? "No items match these filters." : "Not swept yet: python sweep.py --limit 10"}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -503,7 +589,7 @@ function RunView({ id, ov, toast, reload }: { id: string; ov: Overview; toast: (
         <div>
           <a href="#runs" className="btn btn-ghost btn-sm" style={{ textDecoration: "none", marginLeft: -8 }}><Icon id="i-left" />All runs</a>
           <h1 id="h-run" style={{ marginTop: 6 }}>Run <span className="mono" style={{ fontSize: 18 }}>{run.id}</span></h1>
-          <p>{run.target} · {target?.type ?? "lab"} · {dayTime(run.started_at)} IST · {target?.env ?? "lab"}</p>
+          <p><SourceBadge s={run.source} /> {run.title}{run.title !== run.target ? ` (${run.target})` : ""} · {dayTime(run.started_at)} IST</p>
         </div>
         <div className="actions">
           {newer && <a className="btn btn-sm" href={`#run/${newer.id}`} style={{ textDecoration: "none" }}>Newer</a>}
@@ -626,74 +712,6 @@ function IncidentsView({ ov }: { ov: Overview }) {
   );
 }
 
-// ---------------------------------------------------------------- fault lab
-
-function LabView({ ov }: { ov: Overview }) {
-  const lab = ov.lab;
-  const sc = lab?.score;
-  const faults = sc ? Object.entries(sc.faults) : [];
-  const allCaught = faults.length > 0 && faults.every(([, f]) => f.gate);
-  const drmOk = ov.runs.some((r) => r.target.includes("widevine") && r.ok);
-  const clipOk = ov.runs.some((r) => !r.ok && r.files.some((f) => f.startsWith("clip.")));
-  const crit = (ok: boolean, okText: string, noText: string) =>
-    ok ? <Badge c="b-ok" i="i-check">{okText}</Badge> : <Badge c="b-warn" i="i-minus">{noText}</Badge>;
-
-  return (
-    <section className="view on" aria-labelledby="h-lab">
-      <div className="page-head"><div><h1 id="h-lab">Fault lab</h1>
-        <p>Faults broken on purpose to prove detection works. {lab ? <>Latest eval <span className="mono">{lab.file}</span>, {dayTime(lab.at)}, {lab.rows} runs.</> : "No eval yet."}</p></div></div>
-      {!sc ? (
-        <div className="glass card"><h2>No eval results yet</h2><p className="small muted" style={{ margin: 0 }}>Run from poc/: <span className="mono">python inject.py --repeat 20 --healthy 15</span> (about 3.5 h). Results land in runs/eval/.</p></div>
-      ) : (
-        <>
-          <div className="grid g3" style={{ marginBottom: 14 }}>
-            <div className="glass card" data-spec="POC criteria"><h2>POC criteria</h2>
-              <div className="crit">Catch rate ≥ 90% per fault{crit(allCaught, "Met", "Not met")}</div>
-              <div className="crit">Zero false alerts on healthy set{crit(sc.healthy.false_alerts === 0, "Met", `${sc.healthy.false_alerts} alerts`)}</div>
-              <div className="crit">False FAILs ≤ 1 per 100 checks{crit(sc.healthy.gate, "Met", `${sc.healthy.per_100} / 100`)}</div>
-              <div className="crit">DRM plays and records frames{crit(drmOk, "Met", "Pending Docker")}</div>
-              <div className="crit">Alert has clip + summary{crit(clipOk, "Met", "No clip yet")}</div>
-            </div>
-            <div className="glass card"><h2>Healthy set</h2>
-              <dl className="kv">
-                <dt>Runs</dt><dd>{sc.healthy.checks}</dd>
-                <dt>False FAILs</dt><dd>{sc.healthy.false_fails} ({sc.healthy.per_100 ?? 0} / 100)</dd>
-                <dt>False alerts</dt><dd>{sc.healthy.false_alerts} (2 fails in a row)</dd>
-                <dt>Hard negatives</dt><dd>dark scene, static scene, silence gap</dd>
-              </dl>
-            </div>
-            <div className="glass card"><h2>How faults are made</h2>
-              <p className="small muted" style={{ margin: 0 }}>Browser-side faults (blocked or delayed requests, 401/403, hidden or black video) and local ffmpeg lab streams (video gap, video only, audio only, live source stopped). Never on the platform itself.</p>
-            </div>
-          </div>
-          <div className="glass card" data-spec="runs/eval/<time>.json → score()">
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Fault</th><th>Expected</th><th>Runs</th><th>Caught</th><th style={{ width: "22%" }}>Catch rate</th><th>p95 detect</th></tr></thead>
-                <tbody>
-                  {faults.map(([name, f]) => {
-                    const pct = Math.round(f.rate * 100);
-                    return (
-                      <tr key={name}>
-                        <td><b>{human(name)}</b></td>
-                        <td className="mono">{lab?.expect[name]}</td>
-                        <td className="num">{f.runs}</td>
-                        <td className="num">{f.caught}</td>
-                        <td><div style={{ display: "flex", gap: 8, alignItems: "center" }}><div className={`bar${pct < 90 ? " low" : ""}`} style={{ flex: 1 }}><i style={{ width: `${pct}%` }} /></div><span className="num" style={{ minWidth: 38 }}>{pct}%</span></div></td>
-                        <td className="num">{f.p95_detect_s != null ? `${Math.round(f.p95_detect_s)} s` : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------- health
 
 function HealthView({ ov, status, now }: { ov: Overview; status: Status | null; now: number }) {
@@ -733,15 +751,14 @@ function HealthView({ ov, status, now }: { ov: Overview; status: Status | null; 
             ))}
             <text x="10" y={H - 2}>-24 h</text><text x={W - 34} y={H - 2}>now</text>
           </svg>
-          <p className="small muted" style={{ margin: "6px 0 0" }}>One playback at a time (lock) · peak {peak} runs/hour · {h.runs_today} today, including fault-lab runs</p>
+          <p className="small muted" style={{ margin: "6px 0 0" }}>Peak {peak} runs/hour · {h.runs_today} runs today</p>
         </div>
-        <div className="glass card"><h2>Limits</h2>
+        <div className="glass card"><h2>From the run files</h2>
           <dl className="kv">
-            <dt>Concurrent playbacks</dt><dd>1 of 1 allowed (runs/.lock)</dd>
-            <dt>Retries</dt><dd>Once for public test streams · never for platform pages</dd>
-            <dt>Kill switch</dt><dd>{paused ? "Paused · new runs blocked" : "Running · anyone on the team can pause"}</dd>
+            <dt>Kill switch</dt><dd>{paused ? `Paused since ${status?.paused_since ? clock(status.paused_since) : "?"}` : "Not set"}</dd>
             <dt>Monitor errors</dt><dd>{h.monitor_errors}</dd>
-            <dt>Evidence kept</dt><dd>PASS: screenshot · FAIL: screenshot + clip</dd>
+            <dt>Runs today</dt><dd>{h.runs_today} (platform + sweep; test and fault-lab runs not counted)</dd>
+            <dt>Logins saved</dt><dd>{h.logins.map((l) => `${l.target}: ${l.logged_in ? "yes" : "no"}`).join(" · ") || "none"}</dd>
           </dl>
         </div>
       </div>
@@ -758,11 +775,11 @@ function TargetsView({ targets }: { targets: Target[] }) {
       <div className="glass card" data-spec="targets.yaml via check.load_targets()">
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Id</th><th>Type</th><th>Env</th><th>Every</th><th>Audio</th><th>Watch</th><th>Auth</th><th>Page</th></tr></thead>
+            <thead><tr><th>Id</th><th>Type</th><th>Env</th><th>Audio</th><th>Watch</th><th>Auth</th><th>Page</th></tr></thead>
             <tbody>
               {targets.map((t) => (
                 <tr key={t.id}>
-                  <td className="mono">{t.id}</td><td>{t.type} <span className="type">{t.kind}</span></td><td>{t.env}</td><td>15 min</td>
+                  <td className="mono">{t.id}</td><td>{t.type} <span className="type">{t.kind}</span></td><td>{t.env}</td>
                   <td>{t.audio ? "checked" : "off"}</td><td className="num">{t.window_s ?? "—"} s</td>
                   <td>{t.auth === "required" ? (t.logged_in ? <Badge c="b-ok" i="i-check">logged in</Badge> : <Badge c="b-idle" i="i-lock">login needed</Badge>) : "none"}</td>
                   <td className="mono" title={t.url} style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.url.replace(/^https?:\/\//, "")}</td>
@@ -771,65 +788,6 @@ function TargetsView({ targets }: { targets: Target[] }) {
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------- design spec (from the reference)
-
-const SWATCHES: [string, string][] = [["Ink", "#1E293B"], ["Ink 2", "#475569"], ["Muted", "#64748B"], ["Accent", "#0F766E"], ["OK", "#15803D"], ["Warn", "#B45309"], ["Fail", "#B91C1C"], ["Backdrop", "#F7F9FA"], ["Glass", "rgba(255,255,255,.66)"]];
-
-function SpecView() {
-  return (
-    <section className="view on" aria-labelledby="h-spec">
-      <div className="page-head"><div><h1 id="h-spec">Design spec</h1><p>Rules for building this dashboard. Turn on <b>Spec notes</b> in the top bar to see component names and data sources on every page.</p></div></div>
-      <div className="grid g2">
-        <div className="glass card"><h2>Glass recipe</h2>
-          <pre className="code">{`.glass        white 66% · blur 14px · 1px white border · radius 16 · shadow-md
-.glass-strong white 82% · no blur · inset top highlight · radius 12   (KPI, metric tiles)
-.glass-tint   teal 11%→3% over white · one per screen only        (overview hero)
-.btn-primary  teal gradient + top sheen · one primary action per view
-backdrop      near-white #F7F9FA + 3 faint radial washes (≤ 12% alpha)
-fallback      no backdrop-filter → solid #fff`}</pre></div>
-        <div className="glass card"><h2>Type &amp; numbers</h2>
-          <pre className="code">{`UI text   Fira Sans 14/1.5 · headings 600 · 22 / 18 / 14 px
-Data      Fira Code 12.5 (ids, commands, rule codes)
-Numbers   font-variant-numeric: tabular-nums everywhere
-Case      sentence case · no ALL CAPS except 11.5px table headers
-Times     IST + relative ("4 min ago"), exact time on hover`}</pre></div>
-      </div>
-      <div className="glass card" style={{ marginTop: 14 }}><h2>Colour tokens</h2>
-        <div className="swatches">{SWATCHES.map(([n, c]) => <div key={n} className="sw"><i style={{ background: c }} /><b>{n}</b><span>{c}</span></div>)}</div>
-      </div>
-      <div className="grid g2" style={{ marginTop: 14 }}>
-        <div className="glass card"><h2>Status language</h2>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-            <Badge c="b-ok" i="i-check">OK / PASS</Badge><Badge c="b-warn" i="i-minus">Suspect / WARN</Badge>
-            <Badge c="b-bad" i="i-x">Down / FAIL</Badge><Badge c="b-idle" i="i-lock">Blocked / Paused</Badge><Badge c="b-info" i="i-clock">Info</Badge>
-          </div>
-          <p className="small muted" style={{ margin: 0 }}>Every status = colour + icon + word. Plain sentence first ("No new frames for 6.2 s"), rule code second (FROZEN).</p></div>
-        <div className="glass card"><h2>Data sources</h2>
-          <pre className="code">{`GET  /api/status        poll 2 s   (top bar, Live now)
-GET  /api/overview      poll 10 s  (targets, runs, incidents, health, lab)
-GET  /api/runs/{id}     result + samples
-GET  /evidence/{run}/{file}   shot.png, clip, samples.json, result.json
-POST /api/control/pause | resume   (confirm dialog, runs/PAUSE)
-POST /api/runs/{id}/label          (runs/labels.jsonl)`}</pre></div>
-      </div>
-      <div className="glass card dodont" style={{ marginTop: 14 }}>
-        <div><h2>Do</h2><ul>
-          <li>Keep it mostly white; glass is a sheen, not a frosted slab.</li>
-          <li>One tinted panel and one primary button per screen.</li>
-          <li>Show freshness ("updated 2 s ago") and turn amber when stale (&gt; 30 s).</li>
-          <li>Put evidence one click from every failure.</li>
-          <li>Respect reduced motion; animate only opacity/transform, ≤ 250 ms.</li></ul></div>
-        <div><h2>Don't</h2><ul>
-          <li>No purple/neon gradients, glow, or dark hero sections.</li>
-          <li>No emoji icons, no stock illustrations, no "AI-powered" badges.</li>
-          <li>No blur above 16px, no fills below 50% white, no dark borders on glass.</li>
-          <li>No colour-only status, no gray-on-gray text below 4.5:1 contrast.</li>
-          <li>Never show .env, state.json, cookies, tokens or OTPs.</li></ul></div>
       </div>
     </section>
   );

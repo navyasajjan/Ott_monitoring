@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -541,10 +542,27 @@ async def login(name: str) -> None:
         ctx = await browser.new_context()
         page = await ctx.new_page()
         await page.goto(target.get("login_url", target["url"]))
-        await asyncio.to_thread(input, "Log in, open the channel to monitor, then press Enter here... ")
-        print(f"Channel page: {clean_url(page.url)}  (put this in targets.yaml as url)")
-        await ctx.storage_state(path=str(state))
-        await browser.close()
+        email = os.getenv("LOGIN_EMAIL")
+        if email:  # convenience only: the human still clicks "send OTP" and types the code (no OTP automation)
+            box = page.locator("input[type=email], input[name*=mail i], input[placeholder*=mail i]").first
+            with contextlib.suppress(Exception):
+                await box.fill(email, timeout=5000)
+        try:
+            await asyncio.to_thread(input, "Log in, open the channel to monitor, then press Enter here... ")
+            await ctx.storage_state(path=str(state))  # first: still works if the user closed the window
+            url = ctx.pages[-1].url if ctx.pages else page.url
+            await browser.close()
+        except EOFError:  # no terminal (e.g. started from Claude Code): save every 2 s until the window is closed
+            print("Log in (type the OTP), open the channel to monitor, then close the browser window.", flush=True)
+            url = page.url
+            while ctx.pages:  # the newest tab is the channel page
+                with contextlib.suppress(Exception):
+                    url = ctx.pages[-1].url
+                    await ctx.storage_state(path=str(state))
+                await asyncio.sleep(2)
+            with contextlib.suppress(Exception):
+                await browser.close()
+        print(f"Channel page: {clean_url(url)}  (put this in targets.yaml as url)")
     state.chmod(0o600)
     print(f"Session saved to {state}. Never commit or share this file.")
 

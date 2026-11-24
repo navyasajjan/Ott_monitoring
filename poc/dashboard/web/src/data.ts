@@ -1,10 +1,15 @@
 // Shapes returned by dashboard/api.py, plus small formatting helpers.
 
-export type Result = "PASS" | "WARN" | "FAIL" | "BLOCKED" | "MONITOR_ERROR";
+export type Result = "PASS" | "WARN" | "FAIL" | "BLOCKED" | "MONITOR_ERROR" | "NOT_AVAILABLE";
+export type Source = "platform" | "sweep" | "test" | "fault";
+/** Only these count toward failures, incidents and health (D-29). */
+export const counts = (r: { source: Source }) => r.source === "platform" || r.source === "sweep";
 
 export interface Run {
   id: string;
   target: string;
+  source: Source;
+  title: string;
   started_at: string;
   result: Result;
   ok: boolean;
@@ -15,6 +20,28 @@ export interface Run {
   duration_s: number | null;
   files: string[];
   label: string | null;
+}
+
+export type SweepResult = "PASS" | "FAIL" | "NOT_AVAILABLE" | "ERROR";
+
+export interface SweepItem {
+  id: string;
+  title: string;
+  type: string;
+  path: string;
+  result: SweepResult;
+  reason: string;
+  start_s: number | null;
+  run: string | null;
+  clip: boolean;
+  at: string;
+}
+
+export interface Sweep {
+  total: number;
+  checked: number;
+  counts: Record<string, Partial<Record<SweepResult, number>>>;
+  items: SweepItem[];
 }
 
 export interface Sample {
@@ -52,7 +79,7 @@ export interface Incident {
 export interface Status {
   state: "running" | "idle" | "paused";
   paused_since: string | null;
-  current: { id: string; target: string; started_at: string; elapsed_s: number } | null;
+  current: { id: string; target: string; source: Source; title: string; started_at: string; elapsed_s: number } | null;
   now: string;
 }
 
@@ -66,26 +93,12 @@ export interface Health {
   monitor_errors: number;
 }
 
-export interface FaultScore { runs: number; caught: number; rate: number; p95_detect_s: number | null; gate: boolean }
-
-export interface Lab {
-  file: string;
-  at: string;
-  rows: number;
-  expect: Record<string, string | null>;
-  score: {
-    faults: Record<string, FaultScore>;
-    healthy: { checks: number; false_fails: number; per_100: number | null; false_alerts: number; gate: boolean };
-  } | null;
-}
-
 export interface Overview {
   status: Status;
   targets: Target[];
   runs: Run[];
   incidents: Incident[];
   health: Health;
-  lab: Lab | null;
 }
 
 export async function getJSON<T>(url: string): Promise<T> {

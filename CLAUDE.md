@@ -49,12 +49,14 @@ decisions.md                  decision log D-1, D-2, ... (append only)
 worklog/                      YYYY-MM-DD.md per day: every request and what was done
 ott-monitor-prd.md            full PRD v2.0 (PRD-00..PRD-14): read the relevant PRD before building a feature
 ott-monitor-architecture.md   Mermaid diagrams of the full system
+docs/APP_DISCOVERY_GUIDE.md   aha staging map (pages, selectors, player internals, error texts): read before writing any aha selector or check
 poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
-  inject.py       12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS): browser-side + local ffmpeg lab streams (normal, video_gap, video_only, audio_only) + session expiry + clean baselines; proves every detector fires
+  inject.py       (writes fault.json into each fault run folder for the dashboard) 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS): browser-side + local ffmpeg lab streams (normal, video_gap, video_only, audio_only) + session expiry + clean baselines; proves every detector fires
   targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform; own login file via `state:`). Platform OK given 2026-11-23 (D-23): myplex-stag, manorama
+  sweep.py        catalogue sweep (aha staging): every movie/episode/trailer/short once, 20 s, PASS/FAIL/NOT_AVAILABLE/ERROR, resumable via runs/sweep/results.jsonl, clips only for FAIL under SWEEP_CLIP_CAP_MB. D-28
   tests/          pytest for decide() and the ffmpeg log parser (no browser needed); test_dashboard.py for the dashboard API
-  dashboard/      api.py (FastAPI, read-only over runs/, Pause + labels only writes) + web/ (React + TypeScript, Vite; same look as the reference mockup). D-24
+  dashboard/      api.py (FastAPI, read-only over runs/: every run with a source label platform/sweep/test/fault; only platform + sweep counted (D-29); Pause + labels only writes) + web/ (React + TypeScript, Vite; same look as the reference mockup). D-24
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example    Slack + session settings. The real .env is never committed.
   runs/           (generated) evidence per run, state.json, .lock, PAUSE
@@ -67,9 +69,10 @@ python -m pytest -q tests                           # decision rules + lab strea
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # local smoke run (no audio check)
 python inject.py                                     # fault table: every row must say CAUGHT
 python inject.py --repeat 20 --healthy 15            # PRD-07 eval (~3.5 h): catch rate, false alerts, detection time -> runs/eval/
-python check.py --login <target>                     # one-time manual login, saves secrets/state.json
+python sweep.py --limit 10                           # catalogue sweep batch (200 per batch only after Tech Ops OK); resumes by itself
+python check.py --login <target>                     # one-time manual login (OTP by hand; without a terminal: close the window to finish), saves the target's state file
 cd dashboard/web && npm run build && cd ../..        # build the dashboard UI (after changing web/src)
-uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080 (never 0.0.0.0 without DASHBOARD_USER/PASSWORD)
+uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080 (never 0.0.0.0 without DASHBOARD_USER/PASSWORD); start it before every test run
 
 docker build -t ott-monitor-poc .
 docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" -v "$PWD/secrets:/app/secrets" ott-monitor-poc
@@ -114,7 +117,7 @@ README "Monitoring the real platform" has the plan: login check (PRD-01), audio 
 
 ## Out of scope for the POC (don't build these unless asked)
 
-OpenQoE/Grafana, cheap probe tier, load budgets, AI (Whisper/vision), audio-language and subtitle checks, catalog sweep, full state machine/grouping/severity tiers, heartbeat, runbooks, secret manager, the full evaluation set. Each one is in the PRD for after the POC.
+OpenQoE/Grafana, cheap probe tier, load budgets, AI (Whisper/vision), audio-language and subtitle checks, full state machine/grouping/severity tiers, heartbeat, runbooks, secret manager, the full evaluation set. Each one is in the PRD for after the POC.
 
 ## Rules
 

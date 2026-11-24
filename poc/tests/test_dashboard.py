@@ -32,13 +32,29 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     (runs / "state.json").write_text(SECRET)
     (tmp_path / ".env").write_text(f"SLACK_TOKEN={SECRET}")
     monkeypatch.setattr(api, "RUNS", runs)
-    monkeypatch.setattr(api.check, "load_targets", lambda: [{"name": "chan", "kind": "hls", "url": f"https://x/a.m3u8?token={SECRET}"}])
+    monkeypatch.setattr(api.check, "load_targets", lambda: [{"name": "chan", "kind": "page", "url": f"https://x/live?token={SECRET}"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}])
     return TestClient(api.app)
+
+
+def test_sweep_results(client: TestClient) -> None:
+    assert client.get("/api/sweep").json() == {"total": 0, "checked": 0, "counts": {}, "items": []}
+    runs = api.RUNS
+    (runs / "catalog-myplex.json").write_text(json.dumps(
+        [{"id": "1", "type": "movie"}, {"id": "2", "type": "trailer"}, {"id": "3", "type": "tvSeries"}]))
+    (runs / "sweep").mkdir()
+    (runs / "sweep" / "results.jsonl").write_text(
+        '{"id": "1", "type": "movie", "result": "FAIL", "reason": "frozen", "at": "2026-11-24T10:00:00"}\n'
+        'broken line\n'
+        '{"id": "2", "type": "trailer", "result": "NOT_AVAILABLE", "reason": "not released yet", "at": "2026-11-24T10:01:00"}\n')
+    s = client.get("/api/sweep").json()
+    assert s["total"] == 2 and s["checked"] == 2  # tvSeries is not swept
+    assert s["counts"] == {"movie": {"FAIL": 1}, "trailer": {"NOT_AVAILABLE": 1}}
+    assert [i["id"] for i in s["items"]] == ["2", "1"]  # newest first
 
 
 def test_empty_runs_folder_works(client: TestClient) -> None:
     o = client.get("/api/overview").json()
-    assert o["runs"] == [] and o["incidents"] == [] and o["lab"] is None
+    assert o["runs"] == [] and o["incidents"] == [] and "lab" not in o
     assert o["status"]["state"] == "idle"
 
 
@@ -126,3 +142,62 @@ def test_bad_label_lines_are_skipped(client: TestClient) -> None:
     (api.RUNS / "labels.jsonl").write_text('[1]\n{"run_id": 5}\nnot json\n{"run_id": "%s", "label": "real"}\n' % run)
     assert client.get("/api/overview").status_code == 200
     assert client.get(f"/api/runs/{run}").json()["label"] == "real"
+
+
+def sweep_row(runs: Path, item: str, title: str, result: str) -> None:
+    (runs / "sweep").mkdir(exist_ok=True)
+    with (runs / "sweep" / "results.jsonl").open("a") as f:
+        f.write(json.dumps({"id": item, "title": title, "type": "movie", "result": result, "at": "2026-11-24T10:00:00"}) + "\n")
+
+
+def test_every_run_is_shown_with_its_source_and_title(client: TestClient) -> None:
+    runs = api.RUNS
+    make_run(runs, "20261123-100000_test", True, [])                 # public test stream
+    make_run(runs, "20261123-100100_lab-live", False, ["BLACK"])     # fault lab (local live lab)
+    fault = make_run(runs, "20261123-100150_test", False, ["NO_START"])  # browser-side fault on a test stream
+    (runs / fault / "fault.json").write_text(json.dumps({"case": "block_playlist", "expect": "NO_START"}))
+    make_run(runs, "20261123-100200_chan", True, [])                 # platform page
+    make_run(runs, "20261124-100300_sweep-178520", True, [])         # catalogue sweep, played
+    make_run(runs, "20261124-100400_sweep-170025", False, ["NO_START"])  # catalogue sweep, not released
+    sweep_row(runs, "178520", "#Viral Prapancham", "PASS")
+    sweep_row(runs, "170025", "#MENTOO", "NOT_AVAILABLE")
+    o = client.get("/api/overview").json()
+    assert [t["id"] for t in o["targets"]] == ["chan"]  # target tiles: platform only
+    got = {r["id"][16:] if r["source"] != "fault" else r["title"]: (r["source"], r["title"], r["result"]) for r in o["runs"]}
+    assert got["sweep-178520"] == ("sweep", "#Viral Prapancham", "PASS")
+    assert got["sweep-170025"] == ("sweep", "#MENTOO", "NOT_AVAILABLE")  # grey, not FAIL
+    assert got["chan"] == ("platform", "chan", "PASS")
+    assert got["test"] == ("test", "test", "PASS")
+    assert got["Fault: block playlist"] == ("fault", "Fault: block playlist", "FAIL")
+    assert got["Fault: live lab"][0] == "fault"
+    old_lab = next(r for r in o["runs"] if r["target"] == "lab-live")
+    assert old_lab["summary"].startswith("Fault test (case not recorded)")  # no marker: never claim "expected PASS"
+    marked = next(r for r in o["runs"] if r["title"] == "Fault: block playlist")
+    assert marked["summary"].startswith("Fault test, expected NO_START")
+    assert len(o["runs"]) == 6
+
+
+def test_test_and_fault_runs_never_count(client: TestClient) -> None:
+    from datetime import datetime
+    runs, day = api.RUNS, datetime.now().strftime("%Y%m%d")
+    for i in range(3):  # failing 3 times in a row would be an incident for a counted source
+        make_run(runs, f"{day}-00{i}000_test", False, ["BLACK"])
+        make_run(runs, f"{day}-00{i}100_lab-live", False, ["MONITOR_ERROR:Timeout"])
+    o = client.get("/api/overview").json()
+    assert o["incidents"] == [] and o["health"]["runs_today"] == 0 and o["health"]["monitor_errors"] == 0
+    for i in range(2):  # sweep runs do count; NOT_AVAILABLE is never a failure
+        make_run(runs, f"{day}-00{i}200_sweep-9{i}", False, ["NO_START"])
+        sweep_row(runs, f"9{i}", f"Unreleased {i}", "NOT_AVAILABLE")
+    o = client.get("/api/overview").json()
+    assert o["incidents"] == [] and o["health"]["runs_today"] == 2
+
+
+def test_live_now_shows_any_source(client: TestClient) -> None:
+    runs = api.RUNS
+    (runs / ".lock").touch()
+    (runs / "catalog-myplex.json").write_text(json.dumps([{"id": "178520", "title": "#Viral Prapancham", "type": "movie"}]))
+    (runs / "20261124-120000_sweep-178520").mkdir()  # in progress: no result.json yet
+    cur = client.get("/api/status").json()["current"]
+    assert cur["source"] == "sweep" and cur["title"] == "#Viral Prapancham"
+    (runs / "20261124-120100_lab-live").mkdir()
+    assert client.get("/api/status").json()["current"]["source"] == "fault"

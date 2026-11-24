@@ -261,6 +261,8 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
                     v, out = await check.check_once(pw, target, timed)
             ok = v.ok if expect is None else expect in v.reasons
             missed += not ok
+            if not name.startswith("target:") and out.is_dir():  # tells the dashboard this run is a fault test
+                (out / "fault.json").write_text(json.dumps({"case": name, "expect": expect}), encoding="utf-8")
             got = "PASS" if v.ok else ",".join(v.reasons)
             detect = round(time.monotonic() - t_fault[-1], 1) if t_fault and expect and ok else None
             print(f"{name:24} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}"
