@@ -25,6 +25,7 @@
 - [x] Dashboard shows all runs with a Source badge + filter + Title column; counts = platform + sweep (2026-11-24, D-29)
 - [ ] **User:** decide whether cron `check.py` should stop sending Slack DOWN alerts for public test streams (today it still alerts for them and for the control stream; dashboard and inject.py without `--alert` send nothing)
 - [ ] inject.py guard: refuse `--target` on a platform target (`kind: page`) and leave platform targets out of the `--healthy` set (no fault test has ever run on aha/Manorama; checked 2026-11-24)
+- [ ] Sweep holds the lock for a whole batch, so cron live checks skip for ~95 min per 200 items: run batches outside live-monitoring hours, or later let cron checks run between items
 - [ ] Sweep: FAIL path and clip cap only tested in unit tests (no real FAIL yet); check the first real FAIL's clip
 - [ ] Investigate healthy-set false FAILs (5 / 100, gate ≤ 1)
 

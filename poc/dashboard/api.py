@@ -193,8 +193,9 @@ def targets() -> list[dict[str, Any]]:
 
 def incidents(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Same rule as check.update_state: 2 failed runs in a row open an incident, the next PASS closes it.
-    Only platform + sweep runs; NOT_AVAILABLE neither fails nor passes."""
-    runs = [r for r in counted(runs) if r["result"] != "NOT_AVAILABLE"]
+    Only platform + sweep runs; NOT_AVAILABLE and BLOCKED (login expired: one account problem, BR-003,
+    not a channel outage) neither fail nor pass."""
+    runs = [r for r in counted(runs) if r["result"] not in ("NOT_AVAILABLE", "BLOCKED")]
     out: list[dict[str, Any]] = []
     for name in {r["target"] for r in runs}:
         streak: list[dict[str, Any]] = []

@@ -70,3 +70,15 @@ def test_each_target_can_name_its_own_session_file(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("STATE_PATH", "/app/secrets/other.json")
     assert state_path({}) == Path("/app/secrets/other.json")             # env default still works
     assert state_path({"state": "secrets/state-manorama.json"}) == Path("secrets/state-manorama.json")
+
+
+def test_new_login_replaces_session_only_at_the_end(tmp_path: Path) -> None:
+    from check import swap_state
+
+    state, tmp = tmp_path / "state-myplex.json", tmp_path / "state-myplex.json.tmp"
+    state.write_text("good session")
+    assert swap_state(tmp, state) is False and state.read_text() == "good session"  # nothing saved: old one kept
+    tmp.write_text("new session")
+    assert swap_state(tmp, state) is True
+    assert state.read_text() == "new session" and not tmp.exists()
+    assert (tmp_path / "state-myplex.json.bak").read_text() == "good session"  # previous login recoverable

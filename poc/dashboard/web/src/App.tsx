@@ -100,7 +100,7 @@ function runSteps(run: Run, target: Target | undefined, samples: Sample[]): Step
     ["Player started", start != null ? `first frame ${start.toFixed(1)} s after opening` : "no picture within 15 s", start != null ? `+${start.toFixed(1)} s` : "", has("NO_START", "PLAYER_ERROR") ? "fail" : "done"],
     ["Watched playback", `${samples.length} samples, one per second`, run.duration_s != null ? `${run.duration_s} s` : "", has("BUFFERING", "FROZEN", "LIVE_STALLED", "LIVE_ENDED") ? "fail" : "done"],
     ["Checked the recording", `black ${blackS != null ? `${blackS.toFixed(1)} s` : "n/a"} · silence ${silS != null ? `${silS.toFixed(1)} s` : "not measured here"}`, "", has("BLACK", "AUDIO_SILENT") ? "fail" : "done"],
-    ["Decided result", `${run.result}${run.reasons.length ? ` · ${run.reasons.join(", ")}` : ""}`, "", run.ok ? "done" : "fail"],
+    ["Decided result", `${run.result}${run.reasons.length && run.result !== "NOT_AVAILABLE" ? ` · ${run.reasons.join(", ")}` : ""}`, "", run.ok || run.result === "NOT_AVAILABLE" ? "done" : "fail"],
     ["Saved evidence", run.files.join(", ") || "none", "", "done"],
   ];
 }
@@ -568,7 +568,8 @@ function RunView({ id, ov, toast, reload }: { id: string; ov: Overview; toast: (
   const samples = run.samples;
   const span = samples.length ? samples[samples.length - 1].ts : 25;
   const fps = fpsSeries(samples);
-  const shade = run.ok ? null : stuckWindow(samples);
+  const na = run.result === "NOT_AVAILABLE";  // "not released yet": neutral, never shown as a failure
+  const shade = run.ok || na ? null : stuckWindow(samples);
   const sameTarget = ov.runs.filter((r) => r.target === run.target);
   const idx = sameTarget.findIndex((r) => r.id === run.id);
   const newer = idx > 0 ? sameTarget[idx - 1] : undefined;
@@ -598,16 +599,17 @@ function RunView({ id, ov, toast, reload }: { id: string; ov: Overview; toast: (
       </div>
 
       <div className="verdict glass" data-spec="VerdictCard · result.json + check.summary()">
-        <div className="big-ic" style={run.ok ? { background: "var(--ok-bg)", color: "var(--ok)" } : undefined}>
-          <Icon id={run.ok ? "i-check" : REASON_ICON[main ?? ""] ?? "i-x"} cls="icon icon-lg" />
+        <div className="big-ic" style={run.ok ? { background: "var(--ok-bg)", color: "var(--ok)" } : na ? { background: "var(--idle-bg)", color: "var(--idle)" } : undefined}>
+          <Icon id={run.ok ? "i-check" : na ? "i-clock" : REASON_ICON[main ?? ""] ?? "i-x"} cls="icon icon-lg" />
         </div>
         <div>
-          <ResultBadge r={run.result} extra={run.reasons.map((r) => r.split(":")[0]).join(", ") || undefined} />
-          <h2 style={{ marginTop: 6 }}>{run.ok ? "Played fine" : run.lines[0]}</h2>
-          {run.summary !== (run.ok ? "Played fine" : run.lines[0]) && <p>{run.summary}</p>}
+          <ResultBadge r={run.result} extra={na ? undefined : run.reasons.map((r) => r.split(":")[0]).join(", ") || undefined} />
+          <h2 style={{ marginTop: 6 }}>{run.ok ? "Played fine" : na ? "Not released yet: nothing to play" : run.lines[0]}</h2>
+          {!na && run.summary !== (run.ok ? "Played fine" : run.lines[0]) && <p>{run.summary}</p>}
         </div>
         <div className="actions" style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
           {inc ? <span className="small muted">{inc.open ? "Part of an open incident" : "Part of a resolved incident"} ({inc.runs.length} failed runs)</span>
+            : na ? <span className="small muted">Not a failure: never counted</span>
             : !run.ok ? <span className="small muted">Single failure: no incident (needs 2 in a row)</span> : null}
           <span className="small muted">{run.duration_s != null ? `Watched ${run.duration_s} s` : ""}</span>
         </div>
@@ -615,9 +617,11 @@ function RunView({ id, ov, toast, reload }: { id: string; ov: Overview; toast: (
 
       <div className="grid g2">
         <div className="glass card" data-spec="RulesFired · plain explanations">
-          <h2>{run.ok ? "Why it passed" : "Why it failed"}</h2>
+          <h2>{run.ok ? "Why it passed" : na ? "Why it is not a failure" : "Why it failed"}</h2>
           {run.ok ? (
             <div className="rule"><span className="code">PASS</span><div><b>No rule fired.</b><div className="small muted">{run.summary}.</div></div></div>
+          ) : na ? (
+            <div className="rule"><span className="code">NOT AVAILABLE</span><div><b>The platform showed "not released yet" and never started playback.</b><div className="small muted">The title is not playable on purpose, so it is not counted as a failure or toward incidents.</div></div></div>
           ) : run.reasons.map((r, i) => (
             <div key={r} className="rule"><span className="code">{r.split(":")[0]}</span><div><b>{run.lines[i]}.</b>{r.includes(":") && <div className="small muted mono">{r.split(":").slice(1).join(":")}</div>}</div></div>
           ))}

@@ -547,24 +547,49 @@ async def login(name: str) -> None:
             box = page.locator("input[type=email], input[name*=mail i], input[placeholder*=mail i]").first
             with contextlib.suppress(Exception):
                 await box.fill(email, timeout=5000)
-        try:
-            await asyncio.to_thread(input, "Log in, open the channel to monitor, then press Enter here... ")
-            await ctx.storage_state(path=str(state))  # first: still works if the user closed the window
-            url = ctx.pages[-1].url if ctx.pages else page.url
-            await browser.close()
-        except EOFError:  # no terminal (e.g. started from Claude Code): save every 2 s until the window is closed
-            print("Log in (type the OTP), open the channel to monitor, then close the browser window.", flush=True)
-            url = page.url
+        # Saves go to a temp file; the real session file is replaced only at the end, so a half-done
+        # login never overwrites a good session while the window is still open.
+        tmp = state.with_name(state.name + ".tmp")
+        tmp.unlink(missing_ok=True)
+        url = page.url
+
+        async def keep_saving() -> None:
+            nonlocal url
             while ctx.pages:  # the newest tab is the channel page
                 with contextlib.suppress(Exception):
                     url = ctx.pages[-1].url
-                    await ctx.storage_state(path=str(state))
+                    await ctx.storage_state(path=str(tmp))
+                    tmp.chmod(0o600)
                 await asyncio.sleep(2)
-            with contextlib.suppress(Exception):
-                await browser.close()
-        print(f"Channel page: {clean_url(url)}  (put this in targets.yaml as url)")
-    state.chmod(0o600)
-    print(f"Session saved to {state}. Never commit or share this file.")
+
+        saver = asyncio.create_task(keep_saving())
+        try:
+            await asyncio.to_thread(input, "Log in, open the channel to monitor, then press Enter here... ")
+        except EOFError:  # no terminal (e.g. started from Claude Code): finish when the window is closed
+            print("Log in (type the OTP), open the channel to monitor, then close the browser window.", flush=True)
+            await saver
+        with contextlib.suppress(Exception):  # last save; if the window is already closed the 2-s save stands
+            url = ctx.pages[-1].url if ctx.pages else url
+            await ctx.storage_state(path=str(tmp))
+        saver.cancel()
+        with contextlib.suppress(Exception):
+            await browser.close()
+    if not swap_state(tmp, state):
+        print("Nothing saved (the window closed before the page loaded). The old session file is unchanged.")
+        return
+    print(f"Channel page: {clean_url(url)}  (put this in targets.yaml as url)")
+    print(f"Session saved to {state} (previous one kept as {state.name}.bak). Never commit or share these files.")
+
+
+def swap_state(tmp: Path, state: Path) -> bool:
+    """Make the new login the session file (chmod 600); keep the old one as .bak. False if nothing was saved."""
+    if not tmp.exists():
+        return False
+    tmp.chmod(0o600)
+    if state.exists():
+        shutil.copy2(state, state.with_name(state.name + ".bak"))
+    os.replace(tmp, state)
+    return True
 
 
 async def main(names: list[str] | None, alert: bool) -> int:

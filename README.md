@@ -57,7 +57,9 @@ python sweep.py --limit 200 --type movie    # one batch (only after Tech Ops agr
 | NOT_AVAILABLE | the platform says "not released yet" or "coming soon": not a fault |
 | ERROR | the monitor broke (e.g. no play button), not the item |
 
-Results go to `runs/sweep/results.jsonl`; items already there are skipped, so a stopped sweep continues where it left off. It stops on `runs/PAUSE` and on a login expiry. Clips are kept only for FAIL, up to `SWEEP_CLIP_CAP_MB` (default 2000 MB); past that it warns and keeps only the screenshot. At the end it prints PASS/FAIL/NOT_AVAILABLE/ERROR by type and every failed item. The dashboard's **Catalogue** page shows the same results.
+Results go to `runs/sweep/results.jsonl`; items already there are skipped, so a stopped sweep continues where it left off. It stops on `runs/PAUSE` and on a login expiry. Clips are kept only for FAIL, up to `SWEEP_CLIP_CAP_MB` (default 2000 MB); past that it warns and keeps only the screenshot. At the end it prints PASS/FAIL/NOT_AVAILABLE/ERROR by type and every failed item. The dashboard's **Catalogue** page shows the same results. ERROR items are tried again on the next batch. "Not available" only counts if playback never started (a "Coming soon" label elsewhere on the page can't hide a real FAIL).
+
+**While a batch runs, scheduled `check.py` runs are skipped** (one stream at a time: the sweep holds `runs/.lock`), so the live channel is not monitored for those ~95 min. Run batches outside the hours you need live monitoring.
 
 ## Docker (the real POC setup: DRM + audio)
 
@@ -201,6 +203,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-24:** Review fixes before push: `--login` saves to a temp file and replaces the session file only at the end (old one kept as `.bak`), so a half-done login never wipes a good session and closing the window before Enter no longer crashes; sweep retries ERROR items and only calls an item "not available" if playback never started; dashboard: login-expired (BLOCKED) runs never open a channel incident, "Not available" runs show a neutral detail page. 114 tests pass.
 - **2026-11-24:** Dashboard shows **all** runs with a Source badge (Platform / Catalogue sweep / Test stream / Fault lab), a Source filter and a Title column on Runs; counts (Overview, Health, Incidents) use Platform + sweep only; sweep "not released yet" = grey Not available; Live now shows any source. `inject.py` now writes `fault.json` into each fault run so the dashboard can tell it apart (older browser-side fault runs show as Test stream). aha target gets `title:`. 112 tests pass. D-29 replaces D-25.
 - **2026-11-24:** Catalogue sweep `poc/sweep.py` + dashboard **Catalogue** page (`GET /api/sweep`): one item at a time, 20 s window, PASS / FAIL / NOT_AVAILABLE / ERROR, resumable, clips only for FAIL under a disk cap, summary by type. First run `--limit 10`: 1 PASS, 9 NOT_AVAILABLE, 0 FAIL. 7 new tests (110 pass). D-28.
 - **2026-11-24:** `docs/APP_DISCOVERY_GUIDE.md`: aha staging explored by hand in real Chrome (read-only): site map, selectors, player (video.js + dash.js 5.1.1), audio/subtitle tracks, measured start times, error texts, what was not verified. Found: advertised audio languages differ from the stream; staging VOD uses a non-DRM sample stream. D-27.

@@ -67,9 +67,15 @@ def load_done(path: Path = RESULTS) -> dict[str, dict[str, Any]]:
     return done
 
 
+def to_check(items: list[dict[str, Any]], done: dict[str, dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Next items to check: not yet checked, or last time the monitor itself broke (ERROR gets another try)."""
+    return [x for x in items if done.get(str(x["id"]), {}).get("result") in (None, "ERROR")][:limit]
+
+
 def classify(v: check.Verdict, notice: bool) -> tuple[str, str]:
-    """(result, one-line reason). A 'not released' notice wins: that title is not playable on purpose."""
-    if notice:
+    """(result, one-line reason). A 'not released' notice wins only if playback never started: the text
+    could also be a 'Coming soon' label elsewhere on the page, which must not hide a real FAIL."""
+    if notice and v.stats.get("start_s") is None and not v.ok:
         return "NOT_AVAILABLE", "not released yet"
     if any(r.startswith("MONITOR_ERROR") for r in v.reasons):
         return "ERROR", "monitor error: " + v.reasons[0].partition(":")[2]
@@ -154,7 +160,7 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
         return 2
     items = order(json.loads(CATALOG.read_text(encoding="utf-8")), types)
     done = load_done()
-    todo = [x for x in items if str(x["id"]) not in done][:limit]
+    todo = to_check(items, done, limit)
     print(f"{len(done)} of {len(items)} already checked; checking {len(todo)} now ({WINDOW_S} s each, one at a time).")
     SWEEP.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []

@@ -25,8 +25,10 @@ def test_resume_skips_done_and_survives_bad_lines(tmp_path: Path) -> None:
                  '{"id": "movie0", "result": "FAIL"}\n', encoding="utf-8")
     done = sweep.load_done(f)
     assert set(done) == {"movie0", "trailer0"} and done["movie0"]["result"] == "FAIL"  # last line wins
-    todo = [x for x in sweep.order(CAT, sweep.TYPES) if x["id"] not in done][:3]
+    todo = sweep.to_check(sweep.order(CAT, sweep.TYPES), done, 3)
     assert [x["id"] for x in todo] == ["tvEpisode0", "shortVideo0", "movie1"]
+    done["tvEpisode0"] = {"id": "tvEpisode0", "result": "ERROR"}  # the monitor broke: try it again next time
+    assert [x["id"] for x in sweep.to_check(sweep.order(CAT, sweep.TYPES), done, 2)] == ["tvEpisode0", "shortVideo0"]
     assert sweep.load_done(tmp_path / "missing.jsonl") == {}
 
 
@@ -38,6 +40,9 @@ def test_classify_words() -> None:
     assert sweep.classify(V(False, ["BUFFERING", "FROZEN", "BLACK", "AUDIO_SILENT"]), False) == \
         ("FAIL", "buffering, frozen, black, no sound")
     assert sweep.classify(V(False, ["MONITOR_ERROR:TimeoutError"]), False) == ("ERROR", "monitor error: TimeoutError")
+    # a "Coming soon" label on the page must not hide a title that started and then broke
+    assert sweep.classify(V(False, ["FROZEN"], {"start_s": 2.0}), notice=True) == ("FAIL", "frozen")
+    assert sweep.classify(V(True, [], {"start_s": 2.0}), notice=True)[0] == "PASS"
 
 
 def test_not_available_text_matches_platform_wording() -> None:

@@ -192,6 +192,13 @@ def test_test_and_fault_runs_never_count(client: TestClient) -> None:
     assert o["incidents"] == [] and o["health"]["runs_today"] == 2
 
 
+def test_login_expired_runs_are_not_a_channel_incident(client: TestClient) -> None:
+    for i in range(3):  # BR-003: an expired login is one account problem, not "chan is down"
+        make_run(api.RUNS, f"20261124-10{i}000_chan", False, ["SESSION_EXPIRED"])
+    o = client.get("/api/overview").json()
+    assert [r["result"] for r in o["runs"]] == ["BLOCKED"] * 3 and o["incidents"] == []
+
+
 def test_live_now_shows_any_source(client: TestClient) -> None:
     runs = api.RUNS
     (runs / ".lock").touch()

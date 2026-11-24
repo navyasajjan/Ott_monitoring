@@ -70,7 +70,7 @@ HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # local sm
 python inject.py                                     # fault table: every row must say CAUGHT
 python inject.py --repeat 20 --healthy 15            # PRD-07 eval (~3.5 h): catch rate, false alerts, detection time -> runs/eval/
 python sweep.py --limit 10                           # catalogue sweep batch (200 per batch only after Tech Ops OK); resumes by itself
-python check.py --login <target>                     # one-time manual login (OTP by hand; without a terminal: close the window to finish), saves the target's state file
+python check.py --login <target>                     # one-time manual login (OTP by hand; without a terminal: close the window to finish); replaces the target's state file only when you finish, previous one kept as .bak
 cd dashboard/web && npm run build && cd ../..        # build the dashboard UI (after changing web/src)
 uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080 (never 0.0.0.0 without DASHBOARD_USER/PASSWORD); start it before every test run
 
