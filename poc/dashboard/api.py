@@ -136,8 +136,10 @@ def run_record(folder: Path, labels: dict[str, str] | None = None, platform: set
         title = row.get("title", title)
         if row.get("result") == "NOT_AVAILABLE":  # the platform said "not released yet": not a failure
             result, summary = "NOT_AVAILABLE", "Not released yet (platform message), nothing to play"
-        elif result == "BLOCKED" and row.get("result") in ("FAIL", "ERROR"):  # login was checked: this title's stream
-            result, summary = row["result"], str(row.get("reason", summary)).capitalize()
+        elif result == "BLOCKED" and row.get("run") == folder.name and row.get("result") in ("FAIL", "ERROR"):
+            # login was checked: this title's stream (FAIL), or can't tell (sweep ERROR = our side, retried)
+            result = "FAIL" if row["result"] == "FAIL" else "MONITOR_ERROR"
+            summary = str(row.get("reason", summary)).capitalize()
     elif src == "fault":
         fault = _json(folder / "fault.json")
         if isinstance(fault, dict):

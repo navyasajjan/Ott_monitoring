@@ -31,7 +31,8 @@
 - [x] Step log `log.txt` per check, shown on the dashboard (D-31)
 - [x] Sweep: a refused stream fails one title after a login check, no longer stops the batch (D-32)
 - [ ] Movie batch 1 (D-30): finish, report every movie by name, **user reviews** before batch 2
-- [ ] Re-run `inject.py` after the log-format tweak (detector numbers rounded), then commit + push the D-30–D-32 work
+- [x] Re-run `inject.py` after the log-format tweak, then commit + push the D-30–D-32 work (2026-11-25, D-33 review fixes too)
+- [ ] Review nits left: `scrub()` can miss a token after a `)` in a URL; `request_kind()` treats any `drm` in a path as licence; Ctrl-C writes a MONITOR_ERROR result; sweep notes can push log.txt to 201 lines
 
 ## Real platform (README "Monitoring the real platform")
 - [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login

@@ -10,8 +10,8 @@ Result per item: PASS, FAIL (won't start / buffering / frozen / black / no sound
 Results: runs/sweep/results.jsonl, one line per item. Items already there are skipped, so a stopped
 sweep continues where it left off. No retry and no Slack (BR-001). Stops on runs/PAUSE and when another
 check holds the lock. A refused stream (401/403) fails only that item, after a check that the saved login
-still works (My Aha shows "Active plan:"); logged out, or REFUSED_STOP refused items in a row, stops the
-sweep: "re-login needed" (BR-003). Clips are kept only for FAIL, up to CLIP_CAP_MB.
+still works (My Aha shows "Active plan:"); if My Aha can't tell, the item is ERROR (retried next run).
+Logged out, or REFUSED_STOP refused items in a row, stops the sweep: "re-login needed" (BR-003). Clips are kept only for FAIL, up to CLIP_CAP_MB.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ CLIP_CAP_MB = int(os.getenv("SWEEP_CLIP_CAP_MB", "2000"))
 PLAY = 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'
 NOT_AVAILABLE = re.compile(r"not released yet|coming soon", re.I)
 LOGGED_IN = "Active plan:"  # shown on /my-aha only when logged in (docs/APP_DISCOVERY_GUIDE.md, logged-in sign)
+LOGGED_OUT = "Create your aha experience"  # logged-out picker (same guide); a slow page shows neither
 REFUSED_STOP = 3  # backup rule: this many refused items in a row = the login is gone, whatever My Aha says
 WORDS = {"NO_START": "won't start", "BUFFERING": "buffering", "FROZEN": "frozen", "BLACK": "black",
          "AUDIO_SILENT": "no sound", "PLAYER_ERROR": "player error", "LIVE_STALLED": "live edge stuck"}
@@ -81,7 +82,7 @@ def classify(v: check.Verdict, notice: bool) -> tuple[str, str]:
     could also be a 'Coming soon' label elsewhere on the page, which must not hide a real FAIL."""
     if notice and v.stats.get("start_s") is None and not v.ok:
         return "NOT_AVAILABLE", "not released yet"
-    if "SESSION_EXPIRED" in v.reasons:  # only reached when the login was confirmed fine: this title's stream
+    if "SESSION_EXPIRED" in v.reasons:  # login not logged out (main() turns "can't tell" into ERROR)
         return "FAIL", f"stream refused ({', '.join(v.stats.get('refused') or ['401/403'])})"
     if any(r.startswith("MONITOR_ERROR") for r in v.reasons):
         return "ERROR", "monitor error: " + v.reasons[0].partition(":")[2]
@@ -157,8 +158,8 @@ async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any]) -> tup
 
 
 async def logged_in(pw: Any, base: dict[str, Any]) -> bool | None:
-    """Is the saved login still good? Opens My Aha once with it. True: "Active plan:" shown. False: page
-    loaded without it (logged out). None: My Aha did not load, so we can't tell."""
+    """Is the saved login still good? Opens My Aha once with it. True: "Active plan:" shown. False: a clear
+    logged-out sign (login page or the logged-out picker). None: neither within 15 s, so we can't tell."""
     browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"), headless=True)
     try:
         ctx = await browser.new_context(storage_state=str(check.ROOT / check.state_path(base)))
@@ -168,10 +169,10 @@ async def logged_in(pw: Any, base: dict[str, Any]) -> bool | None:
         except Exception:
             return None
         try:
-            await page.get_by_text(LOGGED_IN).first.wait_for(timeout=15_000)
-            return True
-        except Exception:
-            return False
+            await page.get_by_text(LOGGED_IN).or_(page.get_by_text(LOGGED_OUT)).first.wait_for(timeout=15_000)
+        except Exception:  # slow page or unknown layout: only a login-page redirect counts as logged out
+            return False if "login" in page.url.lower() else None
+        return await page.get_by_text(LOGGED_IN).count() > 0
     finally:
         await browser.close()
 
@@ -206,6 +207,7 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
                 break
             os.utime(check.LOCK_FILE)  # a sweep outlives the 30-min stale-lock rule: keep the lock fresh
             v, out, notice = await check_item(pw, base, item)
+            login: bool | None = True
             if "SESSION_EXPIRED" in v.reasons:  # stream refused: one bad title, or the login is gone?
                 login = await logged_in(pw, base)
                 note(out, {True: "login check after the refusal: still logged in (My Aha shows the plan)",
@@ -215,15 +217,9 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
                     print(f"Refused at '{item['title']}' and the saved login is logged out: stopping (not recorded). "
                           f"Re-login needed: python check.py --login {TARGET}")
                     break
-                if len(streak) + 1 >= REFUSED_STOP:
-                    for r in streak:  # these may have been the login too: check them again next time
-                        with RESULTS.open("a", encoding="utf-8") as f:
-                            f.write(json.dumps({**r, "result": "ERROR", "reason": "refused in a row: retry"},
-                                               ensure_ascii=False) + "\n")
-                    print(f"{REFUSED_STOP} refused in a row (last: '{item['title']}'): stopping. The last "
-                          f"{REFUSED_STOP} are retried next run. Re-login may be needed: python check.py --login {TARGET}")
-                    break
             result, reason = classify(v, notice)
+            if login is None:  # refusal not confirmed as this title's own: retry it next run, never a final FAIL
+                result, reason = "ERROR", f"{reason}, login not confirmed: retried next run"
             kept = tidy(out, result) if out else False
             if result == "FAIL" and not kept and not cap_warned:
                 print(f"WARNING: clip disk cap reached ({clip_mb():.0f} MB > {CLIP_CAP_MB} MB): "
@@ -237,6 +233,10 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
             rows.append(row)
             streak = streak + [row] if "SESSION_EXPIRED" in v.reasons else []
             print(f"[{i}/{len(todo)}] {result:<13} {item['type']:<10} {item['title'][:40]:<40} {reason}")
+            if len(streak) >= REFUSED_STOP:  # each already recorded: FAIL if login confirmed, else ERROR (retried)
+                print(f"{REFUSED_STOP} refused in a row (last: '{item['title']}'): stopping. "
+                      f"Re-login may be needed: python check.py --login {TARGET}")
+                break
     print("\n" + report(rows, len(items), len(load_done())))
     return sum(r["result"] in ("FAIL", "ERROR") for r in rows)
 

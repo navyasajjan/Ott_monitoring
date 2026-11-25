@@ -224,8 +224,15 @@ def test_run_page_shows_the_check_log(client: TestClient) -> None:
 def test_sweep_refused_stream_shows_as_fail_not_blocked(client: TestClient) -> None:
     runs = api.RUNS
     (runs / "sweep").mkdir()
-    (runs / "sweep" / "results.jsonl").write_text(json.dumps(
-        {"id": "7", "title": "2K", "result": "FAIL", "reason": "stream refused (403 on playlist)"}) + "\n")
+    old = make_run(runs, "20261124-090000_sweep-7", False, ["SESSION_EXPIRED"], {"blocked": True})  # logged out, not recorded
     rid = make_run(runs, "20261124-100000_sweep-7", False, ["SESSION_EXPIRED"], {"blocked": True})
-    rec = next(r for r in client.get("/api/overview").json()["runs"] if r["id"] == rid)
-    assert rec["result"] == "FAIL" and rec["summary"] == "Stream refused (403 on playlist)" and rec["title"] == "2K"
+    err = make_run(runs, "20261124-110000_sweep-8", False, ["SESSION_EXPIRED"], {"blocked": True})
+    (runs / "sweep" / "results.jsonl").write_text(
+        json.dumps({"id": "7", "title": "2K", "result": "FAIL", "reason": "stream refused (403 on playlist)", "run": rid}) + "\n"
+        + json.dumps({"id": "8", "title": "X", "result": "ERROR", "reason": "can't tell", "run": err}) + "\n")
+    o = client.get("/api/overview").json()
+    by = {r["id"]: r for r in o["runs"]}
+    assert by[rid]["result"] == "FAIL" and by[rid]["summary"] == "Stream refused (403 on playlist)" and by[rid]["title"] == "2K"
+    assert by[old]["result"] == "BLOCKED"  # a newer run's row never relabels an older run
+    assert by[err]["result"] == "MONITOR_ERROR"  # the UI has no "ERROR" badge; it would crash on it
+    assert all(err not in i.get("runs", []) for i in o["incidents"])

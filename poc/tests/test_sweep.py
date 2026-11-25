@@ -147,5 +147,19 @@ def test_three_refused_in_a_row_stops_and_retries_them(tmp_path, monkeypatch) ->
     V = check.Verdict
     r = V(False, ["SESSION_EXPIRED"])
     done = run_sweep(tmp_path, monkeypatch, [r, r, r, V(True, [])], login=None)  # My Aha didn't load
-    assert {k: v["result"] for k, v in done.items()} == {"0": "ERROR", "1": "ERROR"}  # "2" not recorded
+    assert {k: v["result"] for k, v in done.items()} == {"0": "ERROR", "1": "ERROR", "2": "ERROR"}  # "3" not reached
     assert sweep.to_check([{"id": i} for i in "0123"], done, 10) == [{"id": i} for i in "0123"]
+
+
+def test_three_refused_with_login_confirmed_stops_but_moves_on_next_run(tmp_path, monkeypatch) -> None:
+    V = check.Verdict
+    r = V(False, ["SESSION_EXPIRED"])
+    done = run_sweep(tmp_path, monkeypatch, [r, r, r, V(True, [])], login=True)  # 3 truly blocked titles
+    assert {k: v["result"] for k, v in done.items()} == {"0": "FAIL", "1": "FAIL", "2": "FAIL"}
+    assert sweep.to_check([{"id": i} for i in "0123"], done, 10) == [{"id": "3"}]  # not stuck on them forever
+
+
+def test_one_refused_login_unknown_is_retried_not_failed(tmp_path, monkeypatch) -> None:
+    V = check.Verdict
+    done = run_sweep(tmp_path, monkeypatch, [V(False, ["SESSION_EXPIRED"]), V(True, [])], login=None)
+    assert done["0"]["result"] == "ERROR" and done["1"]["result"] == "PASS"
