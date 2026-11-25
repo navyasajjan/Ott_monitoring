@@ -1,0 +1,48 @@
+"""The local live lab source (inject.py): needs ffmpeg, ~6 s. Skipped when ffmpeg is missing."""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import inject  # noqa: E402
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_live_source_rolls_and_a_kill_looks_like_a_stall() -> None:
+    with inject.live_source() as proc:
+        playlist = inject.LAB_DIR / "live.m3u8"
+        assert playlist.read_text().count("#EXTINF") >= 3     # ready means 3+ segments
+        assert "#EXT-X-ENDLIST" not in playlist.read_text()    # live, not VOD
+        proc.kill()                                            # the live_stalled fault
+        proc.wait(timeout=10)
+        assert "#EXT-X-ENDLIST" not in playlist.read_text()    # a stall, not a normal end
+
+
+def streams_in_first_segment() -> set[str]:
+    """codec types (video/audio) ffprobe finds in the lab's first segment."""
+    import subprocess
+
+    seg = sorted(inject.LAB_DIR.glob("*.ts"))[0]
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                          str(seg)], capture_output=True, text=True, check=True).stdout
+    return set(out.split())
+
+
+@pytest.mark.skipif(not shutil.which("ffprobe"), reason="needs ffmpeg")
+@pytest.mark.parametrize("variant, expected", [
+    ("normal", {"video", "audio"}),
+    ("video_only", {"video"}),
+    ("audio_only", {"audio"}),
+    ("video_gap", {"video", "audio"}),
+    ("dark_scene", {"video", "audio"}),      # hard negatives: must PASS
+    ("static_scene", {"video", "audio"}),
+    ("silence_gap", {"video", "audio"}),
+])
+def test_lab_variants_have_the_right_tracks(variant: str, expected: set[str]) -> None:
+    with inject.live_source(variant):
+        assert streams_in_first_segment() == expected

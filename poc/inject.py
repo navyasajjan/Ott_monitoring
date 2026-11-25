@@ -4,9 +4,11 @@ Usage:
     python inject.py                       # all faults against the control stream
     python inject.py --fault black_stream  # one fault
     python inject.py --alert               # also post each result to Slack, tagged [FAULT TEST]
+    python inject.py --repeat 20 --healthy 15   # PRD-07 eval: catch rate, false alerts, detection time
 
-Faults are injected in the browser only (page.route / page.evaluate).
-Nothing is changed on the platform. Exit code 1 if any fault is missed.
+Faults are injected in the browser only (page.route / page.evaluate), or in our own
+local lab stream (live_*: ffmpeg writes a rolling live HLS into runs/lab-live/, served to
+the player by page.route). Nothing is changed on the platform. Exit code 1 if any fault is missed.
 """
 
 from __future__ import annotations
@@ -14,9 +16,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import json
+import math
 import re
+import shutil
+import subprocess
 import sys
-from typing import TYPE_CHECKING
+import time
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any
 
 import check
 
@@ -24,6 +32,77 @@ if TYPE_CHECKING:
     from playwright.async_api import Page, Route
 
 SEGMENT = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)
+
+# --------------------------------------------------------------------------- local live lab
+
+LAB_DIR = check.RUNS / "lab-live"
+LAB_URL = "https://monitor.local/lab/live.m3u8"
+LAB_WINDOW_S = 30  # the stall starts at first frame, so give LIVE_FLAT_S (20 s) room to show
+LAB: dict[str, subprocess.Popen[bytes]] = {}  # the running source, so a hook can kill it
+LAB_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t"}
+
+
+VIDEO = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25"]
+AUDIO = ["-f", "lavfi", "-i", "sine=frequency=440"]
+V_ENC = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0"]
+# variant -> ffmpeg inputs + encoding. video_gap: no video frames from 8 s to 18 s while audio and
+# time carry on, so the player presents no new frames (FROZEN) even though it keeps "playing".
+LAB_VARIANTS = {
+    "normal": VIDEO + AUDIO + V_ENC + ["-c:a", "aac"],
+    "video_only": VIDEO + V_ENC + ["-an"],
+    "audio_only": AUDIO + ["-vn", "-c:a", "aac"],
+    "video_gap": VIDEO + AUDIO + V_ENC + ["-vf", "select='not(between(t,8,18))'", "-fps_mode", "passthrough",
+                                          "-c:a", "aac"],
+    # Hard negatives (PRD-07): healthy streams that look like faults. All must PASS.
+    "dark_scene": ["-f", "lavfi", "-i", "color=black:size=640x360:rate=25"] + AUDIO + [  # starfield: 4 moving dots
+        "-filter_complex", "color=white:size=6x6:rate=25,split=4[a][b][c][d];"
+        "[0:v][a]overlay=x='mod(t*40,W)':y=60[v1];[v1][b]overlay=x='mod(t*90,W)':y=170[v2];"
+        "[v2][c]overlay=x='mod(t*25,W)':y=250[v3];[v3][d]overlay=x='mod(t*65,W)':y=320[v]",
+        "-map", "[v]", "-map", "1:a"] + V_ENC + ["-c:a", "aac"],
+    "static_scene": VIDEO + AUDIO + V_ENC + ["-vf", "loop=loop=-1:size=1:start=50,realtime",  # scoreboard: frame 50 repeats, at real-time speed
+                                             "-c:a", "aac"],
+    "silence_gap": VIDEO + AUDIO + V_ENC + ["-af", "volume=enable='between(t,8,16)':volume=0",  # pause in a film
+                                            "-c:a", "aac"],
+}
+
+
+@contextlib.contextmanager
+def live_source(variant: str = "normal") -> Iterator[subprocess.Popen[bytes]]:
+    """Run a rolling live HLS lab stream (LAB_VARIANTS, 2 s segments) until the block ends."""
+    shutil.rmtree(LAB_DIR, ignore_errors=True)
+    LAB_DIR.mkdir(parents=True)
+    proc = subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", *LAB_VARIANTS[variant],
+         "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+         # omit_endlist: a killed source must look like a stall, not a stream that ended normally
+         "-hls_flags", "delete_segments+temp_file+omit_endlist", str(LAB_DIR / "live.m3u8")],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    LAB["proc"] = proc
+    try:
+        playlist, deadline = LAB_DIR / "live.m3u8", time.monotonic() + 30
+        while not (playlist.exists() and playlist.read_text().count("#EXTINF") >= 3):
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("lab live source did not start (is ffmpeg installed?)")
+            time.sleep(0.5)
+        yield proc
+    finally:
+        proc.kill()
+        proc.wait()
+        LAB.pop("proc", None)
+
+
+async def serve_lab(page: Page) -> None:
+    """Answer the player's requests for LAB_URL and its segments from LAB_DIR."""
+
+    async def handler(route: Route) -> None:
+        f = LAB_DIR / route.request.url.split("?")[0].rsplit("/", 1)[-1]
+        if f.is_file():
+            await route.fulfill(body=f.read_bytes(), content_type=LAB_TYPES.get(f.suffix, "application/octet-stream"),
+                               headers={"Cache-Control": "no-store"})
+        else:
+            await route.fulfill(status=404)
+
+    await page.route(re.compile(r"//monitor\.local/lab/"), handler)
 
 
 async def none(page: Page, phase: str) -> None:
@@ -60,37 +139,148 @@ async def black_stream(page: Page, phase: str) -> None:
         await page.evaluate("document.querySelector('video').style.filter = 'brightness(0)'")
 
 
-# fault name -> (hook, reason the monitor must report; None = must PASS)
+async def live_none(page: Page, phase: str) -> None:
+    """Clean live baseline on the lab stream: must PASS (no false LIVE_STALLED)."""
+    if phase == "setup":
+        await serve_lab(page)
+
+
+async def live_stalled(page: Page, phase: str) -> None:
+    """The live encoder dies after playback starts: the playlist stops moving (no ENDLIST)."""
+    if phase == "setup":
+        await serve_lab(page)
+    if phase == "playing":
+        LAB["proc"].kill()
+
+
+async def player_hidden(page: Page, phase: str) -> None:
+    """The player hides its <video> (error overlay, element removed): the black check must still run."""
+    if phase == "playing":
+        await page.evaluate("document.querySelector('video').style.display = 'none'")
+
+
+async def session_expired(page: Page, phase: str) -> None:
+    """The login is revoked mid-playback: cookies gone, media requests now answer 401."""
+    await live_none(page, phase)
+    if phase == "playing":
+        await page.context.clear_cookies()
+        await page.route(re.compile(r"//monitor\.local/lab/"), lambda r: r.fulfill(status=401))  # newest route wins
+
+
+# fault name -> (hook, reason the monitor must report or None = must PASS, lab stream variant or None)
 FAULTS = {
-    "none": (none, None),
-    "block_playlist": (block_playlist, "NO_START"),
-    "delay_segments": (delay_segments, "BUFFERING"),
-    "mute_audio": (mute_audio, "AUDIO_SILENT"),
-    "black_stream": (black_stream, "BLACK"),
+    "none": (none, None, None),
+    "block_playlist": (block_playlist, "NO_START", None),
+    "delay_segments": (delay_segments, "BUFFERING", None),
+    "mute_audio": (mute_audio, "AUDIO_SILENT", None),
+    "black_stream": (black_stream, "BLACK", None),
+    "player_hidden": (player_hidden, "BLACK", None),
+    "live_none": (live_none, None, "normal"),
+    "live_stalled": (live_stalled, "LIVE_STALLED", "normal"),
+    "video_gap": (live_none, "BUFFERING", "video_gap"),      # Chrome waits for missing video = a stall
+    "video_only": (live_none, "AUDIO_SILENT", "video_only"),  # no audio track: decoded audio stays 0
+    "audio_only": (live_none, "BLACK", "audio_only"),        # no video track: nothing on screen
+    "session_expired": (session_expired, "SESSION_EXPIRED", "normal"),
+    # hard negatives: healthy streams that look like faults; any FAIL here is a false alarm
+    "dark_scene": (live_none, None, "dark_scene"),        # night scene / starfield, not BLACK
+    "static_scene": (live_none, None, "static_scene"),    # scoreboard / studio graphic, not FROZEN
+    "silence_gap": (live_none, None, "silence_gap"),      # 8 s pause in a film, not AUDIO_SILENT
 }
 
 
-async def main(names: list[str], target_name: str | None, alert: bool) -> int:
-    """Run each fault once (no retry) and print a caught/missed table."""
+def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """PRD-07 numbers from eval rows (pure, unit tested).
+
+    Fault rows (expect set): runs, caught, catch rate, p95 detection seconds, gate rate >= 0.90.
+    Healthy rows (expect None): checks, false FAILs, per 100 checks (gate <= 1), and false alerts =
+    a case failing twice in a row, which is what would reach Slack (DOWN after 2 failed runs).
+    """
+    faults: dict[str, dict[str, Any]] = {}
+    for name in dict.fromkeys(r["case"] for r in rows if r["expect"]):
+        mine = [r for r in rows if r["case"] == name]
+        caught = sum(r["caught"] for r in mine)
+        hits = sorted(r["detect_s"] for r in mine if r["caught"] and r["detect_s"] is not None)
+        p95 = hits[max(0, math.ceil(0.95 * len(hits)) - 1)] if hits else None  # nearest rank
+        rate = round(caught / len(mine), 3)
+        faults[name] = {"runs": len(mine), "caught": caught, "rate": rate, "p95_detect_s": p95,
+                        "gate": rate >= 0.90}
+    ok_rows = [r for r in rows if not r["expect"]]
+    false_fails = sum(not r["caught"] for r in ok_rows)
+    false_alerts, streak = 0, {}
+    for r in ok_rows:  # rows are in run order; a case's runs are one round apart, like cron runs
+        streak[r["case"]] = 0 if r["caught"] else streak.get(r["case"], 0) + 1
+        false_alerts += streak[r["case"]] == 2
+    per_100 = round(100 * false_fails / len(ok_rows), 2) if ok_rows else None
+    healthy = {"checks": len(ok_rows), "false_fails": false_fails, "per_100": per_100,
+               "false_alerts": false_alerts, "gate": per_100 is not None and per_100 <= 1}
+    return {"faults": faults, "healthy": healthy}
+
+
+async def main(names: list[str], target_name: str | None, alert: bool, repeat: int = 1, healthy: int = 0) -> int:
+    """Run each fault `repeat` times (no retry), then the healthy set `healthy` times, round-robin.
+
+    One run prints one line. With --repeat > 1 or --healthy, every run is also saved to
+    runs/eval/<time>.json as it finishes, the PRD-07 score is printed at the end, and run folders
+    whose result was as expected are deleted (clips kept only for misses and false FAILs).
+    """
     from playwright.async_api import async_playwright
 
     targets = check.load_targets()
     target = next(t for t in targets if t["name"] == target_name) if target_name else targets[0]
+    lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL, "auth": "required",
+           "window_s": LAB_WINDOW_S, "skip_s": 0}
+    evaluating = repeat > 1 or healthy > 0
+    plan = [n for _ in range(repeat) for n in names]
+    hnames = [n for n, (_, e, _) in FAULTS.items() if e is None] + [f"target:{t['name']}" for t in targets]
+    plan += [n for _ in range(healthy) for n in hnames]
+    report = check.RUNS / "eval" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    rows: list[dict[str, Any]] = []
     missed = 0
     async with async_playwright() as pw:
-        for name in names:
-            hook, expect = FAULTS[name]
-            if expect == "AUDIO_SILENT" and not check.linux_capture():
-                print(f"{name:16} SKIPPED  needs Xvfb + PulseAudio (run inside Docker)")
+        for i, name in enumerate(plan, 1):
+            if name == "mute_audio" and not check.linux_capture():  # muted audio still decodes: needs silencedetect
+                print(f"{name:24} SKIPPED  needs Xvfb + PulseAudio (run inside Docker)")
                 continue
-            v, out = await check.check_once(pw, target, hook)
+            t_fault: list[float] = []
+            if name.startswith("target:"):
+                expect, tgt = None, next(t for t in targets if t["name"] == name[7:])
+                ran_on = tgt["name"]
+                v, out = await check.check_once(pw, tgt)
+            else:
+                hook, expect, variant = FAULTS[name]
+
+                async def timed(page: Page, phase: str, hook: Any = hook) -> None:
+                    t_fault.append(time.monotonic())  # setup, then first frame: the fault is live from the last
+                    await hook(page, phase)
+
+                ran_on = lab["name"] if variant else target["name"]
+                if variant:  # fresh local lab stream per run
+                    with live_source(variant):
+                        v, out = await check.check_once(pw, lab, timed)
+                else:
+                    v, out = await check.check_once(pw, target, timed)
             ok = v.ok if expect is None else expect in v.reasons
             missed += not ok
+            if not name.startswith("target:") and out.is_dir():  # tells the dashboard this run is a fault test
+                (out / "fault.json").write_text(json.dumps({"case": name, "expect": expect}), encoding="utf-8")
             got = "PASS" if v.ok else ",".join(v.reasons)
-            print(f"{name:16} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}  {out}")
-            if alert:
-                check.slack(f"[FAULT TEST] `{name}` on `{target['name']}`: {'caught' if ok else 'MISSED'} "
-                            f"(expected {expect or 'PASS'}, got {got})", None if v.ok else out)
+            detect = round(time.monotonic() - t_fault[-1], 1) if t_fault and expect and ok else None
+            print(f"{name:24} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}"
+                  + (f"  [{i}/{len(plan)}]" if evaluating else f"  {out}"))
+            rows.append({"case": name, "expect": expect, "got": got, "caught": ok, "detect_s": detect,
+                         "stats": v.stats, "evidence": None if ok and evaluating else str(out)})
+            if alert:  # before the clean-up below, so the clip is still there to upload
+                check.slack(f"[FAULT TEST] `{name}` on `{ran_on}`: {'caught' if ok else 'MISSED'} "
+                            f"(expected {expect or 'PASS'}, got {got})" + ("" if v.ok else "\n" + check.summary(v)),
+                            None if v.ok else out)
+            if evaluating:
+                report.parent.mkdir(parents=True, exist_ok=True)
+                report.write_text(json.dumps({"rows": rows, "score": score(rows)}, indent=1), encoding="utf-8")
+                if ok:
+                    shutil.rmtree(out, ignore_errors=True)  # our own run output; misses keep their clip
+    if evaluating:
+        print(json.dumps(score(rows), indent=1))
+        print(f"Saved: {report}")
     return missed
 
 
@@ -102,10 +292,13 @@ if __name__ == "__main__":
     ap.add_argument("--fault", action="append", choices=list(FAULTS), help="run only this fault (repeatable)")
     ap.add_argument("--target", help="target name (default: the control stream)")
     ap.add_argument("--alert", action="store_true", help="post results to Slack")
+    ap.add_argument("--repeat", type=int, default=1, help="run each fault N times (PRD-07: 20-30)")
+    ap.add_argument("--healthy", type=int, default=0, help="also run the healthy set N times (false alerts)")
     a = ap.parse_args()
     if not check.acquire_lock():
         sys.exit("A check is running. Try again in a minute.")
     try:
-        sys.exit(1 if asyncio.run(main(a.fault or list(FAULTS), a.target, a.alert)) else 0)
+        names = a.fault or [n for n, (_, e, _) in FAULTS.items() if e or not a.healthy]  # healthy set runs separately
+        sys.exit(1 if asyncio.run(main(names, a.target, a.alert, a.repeat, a.healthy)) else 0)
     finally:
         check.LOCK_FILE.unlink(missing_ok=True)

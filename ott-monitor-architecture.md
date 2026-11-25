@@ -17,7 +17,7 @@ flowchart LR
     subgraph BROWSER["Headed Chrome on Xvfb"]
       PAGE["Platform web player<br/>video element"]
       SDK["OpenQoE SDK<br/>injected, bypass_csp"]
-      PROBE["JS probe<br/>1 s samples"]
+      PROBE["JS probe<br/>1 s samples + rVFC frames"]
     end
     REC["ffmpeg recorder<br/>x11grab + pulse"]
     DET["ffmpeg detectors<br/>black / freeze / silence"]
@@ -28,6 +28,9 @@ flowchart LR
     SM["store.py<br/>incident state machine"]
     COR["correlate.py<br/>PLATFORM_WIDE grouping"]
     PG["pages.py<br/>selectors + fallbacks"]
+    APPH["app_health.py<br/>home, banners, rails, nav"]
+    OCR["ocr.py<br/>scoreboard / channel text"]
+    SUMM["summarize.py<br/>AI summary + hypotheses"]
   end
   subgraph EXT["External"]
     OTT["OTT platform<br/>CDN, DRM licence, APIs"]
@@ -71,7 +74,12 @@ flowchart LR
   HC -->|silent 20 min: page| MAINT["Maintainer"]
   REC --> EVID
   SM --> STORE
-  SM -->|DOWN / RESOLVED| SLACK
+  SM -->|DOWN / RESOLVED| SUMM
+  SUMM -->|summary + hypotheses, never blocks| SLACK
+  SUMM <--> LLM
+  APPH --> PAGE
+  APPH --> DECIDE
+  OCR --> DECIDE
   PG -.->|SELECTOR_BROKEN| MAINT
   WK --> ALLOY --> MIM & LOKI & TEMPO --> GRAF
   GRAF -->|trend alerts| TREND
@@ -108,7 +116,7 @@ sequenceDiagram
   K->>F: start 25 s screen + audio recording
   loop every 1 s
     K->>B: evaluate video state
-    B-->>K: currentTime, readyState, frames, buffered
+    B-->>K: currentTime, readyState, rVFC presented frames, buffered
   end
   B-)W: QoE events: startup, stalls, errors, bitrate
   F-->>K: clip.mp4
@@ -120,12 +128,12 @@ sequenceDiagram
     A-->>D: match / mismatch / unclear
   end
   D-->>K: PASS / WARN / FAIL + rule IDs
-  alt FAIL
-    K->>K: immediate retry once
-  end
+  Note over K: Production: no immediate retry.<br/>2 consecutive scheduled failures open an incident
   K->>S: save run + evidence path, update state machine
   opt state became DOWN or RESOLVED
-    S->>N: alert with clip, HAR, Grafana trace link
+    S->>A: evidence bundle, scrubbed
+    A-->>S: AI summary + hypotheses, 10 s timeout
+    S->>N: alert with clip, HAR, Grafana link, AI summary
   end
 ```
 
@@ -143,7 +151,9 @@ flowchart TD
   R -->|page 200 but selector missing| SEL["SELECTOR_BROKEN<br/>maintainer only"]
   R -->|no first frame in 15 s, video.error, 4xx/5xx| F1["FAIL NO_START"]
   R -->|stall over 3 s or over 5 pct| F2["FAIL BUFFERING"]
-  R -->|frames flat 4 s or freezedetect| F3["FAIL FROZEN"]
+  R -->|rVFC presented frames flat 4 s| F3["FAIL FROZEN"]
+  R -->|freezedetect only, frames still presenting| SF["SUSPECT static scene<br/>scoreboard, anchor"]
+  SF --> V
   R -->|live sequence flat, seekEnd flat| F4["FAIL LIVE_STALLED"]
   R -->|silencedetect 5 s twice| F5["FAIL AUDIO_SILENT"]
   R -->|blackdetect 4 s| SB["SUSPECT BLACK"]
@@ -156,13 +166,16 @@ flowchart TD
   L1 -->|mismatch| F7["FAIL WRONG_CONTENT"]
   L1 -->|match or unknown| L2{"L2 title fuzzy match?"}
   L2 -->|mismatch| F7
-  L2 -->|ok| L3{"L3 vision LLM<br/>2 frames, conf 0.8"}
+  L2 -->|ok| LG{"L2.5 logo match<br/>L2.6 OCR vs EPG"}
+  LG -->|different teams or channel x2| F7
+  LG -->|match| P
+  LG -->|nothing readable| L3{"L3 vision LLM<br/>2 frames, conf 0.8"}
   L3 -->|mismatch x2| F7
   L3 -->|unclear| I["INCONCLUSIVE<br/>re-sample next run"]
   L3 -->|match| P
-  F1 & F2 & F3 & F4 & F5 & F6 & F7 --> RT{"Retry once<br/>BR-001"}
-  RT -->|still failing| OUT["Run result FAIL<br/>to state machine"]
-  RT -->|passes| P
+  F1 & F2 & F3 & F4 & F5 & F6 & F7 --> RT{"Target type?<br/>BR-001"}
+  RT -->|production| OUT["Run result FAIL<br/>no retry, state machine needs<br/>2 consecutive runs"]
+  RT -->|lab / test stream| RTY["Retry once"] --> OUT
 ```
 
 ## 4. Incident state machine
@@ -172,7 +185,7 @@ Per target. Alerts fire only on DOWN and RESOLVED, so a single flaky check never
 ```mermaid
 stateDiagram-v2
   [*] --> OK
-  OK --> SUSPECT: FAIL after retry
+  OK --> SUSPECT: scheduled run FAILs
   SUSPECT --> OK: PASS
   SUSPECT --> DOWN: 2nd consecutive FAIL / alert DOWN
   DOWN --> DOWN: FAIL / re-alert every 60 min
@@ -273,7 +286,7 @@ PRD-09. Every failure is classified as monitor-side, UI drift, platform-wide or 
 
 ```mermaid
 flowchart TD
-  RUN["Run result FAIL<br/>after retry"] --> CTRL{"Control stream<br/>also failing?"}
+  RUN["Run result FAIL"] --> CTRL{"Control stream<br/>also failing?"}
   CTRL -->|yes| ME["MONITOR_ERROR"] --> MT["Maintainer"]
   CTRL -->|no| SELQ{"SELECTOR_BROKEN?"}
   SELQ -->|on 2+ targets| UI["UI_CHANGED<br/>pause that check type"] --> MT
@@ -350,4 +363,94 @@ flowchart TD
   STATE -->|expired, Option 2| EXP["SESSION_EXPIRED<br/>maintainer re-bootstraps"] --> O2
   CHECKS --> SCRUB["Evidence scrubbed<br/>no cookies, tokens, OTP"]
   LEAK["Suspected leak or<br/>too many devices"] --> RB["Sign out all devices, rotate,<br/>delete state + HAR, re-bootstrap<br/>within 1 h"]
+```
+
+## 11. App health check
+
+PRD-12. Checks what a subscriber sees before pressing Play: home, banners, rails, navigation, search, content pages, error dialogs and visual layout.
+
+```mermaid
+flowchart TD
+  T["Every 30 min per client app<br/>+ after every platform release"] --> A1{"A1 home loads in 8 s?"}
+  A1 -->|no| HD["APP_HOME_DOWN P0<br/>other app checks BLOCKED"]
+  A1 -->|yes| PAR["Run A2 to A10 in the same session"]
+  PAR --> A2["A2 banners visible, images loaded"]
+  PAR --> A3["A3 rails have 4+ tiles with images"]
+  PAR --> A4["A4 nav items open, no bad redirect"]
+  PAR --> A5["A5 search finds known title"]
+  PAR --> A6["A6 content page: title, poster, Play"]
+  PAR --> A7["A7 no error dialog, not blank"]
+  PAR --> A9["A9 screenshot diff vs approved baseline<br/>dynamic regions masked"]
+  A9 --> D{"Diff over 15 pct<br/>twice, 5 s apart?"}
+  D -->|no| OK["PASS"]
+  D -->|yes| VL{"Vision model:<br/>broken or just new content?"}
+  VL -->|broken| VB["APP_VISUAL_BROKEN"]
+  VL -->|updated| VC["APP_VISUAL_CHANGE<br/>maintainer: re-baseline?"]
+  A2 & A3 & A4 & A5 & A6 & A7 --> SEL{"Selector missing<br/>on healthy page?"}
+  SEL -->|yes| SB["SELECTOR_BROKEN<br/>maintainer only"]
+  SEL -->|no, check failed| F["APP_* failure<br/>severity P1 to P3"]
+  F & HD --> CORR["Correlate with playback failures<br/>same client = PLATFORM_WIDE"]
+```
+
+## 12. AI analysis layer
+
+PRD-13. Deterministic checks decide; AI confirms ambiguous cases and explains incidents. AI never decides PASS/FAIL or severity, and never delays an alert.
+
+```mermaid
+flowchart LR
+  subgraph DET["Deterministic, always first"]
+    P1["Player stats + rVFC frames"]
+    P2["Network codes and latency"]
+    P3["ffmpeg black / freeze / silence"]
+    P4["Content ID, title, logo match"]
+  end
+  subgraph AIC["AI confirmation, only when ambiguous"]
+    O["OCR: scoreboard, channel text"]
+    W["faster-whisper: audio language"]
+    V["Vision LLM: black, static scene,<br/>wrong content, app layout"]
+  end
+  subgraph AIE["AI explanation, after an incident opens"]
+    S["LLM incident summary"]
+    H["Root-cause hypotheses<br/>with cited evidence"]
+  end
+  subgraph LATER["Later, needs 4 weeks of data"]
+    IF["Isolation Forest<br/>trend anomalies"]
+  end
+  P1 & P2 & P3 & P4 --> R{"decide.py"}
+  R -->|ambiguous| O & W & V
+  O & W & V --> R
+  R -->|incident opened or resolved| SC["Scrub: no tokens, cookies, IDs"]
+  SC --> S --> H --> AL["Alert: labelled AI summary, unconfirmed<br/>on-call rates it"]
+  AL -->|thumbs down over 30 pct| PR["Revise prompt + eval run"]
+  GR[("Grafana history")] -.-> IF -.->|trend alerts only| TR["#ott-qoe-trends"]
+```
+
+## 13. Probe interface, fault lab and device roadmap
+
+PRD-14 + PRD-07. Every way of observing playback implements one interface, and every probe is tested against the same fault lab.
+
+```mermaid
+flowchart TB
+  subgraph LAB["Fault lab, shared by all probes"]
+    GEN["ffmpeg lavfi media<br/>black, frozen, silent, video-only,<br/>audio-only, wrong subs, live source"]
+    CSP["Eyevinn Chaos Stream Proxy<br/>delays, 404/500, timeouts, corruption"]
+    GEN --> CSP
+  end
+  subgraph PROBES["Probe interface: run(target) to Observations"]
+    BR["browser<br/>Playwright, now"]
+    ST["stream<br/>T0 probe or HLS Monitor"]
+    TE["telemetry<br/>OpenQoE, internal"]
+    AP["appium<br/>Android TV, Fire TV, mobile"]
+    HD["hdmi<br/>Tizen, webOS, set-top box"]
+  end
+  CSP --> BR & ST & AP & HD
+  OTT["Approved OTT client<br/>staging or production"] --> BR & ST & TE & AP & HD
+  BR & ST & TE & AP & HD --> OBS["Observations<br/>samples, network, clip, ui, errors<br/>+ declared capabilities"]
+  OBS --> DEC{"decide.py<br/>missing capability = inconclusive"}
+  DEC --> EV["Eval gates per probe type<br/>BR-705, BR-1401"]
+  DEC --> INC["Incidents tagged by probe type<br/>e.g. web only"]
+  classDef now fill:#e6f2ec,stroke:#0b6e4f
+  classDef later fill:#f4f5f7,stroke:#9aa0a8,stroke-dasharray:4 3
+  class BR,ST now
+  class TE,AP,HD later
 ```
