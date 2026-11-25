@@ -332,13 +332,26 @@ function OverviewView({ ov, now, onTile, toast }: { ov: Overview; now: number; o
 
 // ---------------------------------------------------------------- live
 
+/** The check's own step log (log.txt), newest line at the bottom. */
+function LogPanel({ lines, note }: { lines: string[]; note?: string }) {
+  return (
+    <div className="glass card" data-spec="CheckLog · log.txt">
+      <h2>Check log<span className="sub">{lines.length} lines</span></h2>
+      {lines.length ? (
+        <pre className="mono small" style={{ margin: 0, maxHeight: 360, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{lines.join("\n")}</pre>
+      ) : <p className="small muted" style={{ margin: 0 }}>No log for this run.</p>}
+      {note && <p className="small muted" style={{ margin: "8px 0 0" }}>{note}</p>}
+    </div>
+  );
+}
+
 function useRun(id: string | undefined) {
-  const [data, setData] = useState<(Run & { samples: Sample[] }) | null>(null);
+  const [data, setData] = useState<(Run & { samples: Sample[]; log: string[] }) | null>(null);
   const [missing, setMissing] = useState(false);
   useEffect(() => {
     setData(null); setMissing(false);
     if (!id) return;
-    getJSON<Run & { samples: Sample[] }>(`/api/runs/${encodeURIComponent(id)}`).then(setData).catch(() => setMissing(true));
+    getJSON<Run & { samples: Sample[]; log: string[] }>(`/api/runs/${encodeURIComponent(id)}`).then(setData).catch(() => setMissing(true));
   }, [id]);
   return { data, missing };
 }
@@ -399,6 +412,7 @@ function LiveView({ ov, status }: { ov: Overview; status: Status | null }) {
           </div>
         </div>
       )}
+      {(cur || data) && <div style={{ marginTop: 14 }}><LogPanel lines={cur ? cur.log ?? [] : data?.log ?? []} note={cur ? "Last 15 lines, updated every few seconds while the check runs." : undefined} /></div>}
     </section>
   );
 }
@@ -641,6 +655,7 @@ function RunView({ id, ov, toast, reload }: { id: string; ov: Overview; toast: (
         <div className="glass card" data-spec="StepTimeline · rebuilt from result.json + samples.json">
           <h2>What Playwright did<span className="sub">{run.duration_s != null ? `${run.duration_s} s` : ""}</span></h2>
           <Steps list={runSteps(run, target, samples)} />
+          <div style={{ marginTop: 14 }}><LogPanel lines={run.log} /></div>
         </div>
         <div className="grid" style={{ alignContent: "start" }}>
           <div className="glass card" data-spec="Evidence · GET /evidence/{run}/{file}">

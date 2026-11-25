@@ -23,7 +23,7 @@ from check import Verdict, clean_url, summary  # noqa: E402
     (["BLACK"], {"black_s": 7.2}, "Black and not moving for 7.2 s (limit 4 s)"),
     (["AUDIO_SILENT"], {"audio_bytes": 0}, "No audio decoded: the stream has no audio track"),
     (["AUDIO_SILENT"], {"audio_bytes": 900, "silence_s": 21.0}, "Silent for 21.0 s of the window"),
-    (["SESSION_EXPIRED"], {}, "Login expired: media requests refused (401/403). Re-run check.py --login"),
+    (["SESSION_EXPIRED"], {}, "Media requests refused (401/403): the login may have expired (re-run check.py --login) or this stream is blocked"),
     (["MONITOR_ERROR:TimeoutError"], {}, "Monitor error (TimeoutError), not a channel problem"),
 ])
 def test_summary_names_the_rule_and_its_numbers(reasons: list[str], stats: dict[str, Any], expected: str) -> None:
@@ -43,7 +43,7 @@ def test_live_stall_time_is_in_the_stats() -> None:
 
 def test_clean_url_drops_tokens_in_the_query() -> None:
     assert clean_url("https://cdn.x/a/seg1.ts?token=SECRET&exp=1") == "https://cdn.x/a/seg1.ts"
-    assert len(clean_url("https://cdn.x/" + "a" * 300)) == 120
+    assert len(clean_url("https://cdn.x/" + "ab/" * 100)) == 120  # long path of short parts (a 40+ char part is a token: *)
 
 
 def test_down_alert_has_the_summary_and_evidence_not_raw_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -82,3 +82,37 @@ def test_new_login_replaces_session_only_at_the_end(tmp_path: Path) -> None:
     assert swap_state(tmp, state) is True
     assert state.read_text() == "new session" and not tmp.exists()
     assert (tmp_path / "state-myplex.json.bak").read_text() == "good session"  # previous login recoverable
+
+
+# --- log.txt per run: no tokens in URLs, which request was refused, at most LOG_MAX_LINES lines ---
+
+def test_urls_lose_tokens_in_path_and_text() -> None:
+    assert clean_url("https://cdn.x/hdntl=exp=1~acl=*~hmac=ab12/v/index.mpd?sig=S#t") == "https://cdn.x/*/v/index.mpd"
+    assert clean_url("https://cdn.x/" + "a1B2" * 12 + "/seg.m4s") == "https://cdn.x/*/seg.m4s"
+    text = check.scrub("Timeout loading https://cdn.x/a.mpd?token=SECRET (see https://y/z?k=SECRET)")
+    assert "SECRET" not in text and "https://cdn.x/a.mpd" in text
+
+
+@pytest.mark.parametrize("url,kind", [
+    ("https://cdn.x/v/index.mpd?t=1", "playlist"), ("https://cdn.x/master.m3u8", "playlist"),
+    ("https://cdn.x/v/seg-12.m4s", "segment"), ("https://cdn.x/a/1.ts?x=1", "segment"),
+    ("https://lic.x/widevine/proxy", "licence"), ("https://api.x/drm/license?id=1", "licence"),
+])
+def test_request_kind(url: str, kind: str) -> None:
+    assert check.request_kind(url) == kind
+
+
+def test_log_is_capped_and_keeps_the_verdict(tmp_path: Path) -> None:
+    lines = [f"line {i}" for i in range(500)] + ["verdict: FAIL BLACK"]
+    check.write_log(tmp_path / "log.txt", lines, cap=200)
+    got = (tmp_path / "log.txt").read_text(encoding="utf-8").splitlines()
+    assert len(got) == 200 and got[0] == "line 0" and got[-1] == "verdict: FAIL BLACK"
+    assert "lines cut" in got[179]
+    check.write_log(tmp_path / "short.txt", ["a", "b"])
+    assert (tmp_path / "short.txt").read_text(encoding="utf-8") == "a\nb\n"
+
+
+def test_sample_line_in_plain_words() -> None:
+    assert check.sample_line({"ts": 3.0}) == "  3.0 s  no video on the page yet"
+    line = check.sample_line({"ts": 5.2, "t": 2.5, "pf": 60, "rs": 4, "ab": 12000, "err": "MEDIA_ERR_3"})
+    assert line == "  5.2 s  video at 2.5 s, frames shown 60, ready 4, audio 12 KB, error MEDIA_ERR_3"

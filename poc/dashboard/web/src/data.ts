@@ -79,7 +79,7 @@ export interface Incident {
 export interface Status {
   state: "running" | "idle" | "paused";
   paused_since: string | null;
-  current: { id: string; target: string; source: Source; title: string; started_at: string; elapsed_s: number } | null;
+  current: { id: string; target: string; source: Source; title: string; started_at: string; elapsed_s: number; log?: string[] } | null;
   now: string;
 }
 

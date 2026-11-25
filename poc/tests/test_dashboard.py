@@ -208,3 +208,24 @@ def test_live_now_shows_any_source(client: TestClient) -> None:
     assert cur["source"] == "sweep" and cur["title"] == "#Viral Prapancham"
     (runs / "20261124-120100_lab-live").mkdir()
     assert client.get("/api/status").json()["current"]["source"] == "fault"
+
+
+def test_run_page_shows_the_check_log(client: TestClient) -> None:
+    runs = api.RUNS
+    new = make_run(runs, "20261124-100000_chan", True, [])
+    (runs / new / "log.txt").write_text("10:00:00  open https://x/live\n10:00:30  verdict: PASS\n", encoding="utf-8")
+    old = make_run(runs, "20261124-090000_chan", True, [])
+    r = client.get(f"/api/runs/{new}").json()
+    assert r["log"] == ["10:00:00  open https://x/live", "10:00:30  verdict: PASS"] and "log.txt" in r["files"]
+    o = client.get(f"/api/runs/{old}").json()["log"]  # older run: rebuilt from samples.json
+    assert o[0].startswith("(older run") and "video at 1.0 s" in o[2]
+
+
+def test_sweep_refused_stream_shows_as_fail_not_blocked(client: TestClient) -> None:
+    runs = api.RUNS
+    (runs / "sweep").mkdir()
+    (runs / "sweep" / "results.jsonl").write_text(json.dumps(
+        {"id": "7", "title": "2K", "result": "FAIL", "reason": "stream refused (403 on playlist)"}) + "\n")
+    rid = make_run(runs, "20261124-100000_sweep-7", False, ["SESSION_EXPIRED"], {"blocked": True})
+    rec = next(r for r in client.get("/api/overview").json()["runs"] if r["id"] == rid)
+    assert rec["result"] == "FAIL" and rec["summary"] == "Stream refused (403 on playlist)" and rec["title"] == "2K"

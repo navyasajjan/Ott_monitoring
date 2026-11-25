@@ -79,3 +79,73 @@ def test_report_counts_by_type_and_lists_failures() -> None:
     assert "frozen" in text and "/movie/b" in text and "/trailer/c" not in text
     assert "Checked so far: 3 of 2103." in text
     json.dumps(rows)  # rows are what goes into results.jsonl
+
+
+def test_refused_stream_is_a_fail_naming_the_request() -> None:
+    V = check.Verdict
+    v = V(False, ["SESSION_EXPIRED"], {"blocked": True, "refused": ["403 on licence"]})
+    assert sweep.classify(v, False) == ("FAIL", "stream refused (403 on licence)")
+    assert sweep.classify(V(False, ["SESSION_EXPIRED"]), False) == ("FAIL", "stream refused (401/403)")
+
+
+def run_sweep(tmp_path, monkeypatch, verdicts, login):
+    """main() with a fake browser: each item gets the next verdict; logged_in() answers `login`."""
+    import asyncio
+    import contextlib
+
+    import playwright.async_api
+
+    cat = [{"id": str(i), "title": f"M{i}", "type": "movie", "path": f"/movie/m{i}"} for i in range(len(verdicts))]
+    (tmp_path / "cat.json").write_text(json.dumps(cat))
+    (tmp_path / "state.json").write_text("{}")
+    (tmp_path / ".lock").write_text("")
+    monkeypatch.setattr(sweep, "CATALOG", tmp_path / "cat.json")
+    monkeypatch.setattr(sweep, "SWEEP", tmp_path / "sweep")
+    monkeypatch.setattr(sweep, "RESULTS", tmp_path / "sweep" / "r.jsonl")
+    monkeypatch.setattr(check, "LOCK_FILE", tmp_path / ".lock")
+    monkeypatch.setattr(check, "PAUSE_FILE", tmp_path / "PAUSE")
+    monkeypatch.setattr(check, "load_targets", lambda: [{"name": sweep.TARGET, "login_url": "https://x/", "state": str(tmp_path / "state.json")}])
+    queue = list(verdicts)
+
+    async def fake_item(pw, base, item):
+        d = tmp_path / f"run{item['id']}"
+        d.mkdir()
+        (d / "log.txt").write_text("start\n")
+        return queue.pop(0), d, False
+
+    async def fake_login(pw, base):
+        return login
+
+    @contextlib.asynccontextmanager
+    async def fake_pw():
+        yield None
+
+    monkeypatch.setattr(sweep, "check_item", fake_item)
+    monkeypatch.setattr(sweep, "logged_in", fake_login)
+    monkeypatch.setattr(playwright.async_api, "async_playwright", fake_pw)
+    asyncio.run(sweep.main(10, ("movie",)))
+    return sweep.load_done(sweep.RESULTS)
+
+
+def test_refused_but_still_logged_in_fails_one_title_and_continues(tmp_path, monkeypatch) -> None:
+    V = check.Verdict
+    refused = V(False, ["SESSION_EXPIRED"], {"refused": ["403 on playlist"]})
+    done = run_sweep(tmp_path, monkeypatch, [refused, V(True, [], {"start_s": 2.0})], login=True)
+    assert done["0"]["result"] == "FAIL" and done["0"]["reason"] == "stream refused (403 on playlist)"
+    assert done["1"]["result"] == "PASS"
+    assert "still logged in" in (tmp_path / "run0" / "log.txt").read_text(encoding="utf-8")
+
+
+def test_refused_and_logged_out_stops_without_recording(tmp_path, monkeypatch) -> None:
+    V = check.Verdict
+    done = run_sweep(tmp_path, monkeypatch, [V(False, ["SESSION_EXPIRED"]), V(True, [])], login=False)
+    assert done == {}  # nothing recorded: the item is checked again after the re-login
+    assert "re-login needed" in (tmp_path / "run0" / "log.txt").read_text(encoding="utf-8")
+
+
+def test_three_refused_in_a_row_stops_and_retries_them(tmp_path, monkeypatch) -> None:
+    V = check.Verdict
+    r = V(False, ["SESSION_EXPIRED"])
+    done = run_sweep(tmp_path, monkeypatch, [r, r, r, V(True, [])], login=None)  # My Aha didn't load
+    assert {k: v["result"] for k, v in done.items()} == {"0": "ERROR", "1": "ERROR"}  # "2" not recorded
+    assert sweep.to_check([{"id": i} for i in "0123"], done, 10) == [{"id": i} for i in "0123"]

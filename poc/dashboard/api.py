@@ -33,7 +33,7 @@ import sweep  # noqa: E402
 
 RUNS = check.RUNS
 WEB = Path(__file__).resolve().parent / "web" / "dist"
-EVIDENCE = {"shot.png", "clip.webm", "clip.mp4", "samples.json", "result.json", "ffmpeg.log", "trace.zip"}
+EVIDENCE = {"shot.png", "clip.webm", "clip.mp4", "samples.json", "result.json", "ffmpeg.log", "trace.zip", "log.txt"}
 LABELS = {"real", "false", "unsure"}
 
 app = FastAPI(title="Stream Monitor dashboard", docs_url=None, redoc_url=None)
@@ -136,6 +136,8 @@ def run_record(folder: Path, labels: dict[str, str] | None = None, platform: set
         title = row.get("title", title)
         if row.get("result") == "NOT_AVAILABLE":  # the platform said "not released yet": not a failure
             result, summary = "NOT_AVAILABLE", "Not released yet (platform message), nothing to play"
+        elif result == "BLOCKED" and row.get("result") in ("FAIL", "ERROR"):  # login was checked: this title's stream
+            result, summary = row["result"], str(row.get("reason", summary)).capitalize()
     elif src == "fault":
         fault = _json(folder / "fault.json")
         if isinstance(fault, dict):
@@ -153,6 +155,16 @@ def run_record(folder: Path, labels: dict[str, str] | None = None, platform: set
         "files": sorted(f.name for f in folder.iterdir() if f.name in EVIDENCE),
         "label": (labels or {}).get(folder.name),
     }
+
+
+def run_log(folder: Path, samples: list[dict[str, Any]]) -> list[str]:
+    """The check's step log (log.txt). Older runs have none: rebuilt from their once-a-second readings."""
+    f = folder / "log.txt"
+    if f.exists():
+        return f.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not samples:
+        return []
+    return ["(older run: no step log was saved; these are its once-a-second readings)"] +         [check.sample_line(s) for s in samples if isinstance(s, dict)]
 
 
 def all_runs() -> list[dict[str, Any]]:
@@ -193,9 +205,9 @@ def targets() -> list[dict[str, Any]]:
 
 def incidents(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Same rule as check.update_state: 2 failed runs in a row open an incident, the next PASS closes it.
-    Only platform + sweep runs; NOT_AVAILABLE and BLOCKED (login expired: one account problem, BR-003,
-    not a channel outage) neither fail nor pass."""
-    runs = [r for r in counted(runs) if r["result"] not in ("NOT_AVAILABLE", "BLOCKED")]
+    Only platform + sweep runs; NOT_AVAILABLE, BLOCKED (login expired: one account problem, BR-003,
+    not a channel outage) and MONITOR_ERROR (our side broke) neither fail nor pass."""
+    runs = [r for r in counted(runs) if r["result"] not in ("NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR")]
     out: list[dict[str, Any]] = []
     for name in {r["target"] for r in runs}:
         streak: list[dict[str, Any]] = []
@@ -239,7 +251,7 @@ def status() -> dict[str, Any]:
                 title = next((x.get("title") for x in cat if str(x.get("id")) == name[6:]), None)
             current = {"id": p.name, "target": name, "source": source(p, platform), "title": title or name,
                        "started_at": _started(p.name).isoformat(),  # type: ignore[union-attr]
-                       "elapsed_s": round(time.time() - p.stat().st_ctime)}
+                       "elapsed_s": round(time.time() - p.stat().st_ctime), "log": run_log(p, [])[-15:]}
     paused = (RUNS / "PAUSE").exists()
     since = datetime.fromtimestamp((RUNS / "PAUSE").stat().st_mtime).isoformat() if paused else None
     return {"state": "paused" if paused else "running" if running else "idle",
@@ -306,7 +318,8 @@ def api_run(run_id: str) -> dict[str, Any]:
     rec = run_record(folder, _labels(), titles=titles)
     if not rec:
         raise HTTPException(404, "run not finished or not found")
-    return {**rec, "samples": _json(folder / "samples.json", [])}
+    samples = _json(folder / "samples.json", [])
+    return {**rec, "samples": samples, "log": run_log(folder, samples)}
 
 
 class Label(BaseModel):

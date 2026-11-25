@@ -54,12 +54,12 @@ poc/
   check.py        open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack. Also --login.
   inject.py       (writes fault.json into each fault run folder for the dashboard) 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS): browser-side + local ffmpeg lab streams (normal, video_gap, video_only, audio_only) + session expiry + clean baselines; proves every detector fires
   targets.yaml    what to check; the control stream comes first. kind: hls (hls.js), dash (Shaka + Widevine license_url), page (platform; own login file via `state:`). Platform OK given 2026-11-23 (D-23): myplex-stag, manorama
-  sweep.py        catalogue sweep (aha staging): every movie/episode/trailer/short once, 20 s, PASS/FAIL/NOT_AVAILABLE/ERROR, resumable via runs/sweep/results.jsonl, clips only for FAIL under SWEEP_CLIP_CAP_MB. D-28
+  sweep.py        catalogue sweep (aha staging): every movie/episode/trailer/short once, 20 s, PASS/FAIL/NOT_AVAILABLE/ERROR, resumable via runs/sweep/results.jsonl, clips only for FAIL under SWEEP_CLIP_CAP_MB; a 403 fails only that title if My Aha still shows the plan, logged out or 3 refused in a row stops (D-32). D-28
   tests/          pytest for decide() and the ffmpeg log parser (no browser needed); test_dashboard.py for the dashboard API
   dashboard/      api.py (FastAPI, read-only over runs/: every run with a source label platform/sweep/test/fault; only platform + sweep counted (D-29); Pause + labels only writes) + web/ (React + TypeScript, Vite; same look as the reference mockup). D-24
   Dockerfile, entrypoint.sh   Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example    Slack + session settings. The real .env is never committed.
-  runs/           (generated) evidence per run, state.json, .lock, PAUSE
+  runs/           (generated) evidence per run (log.txt step log ≤ 200 lines, no tokens, D-31; result/samples/shot/clip), state.json, .lock, PAUSE
 ```
 
 ## Commands (run from poc/)

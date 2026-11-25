@@ -38,7 +38,7 @@ cd dashboard/web && npm install && npm run build && cd ../..
 uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # open http://127.0.0.1:8080
 ```
 
-Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Not built yet: live step events + live screenshot (needs check.py changes), "Run now", Playwright traces, network summary (no HAR saved).
+Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Each run page has a **Check log**: every step the check took (page opened, play clicked, one plain line per second, refused requests named playlist / segment / licence, verdict), from the run's `log.txt` (max 200 lines, URLs without tokens, D-31); Live now shows its last 15 lines while a check runs. Not built yet: live screenshot, "Run now", Playwright traces, network summary (no HAR saved).
 
 ## Catalogue sweep (aha staging)
 
@@ -57,7 +57,7 @@ python sweep.py --limit 200 --type movie    # one batch (only after Tech Ops agr
 | NOT_AVAILABLE | the platform says "not released yet" or "coming soon": not a fault |
 | ERROR | the monitor broke (e.g. no play button), not the item |
 
-Results go to `runs/sweep/results.jsonl`; items already there are skipped, so a stopped sweep continues where it left off. It stops on `runs/PAUSE` and on a login expiry. Clips are kept only for FAIL, up to `SWEEP_CLIP_CAP_MB` (default 2000 MB); past that it warns and keeps only the screenshot. At the end it prints PASS/FAIL/NOT_AVAILABLE/ERROR by type and every failed item. The dashboard's **Catalogue** page shows the same results. ERROR items are tried again on the next batch. "Not available" only counts if playback never started (a "Coming soon" label elsewhere on the page can't hide a real FAIL).
+Results go to `runs/sweep/results.jsonl`; items already there are skipped, so a stopped sweep continues where it left off. It stops on `runs/PAUSE`. A refused stream (401/403) fails only that title ("stream refused (403 on licence)") if My Aha still shows the plan; if the saved login is logged out it stops with "re-login needed", and 3 refused titles in a row also stop it (D-32). Clips are kept only for FAIL, up to `SWEEP_CLIP_CAP_MB` (default 2000 MB); past that it warns and keeps only the screenshot. At the end it prints PASS/FAIL/NOT_AVAILABLE/ERROR by type and every failed item. The dashboard's **Catalogue** page shows the same results. ERROR items are tried again on the next batch. "Not available" only counts if playback never started (a "Coming soon" label elsewhere on the page can't hide a real FAIL).
 
 **While a batch runs, scheduled `check.py` runs are skipped** (one stream at a time: the sweep holds `runs/.lock`), so the live channel is not monitored for those ~95 min. Run batches outside the hours you need live monitoring.
 
@@ -203,6 +203,7 @@ Work on a branch and open a pull request into `main`. Don't commit to `main` dir
 
 ## Changelog
 
+- **2026-11-24:** Every check writes a step log `log.txt` (≤ 200 lines, URLs without tokens; a crash is logged too) shown as **Check log** on the dashboard (D-31). Sweep: one title's refused stream is a FAIL naming the request (playlist / segment / licence) after a My Aha login check, not a stop; logged out or 3 refused in a row stops (D-32). 129 tests pass; inject.py 14/14 CAUGHT.
 - **2026-11-24:** Review fixes before push: `--login` saves to a temp file and replaces the session file only at the end (old one kept as `.bak`), so a half-done login never wipes a good session and closing the window before Enter no longer crashes; sweep retries ERROR items and only calls an item "not available" if playback never started; dashboard: login-expired (BLOCKED) runs never open a channel incident, "Not available" runs show a neutral detail page. 114 tests pass.
 - **2026-11-24:** Dashboard shows **all** runs with a Source badge (Platform / Catalogue sweep / Test stream / Fault lab), a Source filter and a Title column on Runs; counts (Overview, Health, Incidents) use Platform + sweep only; sweep "not released yet" = grey Not available; Live now shows any source. `inject.py` now writes `fault.json` into each fault run so the dashboard can tell it apart (older browser-side fault runs show as Test stream). aha target gets `title:`. 112 tests pass. D-29 replaces D-25.
 - **2026-11-24:** Catalogue sweep `poc/sweep.py` + dashboard **Catalogue** page (`GET /api/sweep`): one item at a time, 20 s window, PASS / FAIL / NOT_AVAILABLE / ERROR, resumable, clips only for FAIL under a disk cap, summary by type. First run `--limit 10`: 1 PASS, 9 NOT_AVAILABLE, 0 FAIL. 7 new tests (110 pass). D-28.

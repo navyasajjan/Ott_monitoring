@@ -8,8 +8,10 @@ Each item: open its page, press Start Watching, watch WINDOW_S, judge with check
 Result per item: PASS, FAIL (won't start / buffering / frozen / black / no sound), NOT_AVAILABLE
 ("not released yet" / "coming soon"), or ERROR (the monitor broke, not the item).
 Results: runs/sweep/results.jsonl, one line per item. Items already there are skipped, so a stopped
-sweep continues where it left off. No retry and no Slack (BR-001). Stops on runs/PAUSE, on a login
-expiry (BR-003) and when another check holds the lock. Clips are kept only for FAIL, up to CLIP_CAP_MB.
+sweep continues where it left off. No retry and no Slack (BR-001). Stops on runs/PAUSE and when another
+check holds the lock. A refused stream (401/403) fails only that item, after a check that the saved login
+still works (My Aha shows "Active plan:"); logged out, or REFUSED_STOP refused items in a row, stops the
+sweep: "re-login needed" (BR-003). Clips are kept only for FAIL, up to CLIP_CAP_MB.
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ WINDOW_S = 20  # covers the 15 s start limit, then ~15 s of play for a normal 2-
 CLIP_CAP_MB = int(os.getenv("SWEEP_CLIP_CAP_MB", "2000"))
 PLAY = 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'
 NOT_AVAILABLE = re.compile(r"not released yet|coming soon", re.I)
+LOGGED_IN = "Active plan:"  # shown on /my-aha only when logged in (docs/APP_DISCOVERY_GUIDE.md, logged-in sign)
+REFUSED_STOP = 3  # backup rule: this many refused items in a row = the login is gone, whatever My Aha says
 WORDS = {"NO_START": "won't start", "BUFFERING": "buffering", "FROZEN": "frozen", "BLACK": "black",
          "AUDIO_SILENT": "no sound", "PLAYER_ERROR": "player error", "LIVE_STALLED": "live edge stuck"}
 
@@ -77,6 +81,8 @@ def classify(v: check.Verdict, notice: bool) -> tuple[str, str]:
     could also be a 'Coming soon' label elsewhere on the page, which must not hide a real FAIL."""
     if notice and v.stats.get("start_s") is None and not v.ok:
         return "NOT_AVAILABLE", "not released yet"
+    if "SESSION_EXPIRED" in v.reasons:  # only reached when the login was confirmed fine: this title's stream
+        return "FAIL", f"stream refused ({', '.join(v.stats.get('refused') or ['401/403'])})"
     if any(r.startswith("MONITOR_ERROR") for r in v.reasons):
         return "ERROR", "monitor error: " + v.reasons[0].partition(":")[2]
     if v.ok:
@@ -141,14 +147,40 @@ async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any]) -> tup
     try:
         v, out = await check.check_once(pw, target, watch)
     except Exception as e:  # monitor-side crash (e.g. no play button): never an item verdict on its own
-        v, out = check.Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), None
-        for d in check.RUNS.glob(f"*_sweep-{item['id']}"):
-            if not (d / "result.json").exists():
-                shutil.rmtree(d / "pwvideo", ignore_errors=True)
-                out = d
+        v = check.Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"])
+        out = max(check.RUNS.glob(f"*_sweep-{item['id']}"), default=None)  # check_once logged the error there
+        if out:
+            shutil.rmtree(out / "pwvideo", ignore_errors=True)
     for t in tasks:
         t.cancel()
     return v, out, bool(seen)
+
+
+async def logged_in(pw: Any, base: dict[str, Any]) -> bool | None:
+    """Is the saved login still good? Opens My Aha once with it. True: "Active plan:" shown. False: page
+    loaded without it (logged out). None: My Aha did not load, so we can't tell."""
+    browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"), headless=True)
+    try:
+        ctx = await browser.new_context(storage_state=str(check.ROOT / check.state_path(base)))
+        page = await ctx.new_page()
+        try:
+            await page.goto(urljoin(base["login_url"], "/my-aha"), wait_until="domcontentloaded")
+        except Exception:
+            return None
+        try:
+            await page.get_by_text(LOGGED_IN).first.wait_for(timeout=15_000)
+            return True
+        except Exception:
+            return False
+    finally:
+        await browser.close()
+
+
+def note(out: Path | None, line: str) -> None:
+    """Add a sweep line to the item's log.txt (shown on the dashboard)."""
+    if out and (out / "log.txt").exists():
+        with (out / "log.txt").open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')}  {line}\n")
 
 
 async def main(limit: int, types: tuple[str, ...]) -> int:
@@ -161,10 +193,12 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
     items = order(json.loads(CATALOG.read_text(encoding="utf-8")), types)
     done = load_done()
     todo = to_check(items, done, limit)
-    print(f"{len(done)} of {len(items)} already checked; checking {len(todo)} now ({WINDOW_S} s each, one at a time).")
+    checked = sum(str(x["id"]) in done for x in items)
+    print(f"{checked} of {len(items)} already checked; checking {len(todo)} now ({WINDOW_S} s each, one at a time).")
     SWEEP.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
     cap_warned = False
+    streak: list[dict[str, Any]] = []  # refused items in a row
     async with async_playwright() as pw:
         for i, item in enumerate(todo, 1):
             if check.PAUSE_FILE.exists():
@@ -172,9 +206,23 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
                 break
             os.utime(check.LOCK_FILE)  # a sweep outlives the 30-min stale-lock rule: keep the lock fresh
             v, out, notice = await check_item(pw, base, item)
-            if "SESSION_EXPIRED" in v.reasons:
-                print(f"Login expired at item {item['id']}: stopping (not recorded). Re-run check.py --login {TARGET}")
-                break
+            if "SESSION_EXPIRED" in v.reasons:  # stream refused: one bad title, or the login is gone?
+                login = await logged_in(pw, base)
+                note(out, {True: "login check after the refusal: still logged in (My Aha shows the plan)",
+                           False: "login check after the refusal: LOGGED OUT, re-login needed",
+                           None: "login check after the refusal: My Aha did not load, can't tell"}[login])
+                if login is False:
+                    print(f"Refused at '{item['title']}' and the saved login is logged out: stopping (not recorded). "
+                          f"Re-login needed: python check.py --login {TARGET}")
+                    break
+                if len(streak) + 1 >= REFUSED_STOP:
+                    for r in streak:  # these may have been the login too: check them again next time
+                        with RESULTS.open("a", encoding="utf-8") as f:
+                            f.write(json.dumps({**r, "result": "ERROR", "reason": "refused in a row: retry"},
+                                               ensure_ascii=False) + "\n")
+                    print(f"{REFUSED_STOP} refused in a row (last: '{item['title']}'): stopping. The last "
+                          f"{REFUSED_STOP} are retried next run. Re-login may be needed: python check.py --login {TARGET}")
+                    break
             result, reason = classify(v, notice)
             kept = tidy(out, result) if out else False
             if result == "FAIL" and not kept and not cap_warned:
@@ -187,6 +235,7 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
             with RESULTS.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             rows.append(row)
+            streak = streak + [row] if "SESSION_EXPIRED" in v.reasons else []
             print(f"[{i}/{len(todo)}] {result:<13} {item['type']:<10} {item['title'][:40]:<40} {reason}")
     print("\n" + report(rows, len(items), len(load_done())))
     return sum(r["result"] in ("FAIL", "ERROR") for r in rows)

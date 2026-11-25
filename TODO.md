@@ -28,6 +28,10 @@
 - [ ] Sweep holds the lock for a whole batch, so cron live checks skip for ~95 min per 200 items: run batches outside live-monitoring hours, or later let cron checks run between items
 - [ ] Sweep: FAIL path and clip cap only tested in unit tests (no real FAIL yet); check the first real FAIL's clip
 - [ ] Investigate healthy-set false FAILs (5 / 100, gate ≤ 1)
+- [x] Step log `log.txt` per check, shown on the dashboard (D-31)
+- [x] Sweep: a refused stream fails one title after a login check, no longer stops the batch (D-32)
+- [ ] Movie batch 1 (D-30): finish, report every movie by name, **user reviews** before batch 2
+- [ ] Re-run `inject.py` after the log-format tweak (detector numbers rounded), then commit + push the D-30–D-32 work
 
 ## Real platform (README "Monitoring the real platform")
 - [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login

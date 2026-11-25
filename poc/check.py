@@ -38,6 +38,7 @@ VIEW_W, VIEW_H = 1280, 720
 HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
 MEDIA_URL = re.compile(r"\.(m3u8|mpd|ts|m4s|aac|m4a)(\?|$)|licen[cs]e|widevine", re.I)  # errors worth keeping
 TEST_KINDS = ("hls", "dash")  # public test streams played in our local page; anything else is a platform page
+LOG_MAX_LINES = 200  # log.txt per run
 
 # Thresholds (PRD-02). Change them only together with tests/test_decide.py.
 START_TIMEOUT_S = 15
@@ -303,9 +304,36 @@ async def detect(clip: Path, rect: dict[str, float], skip: float,
 
 
 async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | None = None) -> tuple[Verdict, Path]:
-    """Open one target, watch it for window_s, and decide. Evidence goes to runs/<time>_<name>/."""
+    """Open one target, watch it for window_s, and decide. Evidence goes to runs/<time>_<name>/, with
+    log.txt: one line per step, kept up to date while the check runs (the dashboard shows it)."""
     out = RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
+    log: list[str] = []
+
+    def say(msg: str) -> None:
+        log.append(f"{time.strftime('%H:%M:%S')}  {scrub(msg)}")
+        write_log(out / "log.txt", log)
+
+    say(f"check {target['name']} ({target['kind']}{', live' if target.get('live') else ''}), "
+        f"watching {target['window_s']} s")
+    try:
+        v = await _watch(pw, target, fault, out, say)
+    except BaseException as e:  # a crash still leaves a log and a result, so the dashboard can show it
+        for line in (f"monitor error: {type(e).__name__}: {e}".splitlines() or [""])[:8]:
+            say(line)
+        (out / "result.json").write_text(json.dumps(asdict(Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]))),
+                                         encoding="utf-8")
+        raise
+    say(f"verdict: {'PASS' if v.ok else 'FAIL ' + ', '.join(v.reasons)}"
+        + (f" (suspect: {', '.join(v.stats['suspect'])})" if v.stats.get("suspect") else ""))
+    if not v.ok:
+        say(summary(v))
+    return v, out
+
+
+async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
+                 say: Callable[[str], None]) -> Verdict:
+    """check_once's work: play, sample once a second, run the detectors, decide."""
     capture = linux_capture()
     state = state_path(target)
 
@@ -325,8 +353,12 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     )
     page = await ctx.new_page()
     net_errors: list[str] = []
-    page.on("response", lambda r: net_errors.append(f"{r.status} {clean_url(r.url)}")
-            if r.status >= 400 and MEDIA_URL.search(r.url) else None)
+
+    def on_response(r: Any) -> None:
+        if r.status >= 400 and MEDIA_URL.search(r.url):
+            net_errors.append(f"{r.status} {request_kind(r.url)} {clean_url(r.url)}")
+            say(f"HTTP {r.status} on {request_kind(r.url)}: {r.url}")
+    page.on("response", on_response)
 
     samples: list[dict[str, Any]] = []
     rec: asyncio.Task[str] | None = None
@@ -339,15 +371,22 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
                     SHAKA_HTML.replace("__CFG__", json.dumps({"url": target["url"],
                                                               "license_url": target.get("license_url")})))
             await page.route(HARNESS_URL, lambda r: r.fulfill(content_type="text/html", body=html))
+            say(f"open local test player for {target['url']}")
             await page.goto(HARNESS_URL)
         else:
+            say(f"open {target['url']}" + (" (saved login)" if needs_login(target) else ""))
             await page.goto(target["url"], wait_until="domcontentloaded")
+            say("page loaded")
             for sel in target.get("dismiss_selectors", []):
                 if await page.locator(sel).is_visible():
                     await page.locator(sel).click()
+                    say(f"closed popup {sel}")
             if target.get("play_selector"):
+                say("click the play button")
                 await page.locator(target["play_selector"]).click(timeout=10_000)
+                say("play button clicked")
 
+        say("recording screen + audio (ffmpeg)" if capture else "recording video only (Playwright, no audio check)")
         if capture:  # screen + audio, same 1280x720 Xvfb display Chrome is drawing on
             rec = asyncio.create_task(run(
                 "ffmpeg", "-y", "-hide_banner", "-f", "x11grab", "-video_size", f"{VIEW_W}x{VIEW_H}",
@@ -361,12 +400,14 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
             s = await page.evaluate(SAMPLE_JS) or {}
             s["ts"] = round(time.monotonic() - t0, 2)
             samples.append(s)
+            say(sample_line(s))
             if fault and not fired and (s.get("t") or 0) > 0:
                 fired = True
                 await fault(page, "playing")
             await asyncio.sleep(max(0.0, 1 - (time.monotonic() - t0 - s["ts"])))  # sampling interval
 
         await page.screenshot(path=str(out / "shot.png"))
+        say("screenshot saved, browser closing")
         raw = await page.evaluate(RECT_JS)
     finally:
         await ctx.close()
@@ -384,12 +425,21 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     # Only judge black/silence from the first frame on (loading spinners are not outages).
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), clip_t0)
     skip = max(0.0, started - clip_t0 + target.get("skip_s", 0))
+    say(f"playback started at {started:.1f} s" if any((s.get("t") or 0) > 0 for s in samples)
+        else "playback never started")
     black, silence, still, dark = await detect(clip, rect, skip, has_audio)
+    def secs(x: Any) -> str:
+        return f"{x:.1f} s" if isinstance(x, (int, float)) else "not checked"
+    say(f"picture/sound checks (ffmpeg): black {secs(black)}, silence {secs(silence)}, "
+        f"still picture {secs(still)}, dark {secs(dark)}")
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
                skip_s=target.get("skip_s", 0), freeze_s=still, dark_s=dark,
                auth_errors=sum(e.split()[0] in ("401", "403") for e in net_errors) if needs_login(target) else 0)
     if net_errors:
         v.stats["net_errors"] = net_errors[:5]
+    refused = sorted({f"{e.split()[0]} on {e.split()[1]}" for e in net_errors if e.split()[0] in ("401", "403")})
+    if refused:
+        v.stats["refused"] = refused  # e.g. ["403 on licence"]: which request the server refused
     if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):
         v.stats["drm"] = drm  # e.g. com.widevine.alpha: proof the licence path ran
     (out / "samples.json").write_text(json.dumps(samples, indent=1), encoding="utf-8")
@@ -399,7 +449,7 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
         (out / "clip.mp4").unlink(missing_ok=True)
     elif not rec:
         shutil.move(str(clip), out / "clip.webm")
-    return v, out
+    return v
 
 
 async def check_target(pw: Playwright, target: dict[str, Any]) -> tuple[Verdict, Path]:
@@ -452,8 +502,45 @@ def _slack_api(method: str, token: str, payload: dict[str, Any], form: bool = Fa
 
 
 def clean_url(url: str) -> str:
-    """URL for evidence and alerts: no query string (signed tokens live there, BR-1101), max 120 chars."""
-    return url.split("?", 1)[0][:120]
+    """URL for evidence, logs and alerts: no query string or fragment (signed tokens live there, BR-1101),
+    path parts that look like tokens (contain = or ~, or 40+ token characters) replaced by *, max 120 chars."""
+    path = url.split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"(?<=/)(?:[^/]*[=~][^/]*|[A-Za-z0-9_\-]{40,})(?=/|$)", "*", path)[:120]
+
+
+def scrub(text: str) -> str:
+    """Every URL in a free-text line (log, error message) made safe with clean_url."""
+    return re.sub(r"https?://[^\s'\"<>)]+", lambda m: clean_url(m.group()), text)
+
+
+def request_kind(url: str) -> str:
+    """Which media request it was: licence (DRM), playlist (manifest) or segment."""
+    path = url.split("?", 1)[0]
+    if re.search(r"licen[cs]e|widevine|drm", path, re.I):
+        return "licence"
+    return "playlist" if re.search(r"\.(m3u8|mpd)$", path, re.I) else "segment"
+
+
+def sample_line(s: dict[str, Any]) -> str:
+    """One once-a-second reading in plain words, for log.txt."""
+    if s.get("t") is None:
+        return f"{s.get('ts', 0):5.1f} s  no video on the page yet"
+    frames = s.get("pf") if s.get("pf") is not None else s.get("frames")
+    bits = [f"video at {s['t']:.1f} s", f"frames shown {frames}", f"ready {s.get('rs')}"]
+    if s.get("ab") is not None:
+        bits.append(f"audio {s['ab'] // 1000} KB")
+    if s.get("paused"):
+        bits.append("paused")
+    if s.get("err"):
+        bits.append(f"error {s['err']}")
+    return f"{s.get('ts', 0):5.1f} s  " + ", ".join(bits)
+
+
+def write_log(path: Path, lines: list[str], cap: int = LOG_MAX_LINES) -> None:
+    """log.txt, at most cap lines: the start and the last 20 lines (the verdict) are always kept."""
+    if len(lines) > cap:
+        lines = lines[:cap - 21] + [f"... {len(lines) - cap + 1} lines cut (log cap {cap}) ..."] + lines[-20:]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def summary(v: Verdict) -> str:
@@ -469,7 +556,7 @@ def summary(v: Verdict) -> str:
         "BLACK": lambda: f"Black and not moving for {st.get('black_s', 0):.1f} s (limit {BLACK_S} s)",
         "AUDIO_SILENT": lambda: ("No audio decoded: the stream has no audio track" if st.get("audio_bytes") == 0
                                  else f"Silent for {st.get('silence_s') or 0:.1f} s of the window"),
-        "SESSION_EXPIRED": lambda: "Login expired: media requests refused (401/403). Re-run check.py --login",
+        "SESSION_EXPIRED": lambda: "Media requests refused (401/403): the login may have expired (re-run check.py --login) or this stream is blocked",
     }
     out = []
     for r in v.reasons:
