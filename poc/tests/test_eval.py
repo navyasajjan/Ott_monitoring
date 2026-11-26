@@ -64,7 +64,7 @@ def test_eval_alert_is_sent_before_the_run_folder_is_cleaned(monkeypatch, tmp_pa
         yield None
 
     monkeypatch.setattr(check, "RUNS", tmp_path)
-    monkeypatch.setattr(check, "load_targets", lambda: [{"name": "control"}, {"name": "drm"}])
+    monkeypatch.setattr(check, "load_targets", lambda: [{"name": "control", "source": "test"}, {"name": "drm", "source": "test"}])
     monkeypatch.setattr(check, "check_once", fake_check)
     monkeypatch.setattr(check, "slack", lambda text, ev=None: sent.append((text, ev is not None and ev.exists())))
     monkeypatch.setattr(playwright.async_api, "async_playwright", fake_pw)

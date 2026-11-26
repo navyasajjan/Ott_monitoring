@@ -9,6 +9,7 @@ Usage:
 Faults are injected in the browser only (page.route / page.evaluate), or in our own
 local lab stream (live_*: ffmpeg writes a rolling live HLS into runs/lab-live/, served to
 the player by page.route). Nothing is changed on the platform. Exit code 1 if any fault is missed.
+Only targets marked source: lab / test are ever used; platform targets are refused (P0-3, BR-1502).
 """
 
 from __future__ import annotations
@@ -188,6 +189,26 @@ FAULTS = {
 }
 
 
+SAFE_SOURCES = ("lab", "test")  # BR-1502: never inject faults or repeat runs on a platform target
+
+
+def allowed(target: dict[str, Any]) -> bool:
+    """Allowlist (P0-3): only targets marked `source: lab` or `source: test` in targets.yaml.
+    A target without a source (every platform page) is refused, so a new platform entry is safe by default."""
+    return target.get("source") in SAFE_SOURCES
+
+
+def pick_target(targets: list[dict[str, Any]], name: str | None) -> dict[str, Any]:
+    """The stream faults run against (default: the control stream). Exits if it is not allowed."""
+    target = next((t for t in targets if t["name"] == name), None) if name else targets[0]
+    if target is None:
+        raise SystemExit(f"Unknown target: {name}")
+    if not allowed(target):
+        raise SystemExit(f"Refused: {target['name']} is not a lab/test stream (source: lab or test). "
+                         "inject.py never runs on platform targets (BR-1502).")
+    return target
+
+
 def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """PRD-07 numbers from eval rows (pure, unit tested).
 
@@ -226,12 +247,12 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
     from playwright.async_api import async_playwright
 
     targets = check.load_targets()
-    target = next(t for t in targets if t["name"] == target_name) if target_name else targets[0]
+    target = pick_target(targets, target_name)
     lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL, "auth": "required",
-           "window_s": LAB_WINDOW_S, "skip_s": 0}
+           "window_s": LAB_WINDOW_S, "skip_s": 0, "source": "lab"}
     evaluating = repeat > 1 or healthy > 0
     plan = [n for _ in range(repeat) for n in names]
-    hnames = [n for n, (_, e, _) in FAULTS.items() if e is None] + [f"target:{t['name']}" for t in targets]
+    hnames = [n for n, (_, e, _) in FAULTS.items() if e is None] + [f"target:{t['name']}" for t in targets if allowed(t)]
     plan += [n for _ in range(healthy) for n in hnames]
     report = check.RUNS / "eval" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
     rows: list[dict[str, Any]] = []

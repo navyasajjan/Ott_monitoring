@@ -3,6 +3,8 @@
 # kind: hls  -> url is a raw .m3u8; check.py plays it in a local hls.js page (public test streams)
 # kind: dash -> url is a .mpd (or .m3u8) played in a local Shaka Player page; license_url = Widevine licence server
 # kind: page -> url is the platform's web player page; play_selector is clicked if set
+# source: test -> a public test stream. Only source: test (and inject.py's own lab stream, source: lab)
+#                 may get fault injection or repeated eval runs. No source = refused (P0-3, BR-1502).
 #
 # The control stream runs first. If it fails, the monitor itself is broken
 # (VM, network, Chrome), so channel checks are skipped and one MONITOR_ERROR alert is sent.
@@ -14,11 +16,13 @@ defaults:
 
 targets:
   - name: control-apple-bipbop
+    source: test
     control: true
     kind: hls
     url: https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
 
   - name: apple-bipbop-16x9
+    source: test
     kind: hls
     url: https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8
 
@@ -32,6 +36,7 @@ targets:
   # Widevine DRM test stream (Google's public Shaka demo asset + its public test licence server).
   # Proves DRM plays in real Chrome; the result shows stats.drm = com.widevine.alpha.
   - name: shaka-angel-one-widevine
+    source: test
     kind: dash
     url: https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd
     license_url: https://cwip-shaka-proxy.appspot.com/no_auth
