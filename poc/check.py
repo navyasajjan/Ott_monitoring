@@ -43,6 +43,7 @@ LOG_MAX_LINES = 200  # log.txt per run
 
 # Thresholds (PRD-02). Change them only together with tests/test_decide.py.
 START_TIMEOUT_S = 15
+PLAY_WAIT_S = 20  # aha play button: 16 of 210 sweep titles timed out at 10 s (P0-2, PRD-15)
 STALL_MAX_S = 3
 STALL_MAX_RATIO = 0.05
 MOVING_S = 0.05  # currentTime must advance more than this between 1 s samples to count as playing
@@ -448,7 +449,7 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
                     say(f"closed popup {sel}")
             if target.get("play_selector"):
                 say("click the play button")
-                await page.locator(target["play_selector"]).click(timeout=10_000)
+                await page.locator(target["play_selector"]).click(timeout=PLAY_WAIT_S * 1000)
                 say("play button clicked")
 
         say("recording screen + audio (ffmpeg)" if capture else "recording video only (Playwright, no audio check)")
