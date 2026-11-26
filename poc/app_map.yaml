@@ -1,0 +1,22 @@
+# aha staging (myplex-stag) app map: every selector and text pattern the code uses for this app.
+# Code reads this file and never hard-codes them. Source: docs/APP_DISCOVERY_GUIDE.md, live look 2026-11-26 (P0-4).
+# When the app changes, fix the value here; a missing one gives SELECTOR_BROKEN / ERROR, never FAIL.
+
+# --- detail page and login (sweep.py)
+play_button: 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'  # label flips after a first view
+not_available: 'not released yet|coming soon'   # regex, case-insensitive: "not meant to play yet", not a failure
+logged_in: 'Active plan:'                       # shown on /my-aha only when logged in
+logged_out: 'Create your aha experience'        # logged-out picker; a slow page shows neither
+
+# --- player (player_api.py)
+# Player library: video.js 8. VOD = dash.js 5.1.1 (DASH) at player._dashPlayer; live = video.js VHS (HLS) at
+# player.tech().vhs. Both are private fields: player_api.py is the only code that touches them.
+player_container: '.video-js'                   # element.player = the video.js player
+audio_subs_button: 'Audio & Subtitles'          # button, by accessible name (hover the player first)
+quality_button: 'Quality'                       # button, by accessible name
+audio_panel: 'div:has(> div:text-is("Audio"))'          # seen on live 2026-11-26
+subs_panel: 'div:has(> div:text-is("Subtitles"))'       # not seen yet (live Tv9 has no subtitles): unverified
+quality_panel: 'div:has(> div:text-is("Video Quality"))'  # options: Auto, High/Medium/Low "Up to 1080p/720p/480p"
+panel_close: 'button:has(img[alt="Close Settings"]), img[alt="closeButton"]'  # closes the panel, not the player
+menu_empty_texts: ['No audio tracks available', 'Recommended', 'Off']  # menu lines that are not a track
+quality_height: 'Up to (\d+)p'                  # regex: the height a quality option promises

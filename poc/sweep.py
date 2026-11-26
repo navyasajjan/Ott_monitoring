@@ -31,6 +31,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 import check
+import player_api
 
 CATALOG = check.RUNS / "catalog-myplex.json"
 SWEEP = check.RUNS / "sweep"
@@ -39,10 +40,10 @@ TARGET = "myplex-stag"  # login file + site come from this targets.yaml entry
 TYPES = ("movie", "tvEpisode", "trailer", "shortVideo")
 WINDOW_S = 20  # covers the 15 s start limit, then ~15 s of play for a normal 2-5 s start
 CLIP_CAP_MB = int(os.getenv("SWEEP_CLIP_CAP_MB", "2000"))
-PLAY = 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'
-NOT_AVAILABLE = re.compile(r"not released yet|coming soon", re.I)
-LOGGED_IN = "Active plan:"  # shown on /my-aha only when logged in (docs/APP_DISCOVERY_GUIDE.md, logged-in sign)
-LOGGED_OUT = "Create your aha experience"  # logged-out picker (same guide); a slow page shows neither
+APP = player_api.load_app_map()  # selectors and texts live in app_map.yaml, not in code
+PLAY = APP["play_button"]
+NOT_AVAILABLE = re.compile(APP["not_available"], re.I)
+LOGGED_IN, LOGGED_OUT = APP["logged_in"], APP["logged_out"]  # a slow My Aha page shows neither
 REFUSED_STOP = 3  # backup rule: this many refused items in a row = the login is gone, whatever My Aha says
 WORDS = {"NO_START": "won't start", "BUFFERING": "buffering", "FROZEN": "frozen", "BLACK": "black",
          "AUDIO_SILENT": "no sound", "PLAYER_ERROR": "player error", "LIVE_STALLED": "live edge stuck"}
