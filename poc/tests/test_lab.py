@@ -46,3 +46,22 @@ def streams_in_first_segment() -> set[str]:
 def test_lab_variants_have_the_right_tracks(variant: str, expected: set[str]) -> None:
     with inject.live_source(variant):
         assert streams_in_first_segment() == expected
+
+
+def test_lab_file_waits_out_the_playlist_swap(tmp_path: Path) -> None:
+    """ffmpeg's temp-file rename leaves live.m3u8 missing for a moment: serve it once it is back, not 404."""
+    import asyncio
+
+    f = tmp_path / "live.m3u8"
+
+    async def swap() -> bytes | None:
+        async def put_back() -> None:
+            await asyncio.sleep(0.15)
+            f.write_bytes(b"#EXTM3U")
+        task = asyncio.create_task(put_back())
+        body = await inject.read_lab_file(f)
+        await task
+        return body
+
+    assert asyncio.run(swap()) == b"#EXTM3U"
+    assert asyncio.run(inject.read_lab_file(tmp_path / "gone.ts")) is None   # really deleted: 404

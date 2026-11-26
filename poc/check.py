@@ -36,6 +36,7 @@ LOCK_FILE = RUNS / ".lock"
 PAUSE_FILE = RUNS / "PAUSE"
 VIEW_W, VIEW_H = 1280, 720
 HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
+SEGMENT_URL = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)  # media segments (stall notes, faults)
 MEDIA_URL = re.compile(r"\.(m3u8|mpd|ts|m4s|aac|m4a)(\?|$)|licen[cs]e|widevine", re.I)  # errors worth keeping
 TEST_KINDS = ("hls", "dash")  # public test streams played in our local page; anything else is a platform page
 LOG_MAX_LINES = 200  # log.txt per run
@@ -44,6 +45,8 @@ LOG_MAX_LINES = 200  # log.txt per run
 START_TIMEOUT_S = 15
 STALL_MAX_S = 3
 STALL_MAX_RATIO = 0.05
+MOVING_S = 0.05  # currentTime must advance more than this between 1 s samples to count as playing
+LOW_BUFFER_S = 0.5  # stall note: less buffered ahead than this = the player is waiting for data
 FROZEN_S = 4
 LIVE_FLAT_S = 20
 BLACK_S = 4
@@ -94,6 +97,10 @@ SAMPLE_JS = """() => {
     frames: q.totalVideoFrames ?? null, pf: v.__rvfc ? v.__rvfc.n : null,
     ab: v.webkitAudioDecodedByteCount ?? null,
     h: v.videoHeight, drm: window.__drm || null,
+    // end of the buffered range the video is in (a later range past a gap doesn't help it play)
+    be: v.buffered.length ? [...Array(v.buffered.length).keys()].map(i => [v.buffered.start(i), v.buffered.end(i)])
+          .filter(([a, b]) => a <= v.currentTime + 0.1 && v.currentTime <= b).map(([, b]) => b)[0] ?? v.currentTime
+        : null,
   };
 }"""
 
@@ -144,6 +151,46 @@ def frame_count(s: dict[str, Any]) -> int | None:
     return s["pf"] if s.get("pf") is not None else s.get("frames")
 
 
+def stall_notes(samples: list[dict[str, Any]], segs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One note per stall (video time stuck after it had started, not paused): where the video was, how
+    far it was buffered, and the segment request the player was waiting for (asked at / done at / bytes),
+    so a network stall can be told apart from a player or our-side stall (P0-1). Pure function.
+
+    segs: media segment requests in order, {"file", "start", "end", "bytes"}, times in seconds like ts.
+    """
+    notes: list[dict[str, Any]] = []
+    stalled = False
+    for prev, s in zip(samples, samples[1:]):
+        flat = ((prev.get("t") or 0) > 0 and s.get("t") is not None and not s.get("paused")
+                and not s.get("ended") and s["t"] - prev["t"] <= MOVING_S)
+        if flat and not stalled:
+            ts = s["ts"]
+            loading = [r for r in segs if r["start"] <= ts and (r["end"] is None or r["end"] > ts)]
+            seg = loading[-1] if loading else next((r for r in segs if r["start"] > ts), None)  # newest open
+            ahead = round(s["be"] - s["t"], 2) if s.get("be") is not None else None
+            if ahead is not None and ahead >= LOW_BUFFER_S:
+                cause = "player or our side (video buffered but not playing)"
+            elif loading:
+                cause = "network (buffer empty, segment still downloading)"
+            else:
+                cause = ("player or source (buffer empty, no segment request in flight: the player did not ask, "
+                         "or a live playlist had nothing new)")
+            notes.append({"ts": ts, "t": round(s["t"], 2), "buffered_end": s.get("be"), "ahead_s": ahead,
+                          "segment": dict(seg) if seg else None, "cause": cause})
+        stalled = flat
+    return notes
+
+
+def stall_line(n: dict[str, Any]) -> str:
+    """A stall note in plain words, for log.txt."""
+    seg = n["segment"]
+    asked = (f"segment {seg['file']} asked at {seg['start']:.1f} s, "
+             + (f"done at {seg['end']:.1f} s" if seg["end"] is not None else "never finished")
+             + (f", {seg['bytes'] // 1000} KB" if seg.get("bytes") else "")) if seg else "no segment request"
+    buffered = f"buffered to {n['buffered_end']:.1f} s" if n["buffered_end"] is not None else "buffer unknown"
+    return f"stall at {n['ts']:.1f} s: video at {n['t']:.1f} s, {buffered}; {asked} -> {n['cause']}"
+
+
 def decide(
     samples: list[dict[str, Any]],
     black_s: float,
@@ -189,7 +236,7 @@ def decide(
         last_move = last_frame = last_edge = prev["ts"]
         for s in watched[1:]:
             dt = s["ts"] - prev["ts"]
-            moving = s["t"] - prev["t"] > 0.05
+            moving = s["t"] - prev["t"] > MOVING_S
             if moving or s["paused"] or s["ended"]:
                 last_move = s["ts"]
             else:
@@ -352,17 +399,35 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         record_video_size={"width": VIEW_W, "height": VIEW_H},
     )
     page = await ctx.new_page()
+    t0 = time.monotonic()
     net_errors: list[str] = []
+    segs: list[dict[str, Any]] = []  # segment requests the app made itself (listen only), for stall notes
+    open_segs: dict[Any, dict[str, Any]] = {}
+
+    def on_request(r: Any) -> None:
+        if SEGMENT_URL.search(r.url):
+            seg = {"file": clean_url(r.url).rsplit("/", 1)[-1], "start": round(time.monotonic() - t0, 2),
+                   "end": None, "bytes": None}
+            open_segs[r] = seg
+            segs.append(seg)
+
+    async def on_done(r: Any) -> None:
+        if seg := open_segs.pop(r, None):
+            seg["end"] = round(time.monotonic() - t0, 2)
+            with contextlib.suppress(Exception):  # failed request or browser already closing: size unknown
+                seg["bytes"] = (await r.sizes())["responseBodySize"]
 
     def on_response(r: Any) -> None:
         if r.status >= 400 and MEDIA_URL.search(r.url):
             net_errors.append(f"{r.status} {request_kind(r.url)} {clean_url(r.url)}")
             say(f"HTTP {r.status} on {request_kind(r.url)}: {r.url}")
     page.on("response", on_response)
+    page.on("request", on_request)
+    page.on("requestfinished", on_done)
+    page.on("requestfailed", on_done)
 
     samples: list[dict[str, Any]] = []
     rec: asyncio.Task[str] | None = None
-    t0 = time.monotonic()
     try:
         if fault:
             await fault(page, "setup")
@@ -435,6 +500,11 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
                skip_s=target.get("skip_s", 0), freeze_s=still, dark_s=dark,
                auth_errors=sum(e.split()[0] in ("401", "403") for e in net_errors) if needs_login(target) else 0)
+    stalls = stall_notes(samples, segs)
+    for n in stalls:
+        say(stall_line(n))
+    if stalls:
+        v.stats["stalls"] = stalls[:5]
     if net_errors:
         v.stats["net_errors"] = net_errors[:5]
     refused = sorted({f"{e.split()[0]} on {e.split()[1]}" for e in net_errors if e.split()[0] in ("401", "403")})

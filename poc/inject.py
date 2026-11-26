@@ -5,11 +5,15 @@ Usage:
     python inject.py --fault black_stream  # one fault
     python inject.py --alert               # also post each result to Slack, tagged [FAULT TEST]
     python inject.py --repeat 20 --healthy 15   # PRD-07 eval: catch rate, false alerts, detection time
+    python inject.py --healthy 25               # 100 clean runs on the local lab stream (4 cases x 25)
+    python inject.py --real 10                  # public test streams (Apple, Shaka) as a real-world check
+    (with --healthy / --real, every fault row also runs once first, unless --fault picks some)
+
+Only targets marked source: lab / test are ever used; platform targets are refused (P0-3, BR-1502).
 
 Faults are injected in the browser only (page.route / page.evaluate), or in our own
 local lab stream (live_*: ffmpeg writes a rolling live HLS into runs/lab-live/, served to
 the player by page.route). Nothing is changed on the platform. Exit code 1 if any fault is missed.
-Only targets marked source: lab / test are ever used; platform targets are refused (P0-3, BR-1502).
 """
 
 from __future__ import annotations
@@ -25,14 +29,13 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import check
 
 if TYPE_CHECKING:
     from playwright.async_api import Page, Route
-
-SEGMENT = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)
 
 # --------------------------------------------------------------------------- local live lab
 
@@ -41,6 +44,7 @@ LAB_URL = "https://monitor.local/lab/live.m3u8"
 LAB_WINDOW_S = 30  # the stall starts at first frame, so give LIVE_FLAT_S (20 s) room to show
 LAB: dict[str, subprocess.Popen[bytes]] = {}  # the running source, so a hook can kill it
 LAB_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t"}
+LAB_READ_WAIT_S = 0.5  # ffmpeg swaps live.m3u8 by temp file + rename: on Windows it is briefly missing or locked
 
 
 VIDEO = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25"]
@@ -92,16 +96,27 @@ def live_source(variant: str = "normal") -> Iterator[subprocess.Popen[bytes]]:
         LAB.pop("proc", None)
 
 
+async def read_lab_file(f: Path) -> bytes | None:
+    """One of our own lab files, waiting out ffmpeg's playlist swap. None if it is really gone (an old
+    segment ffmpeg deleted). Without the wait the player got a 404 on its own playlist (false FAIL)."""
+    for _ in range(10):
+        with contextlib.suppress(OSError):
+            return f.read_bytes()
+        await asyncio.sleep(LAB_READ_WAIT_S / 10)
+    return None
+
+
 async def serve_lab(page: Page) -> None:
     """Answer the player's requests for LAB_URL and its segments from LAB_DIR."""
 
     async def handler(route: Route) -> None:
         f = LAB_DIR / route.request.url.split("?")[0].rsplit("/", 1)[-1]
-        if f.is_file():
-            await route.fulfill(body=f.read_bytes(), content_type=LAB_TYPES.get(f.suffix, "application/octet-stream"),
-                               headers={"Cache-Control": "no-store"})
-        else:
+        body = await read_lab_file(f)
+        if body is None:
             await route.fulfill(status=404)
+        else:
+            await route.fulfill(body=body, content_type=LAB_TYPES.get(f.suffix, "application/octet-stream"),
+                                headers={"Cache-Control": "no-store"})
 
     await page.route(re.compile(r"//monitor\.local/lab/"), handler)
 
@@ -125,7 +140,7 @@ async def delay_segments(page: Page, phase: str) -> None:
             await route.continue_()
 
     if phase == "playing":
-        await page.route(SEGMENT, slow)
+        await page.route(check.SEGMENT_URL, slow)
 
 
 async def mute_audio(page: Page, phase: str) -> None:
@@ -209,12 +224,25 @@ def pick_target(targets: list[dict[str, Any]], name: str | None) -> dict[str, An
     return target
 
 
+def healthy_rate(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Raw false FAILs per 100 checks, and false alerts = a case failing 2 runs in a row (DOWN after 2)."""
+    false_fails = sum(not r["caught"] for r in rows)
+    false_alerts, streak = 0, {}
+    for r in rows:  # rows are in run order; a case's runs are one round apart, like cron runs
+        streak[r["case"]] = 0 if r["caught"] else streak.get(r["case"], 0) + 1
+        false_alerts += streak[r["case"]] == 2
+    per_100 = round(100 * false_fails / len(rows), 2) if rows else None
+    return {"checks": len(rows), "false_fails": false_fails, "per_100": per_100, "false_alerts": false_alerts,
+            "gate": None if per_100 is None else per_100 <= 1}  # None = not measured in this run
+
+
 def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """PRD-07 numbers from eval rows (pure, unit tested).
 
     Fault rows (expect set): runs, caught, catch rate, p95 detection seconds, gate rate >= 0.90.
-    Healthy rows (expect None): checks, false FAILs, per 100 checks (gate <= 1), and false alerts =
-    a case failing twice in a row, which is what would reach Slack (DOWN after 2 failed runs).
+    Healthy rows (expect None) are scored in two groups: "healthy" = our local lab stream (the clean
+    control, gated), and "real_world" = public internet test streams (shown, not gated: their CDN hiccups
+    are real stalls, not monitor bugs).
     """
     faults: dict[str, dict[str, Any]] = {}
     for name in dict.fromkeys(r["case"] for r in rows if r["expect"]):
@@ -226,19 +254,15 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults[name] = {"runs": len(mine), "caught": caught, "rate": rate, "p95_detect_s": p95,
                         "gate": rate >= 0.90}
     ok_rows = [r for r in rows if not r["expect"]]
-    false_fails = sum(not r["caught"] for r in ok_rows)
-    false_alerts, streak = 0, {}
-    for r in ok_rows:  # rows are in run order; a case's runs are one round apart, like cron runs
-        streak[r["case"]] = 0 if r["caught"] else streak.get(r["case"], 0) + 1
-        false_alerts += streak[r["case"]] == 2
-    per_100 = round(100 * false_fails / len(ok_rows), 2) if ok_rows else None
-    healthy = {"checks": len(ok_rows), "false_fails": false_fails, "per_100": per_100,
-               "false_alerts": false_alerts, "gate": per_100 is not None and per_100 <= 1}
-    return {"faults": faults, "healthy": healthy}
+    return {"faults": faults, "healthy": healthy_rate([r for r in ok_rows if r["lab"]]),
+            "real_world": healthy_rate([r for r in ok_rows if not r["lab"]])}
 
 
-async def main(names: list[str], target_name: str | None, alert: bool, repeat: int = 1, healthy: int = 0) -> int:
-    """Run each fault `repeat` times (no retry), then the healthy set `healthy` times, round-robin.
+async def main(names: list[str], target_name: str | None, alert: bool, repeat: int = 1, healthy: int = 0,
+               real: int = 0) -> int:
+    """Run each fault `repeat` times (no retry), then the healthy set `healthy` times, round-robin:
+    the local lab stream cases (clean control + hard negatives). `real` runs the public test streams
+    (source: test) that many times as a separate real-world check.
 
     One run prints one line. With --repeat > 1 or --healthy, every run is also saved to
     runs/eval/<time>.json as it finishes, the PRD-07 score is printed at the end, and run folders
@@ -250,10 +274,10 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
     target = pick_target(targets, target_name)
     lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL, "auth": "required",
            "window_s": LAB_WINDOW_S, "skip_s": 0, "source": "lab"}
-    evaluating = repeat > 1 or healthy > 0
+    evaluating = repeat > 1 or healthy > 0 or real > 0
     plan = [n for _ in range(repeat) for n in names]
-    hnames = [n for n, (_, e, _) in FAULTS.items() if e is None] + [f"target:{t['name']}" for t in targets if allowed(t)]
-    plan += [n for _ in range(healthy) for n in hnames]
+    plan += [n for _ in range(healthy) for n, (_, e, variant) in FAULTS.items() if e is None and variant]
+    plan += [n for _ in range(real) for n in (f"target:{t['name']}" for t in targets if allowed(t))]
     report = check.RUNS / "eval" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
     rows: list[dict[str, Any]] = []
     missed = 0
@@ -289,6 +313,7 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
             print(f"{name:24} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}"
                   + (f"  [{i}/{len(plan)}]" if evaluating else f"  {out}"))
             rows.append({"case": name, "expect": expect, "got": got, "caught": ok, "detect_s": detect,
+                         "lab": ran_on == lab["name"],
                          "stats": v.stats, "evidence": None if ok and evaluating else str(out)})
             if alert:  # before the clean-up below, so the clip is still there to upload
                 check.slack(f"[FAULT TEST] `{name}` on `{ran_on}`: {'caught' if ok else 'MISSED'} "
@@ -314,12 +339,14 @@ if __name__ == "__main__":
     ap.add_argument("--target", help="target name (default: the control stream)")
     ap.add_argument("--alert", action="store_true", help="post results to Slack")
     ap.add_argument("--repeat", type=int, default=1, help="run each fault N times (PRD-07: 20-30)")
-    ap.add_argument("--healthy", type=int, default=0, help="also run the healthy set N times (false alerts)")
+    ap.add_argument("--healthy", type=int, default=0,
+                    help="also run the local lab healthy set N times (clean control + hard negatives)")
+    ap.add_argument("--real", type=int, default=0, help="also run the public test streams N times (real world)")
     a = ap.parse_args()
     if not check.acquire_lock():
         sys.exit("A check is running. Try again in a minute.")
     try:
-        names = a.fault or [n for n, (_, e, _) in FAULTS.items() if e or not a.healthy]  # healthy set runs separately
-        sys.exit(1 if asyncio.run(main(names, a.target, a.alert, a.repeat, a.healthy)) else 0)
+        names = a.fault or [n for n, (_, e, _) in FAULTS.items() if e or not (a.healthy or a.real)]
+        sys.exit(1 if asyncio.run(main(names, a.target, a.alert, a.repeat, a.healthy, a.real)) else 0)
     finally:
         check.LOCK_FILE.unlink(missing_ok=True)

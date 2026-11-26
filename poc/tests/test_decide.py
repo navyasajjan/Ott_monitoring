@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check import crop_area, decide, intervals, longest, longest_overlap  # noqa: E402
+from check import crop_area, decide, intervals, longest, longest_overlap, stall_line, stall_notes  # noqa: E402
 
 
 def play(n: int = 25, start: int = 2, **overrides: Any) -> list[dict[str, Any]]:
@@ -313,3 +313,46 @@ def test_longest_overlap_is_never_negative() -> None:
 
 def test_silent_scene_uses_the_silence_limit() -> None:
     assert "suspect" not in decide(play(), 0, silence_s=4.5).stats   # under SILENCE_S (5 s): nothing to flag
+
+
+# --------------------------------------------------------------------------- stall notes (P0-1)
+
+
+def stalled_at_10(buffered_end: float) -> list[dict[str, Any]]:
+    """Plays from ts 2, then video time sticks at 9 from ts 10 (first flat reading at ts 11), like the Apple CDN stalls."""
+    out = play(n=15)
+    for s in out[10:]:
+        s["t"] = 9.0
+    for s in out:
+        if "t" in s:
+            s["be"] = buffered_end
+    return out
+
+
+def test_stall_with_empty_buffer_and_segment_loading_is_network() -> None:
+    segs = [{"file": "seg1.ts", "start": 2.0, "end": 2.5, "bytes": 500_000},
+            {"file": "seg2.ts", "start": 9.0, "end": 13.4, "bytes": 480_000}]
+    notes = stall_notes(stalled_at_10(buffered_end=9.0), segs)
+    assert len(notes) == 1                                  # one note per stall, not one per flat second
+    n = notes[0]
+    assert (n["ts"], n["t"], n["ahead_s"]) == (11.0, 9.0, 0.0)  # first flat reading
+    assert n["segment"]["file"] == "seg2.ts" and n["cause"].startswith("network")
+    assert stall_line(n) == ("stall at 11.0 s: video at 9.0 s, buffered to 9.0 s; segment seg2.ts asked at 9.0 s, "
+                             "done at 13.4 s, 480 KB -> network (buffer empty, segment still downloading)")
+
+
+def test_stall_with_video_buffered_is_player_side() -> None:
+    notes = stall_notes(stalled_at_10(buffered_end=20.0), [])
+    assert notes[0]["ahead_s"] == 11.0 and notes[0]["cause"].startswith("player or our side (video buffered")
+
+
+def test_stall_with_empty_buffer_and_no_request_is_player_side() -> None:
+    segs = [{"file": "seg1.ts", "start": 2.0, "end": 2.5, "bytes": 500_000}]   # finished long before the stall
+    n = stall_notes(stalled_at_10(buffered_end=9.0), segs)[0]
+    assert n["segment"] is None and "no segment request in flight" in n["cause"]
+    assert "no segment request" in stall_line(n)
+
+
+def test_no_stall_notes_for_waiting_to_start_or_pause() -> None:
+    assert stall_notes(play(), []) == []                    # t = 0 before start is the start wait, not a stall
+    assert stall_notes(play(paused=True), []) == []

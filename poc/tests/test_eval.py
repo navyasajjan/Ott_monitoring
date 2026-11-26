@@ -13,8 +13,8 @@ def fault(name: str, caught: bool, detect_s: float = 30.0) -> dict:
     return {"case": name, "expect": "BLACK", "caught": caught, "detect_s": detect_s}
 
 
-def healthy(name: str, ok: bool) -> dict:
-    return {"case": name, "expect": None, "caught": ok, "detect_s": None}
+def healthy(name: str, ok: bool, lab: bool = True) -> dict:
+    return {"case": name, "expect": None, "caught": ok, "detect_s": None, "lab": lab}
 
 
 def test_catch_rate_and_p95_detection_per_fault() -> None:
@@ -36,6 +36,21 @@ def test_false_fails_per_100_and_false_alerts_need_two_in_a_row() -> None:
     assert (h["checks"], h["false_fails"], h["per_100"]) == (100, 2, 2.0)
     assert h["false_alerts"] == 1             # case a failed twice in a row -> 1 DOWN alert
     assert h["gate"] is False                 # PRD-07: <= 1 false FAIL per 100 checks
+
+
+def test_public_streams_are_scored_apart_from_the_lab() -> None:
+    """P0-1: an Apple CDN stall must not count against the lab gate, but is still reported."""
+    rows = [healthy("live_none", True)] * 100 + [healthy("target:apple", False, lab=False)] * 2
+    s = score(rows)
+    assert (s["healthy"]["checks"], s["healthy"]["false_fails"], s["healthy"]["gate"]) == (100, 0, True)
+    assert (s["real_world"]["checks"], s["real_world"]["false_fails"], s["real_world"]["false_alerts"]) == (2, 2, 1)
+
+
+def test_no_clean_lab_runs_means_not_measured_not_failed() -> None:
+    """inject.py --repeat 20 alone: the gate is None (not measured), never a false "failed"."""
+    s = score([fault("black_stream", True)] * 20 + [healthy("none", True, lab=False)] * 20)
+    assert (s["healthy"]["checks"], s["healthy"]["gate"]) == (0, None)
+    assert s["real_world"]["gate"] is True
 
 
 def test_isolated_false_fails_do_not_alert() -> None:
@@ -71,5 +86,5 @@ def test_eval_alert_is_sent_before_the_run_folder_is_cleaned(monkeypatch, tmp_pa
     monkeypatch.setattr(inject, "live_source", lambda variant="normal": contextlib.nullcontext())  # no real ffmpeg
     asyncio.run(inject.main(["black_stream"], None, alert=True, repeat=2))
     assert [ok for _, ok in sent] == [True, True]          # clip still there when Slack gets it
-    asyncio.run(inject.main([], None, alert=True, healthy=1))
-    assert any("`drm`" in text for text, _ in sent)         # healthy target named, not the control
+    asyncio.run(inject.main([], None, alert=True, real=1))
+    assert any("`drm`" in text for text, _ in sent)         # real-world target named, not the control
