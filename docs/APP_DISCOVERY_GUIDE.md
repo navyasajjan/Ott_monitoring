@@ -15,9 +15,9 @@ What the aha web app (staging) does when a real viewer uses it, written so the m
 | # | Fact | Why it matters |
 |---|---|---|
 | 1 | Player = **video.js 8 + dash.js 5.1.1** for VOD (DASH), video.js HTTP streaming for live (HLS). One `<video id="falcon-ott-videojs-player_html5_api">`. | One video element, same on every page |
-| 2 | dash.js instance: `document.querySelector('.video-js').player._dashPlayer` | Read audio and subtitle tracks, live state and errors directly |
+| 2 | dash.js instance (path in the player notes of [app_map.yaml](../poc/app_map.yaml)) | Read audio and subtitle tracks, live state and errors directly |
 | 3 | Watch pages have a **stable URL**: `/player/movie/<slug>`, `/player/channel/<slug>`, `/player/webepisode/<slug>`. Opening it directly **autoplays** (no click needed). | Targets can skip the detail page and the play button |
-| 4 | The detail-page button label **depends on watch history**: "Start Watching" → "Continue Watching" (+ progress bar); "Trailer" → "Start Over". | Selectors must accept both labels (already fixed in `targets.yaml`) |
+| 4 | The detail-page button label **depends on watch history**: "Start Watching" → "Continue Watching" (+ progress bar); "Trailer" → "Start Over". | Selectors must accept both labels (`play_button` in [app_map.yaml](../poc/app_map.yaml)) |
 | 5 | Every button exists **twice** (desktop and hidden mobile copy). `.first` can pick the hidden one. | Always add `>> visible=true` |
 | 6 | Player controls **auto-hide** after ~3 s; then the `<video>` sits on top of them and blocks clicks. | Move the mouse over the player, then click the button's centre |
 | 7 | **Advertised languages ≠ stream languages.** *Aadi Shambhala* shows Tamil / Kannada / Malayalam on the detail page; the stream has one audio track, "Telugu Stereo". | Real case for the PRD-03 language check |
@@ -63,12 +63,12 @@ Page `<title>`: browse pages = "Watch Movies, Web Series, TV Shows, Live TV Chan
 |---|---|
 | Logged-out first visit | "Create your aha experience" language picker. Checkboxes `button[role=checkbox]` (Telugu, Tamil, Kannada, Malayalam); **Save Preference** is disabled until one is ticked. Then the home page loads. |
 | Logged-out playback | Live (`/player/channel/tv9-telugu`) **plays without login**. A Guest VOD title showed "Advertisement" then "Loading ..." ([25](app-discovery/25-loggedout-movie_aadi-shambhala-mv-te-2026re.png)): pre-roll ad, no login prompt. |
-| Logged-in sign | Logo changes to **"aha GOLD"**; My Aha shows "Active plan: GOLD Annual Plan". Selector: `text=Active plan:` on `/my-aha`. |
+| Logged-in sign | Logo changes to **"aha GOLD"**; My Aha shows "Active plan: GOLD Annual Plan". Text the code checks: `logged_in` in [app_map.yaml](../poc/app_map.yaml). |
 | Login flow | Email + OTP (done by hand on 2026-11-23, D-26). **Not repeated** to avoid extra OTP requests. |
 | Session store | Playwright storage state works across runs (all of today's runs reused it). |
 | Sign out | `/account/info` → "Sign Out". Not clicked (would end the saved session). |
 
-**Assertion for "still logged in":** on any page, `img[alt]` logo area shows GOLD, or `/my-aha` contains `Active plan:`. Logged out → `/` shows "Create your aha experience".
+**Assertion for "still logged in":** on any page, `img[alt]` logo area shows GOLD, or `/my-aha` shows the `logged_in` text; logged out → `/` shows the `logged_out` text (both in [app_map.yaml](../poc/app_map.yaml)).
 
 ---
 
@@ -130,7 +130,7 @@ Active item: orange underline bar under the icon. Each click took ~0.3 s plus da
 | Badges | text `4K`, `FHD`, rating `A`/`U` | Info only |
 | Language buttons | `button:has-text("Tamil (Original)")` etc. | Switches the highlighted language on the page; **does not change the stream** (see §1 #7) |
 | Show More | `button:has-text("Show More")` | Expands synopsis |
-| Play | `button:text-matches("(Start\|Continue) Watching") >> visible=true` | Opens `/player/movie/<slug>`; playback started in **2.0–2.4 s** |
+| Play | `play_button` in app_map.yaml | Opens `/player/movie/<slug>`; playback started in **2.0–2.4 s** |
 | Trailer | `button:has-text("Trailer")` | Only on some titles **and only before first view**; replaced by **Start Over** |
 | Watchlist | `button:has(img[alt="watchlist"])` | Not clicked (changes account) |
 | Share | `button:has(img[alt="share"]) >> visible=true` | Dialog: Copy link + WhatsApp / Instagram / Gmail ([19](app-discovery/19-share.png)). **Escape does not close it**; use its X. |
@@ -154,7 +154,7 @@ Active item: orange underline bar under the icon. Each click took ~0.3 s plus da
 |---|---|
 | Container | `div.video-js#falcon-ott-videojs-player` (classes `vjs-playing`, `vjs-user-inactive` when controls hidden) |
 | Video | `video#falcon-ott-videojs-player_html5_api` (`src` = `blob:`, MSE) |
-| dash.js | `document.querySelector('.video-js').player._dashPlayer` (VOD only; `null` on live HLS) |
+| Player library, dash.js / VHS access | see the player notes in [app_map.yaml](../poc/app_map.yaml) (read only via `player_api.py`) |
 | video.js tracks | `player.audioTracks()`, `textTracks()`, `qualityLevels()` return **empty**: use dash.js or `video.textTracks` instead |
 
 ### 8.2 Controls (hover the player first; [mid-video](app-discovery/12-controls-mid-video.png))
@@ -170,11 +170,11 @@ Active item: orange underline bar under the icon. Each click took ~0.3 s plus da
 | Forward 10 s | centre-right (809,360) | forward icon | +10 s; **ArrowRight** = +10 s |
 | Seek bar | bottom, x 145–1135, y 621 | orange bar, times `07:32` / `15:00` | Click jumps there (50 % → 7:33) |
 | Volume | bottom-right | `button:has(img[alt="Volume"])` | Mutes; icon changes (old selector no longer matches). **`m`** toggles mute. Slider has `+` / `-` buttons |
-| Quality | bottom-centre | `getByRole("button", name="Quality")` | Panel "Video Quality": **Auto (Recommended), High – Up to 1080p, Medium – Up to 720p, Low – Up to 480p** ([11-quality](app-discovery/11-player-quality-menu.png)) |
-| Audio & Subtitles | bottom-centre | `getByRole("button", name="Audio & Subtitles")` | Right panel ([11](app-discovery/11-player-audio-subs-menu.png)) |
+| Quality | bottom-centre | `quality_button` in app_map.yaml | Panel "Video Quality": **Auto (Recommended), High – Up to 1080p, Medium – Up to 720p, Low – Up to 480p** ([11-quality](app-discovery/11-player-quality-menu.png)) |
+| Audio & Subtitles | bottom-centre | `audio_subs_button` in app_map.yaml | Right panel ([11](app-discovery/11-player-audio-subs-menu.png)) |
 | Language pill | bottom-centre | `button:has(img[alt="Volume icon"])` (text "Telugu") | Opens the same Audio & Subtitles panel |
 | Go Ad-Free | bottom-left | `button[aria-label="Go Ad-Free"]` | Present for GOLD too; not clicked |
-| Panel close | top-right of panel | `button:has(img[alt="Close Settings"])` / `img[alt="closeButton"]` | Closes the panel only, **not** the player |
+| Panel close | top-right of panel | `panel_close` in app_map.yaml | Closes the panel only, **not** the player |
 
 Live player ([16](app-discovery/16-live-player.png)): **LIVE** badge bottom-left, no seek bar, no ±10 s, same Quality / Audio & Subtitles buttons.
 
@@ -217,7 +217,7 @@ mp.getTracksFor('text').map(t => t.lang);
 
 | Sign | Exact text / selector | Monitor meaning |
 |---|---|---|
-| Unreleased title | "This movie not released yet, please stay tuned for the updates" + `OK` | Content not playable (catalogue issue), not a player fault |
+| Unreleased title | "This movie not released yet, please stay tuned for the updates" + `OK` (code matches `not_available` in app_map.yaml) | Content not playable (catalogue issue), not a player fault |
 | Pre-roll ad (guest) | "Advertisement", then "Loading ..." | Not a stall; wait for the ad to end |
 | Loading spinner | "Loading ..." with two orange dots | NO_START if it stays past 15 s |
 | Image resizer error | HTTP 500 on `d367n39kratr8p.cloudfront.net/unsafe/` | Ignore (cosmetic) |

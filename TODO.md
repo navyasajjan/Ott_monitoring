@@ -1,11 +1,23 @@
 # TODO
 
 ## Now
+- [ ] Commit the docs restructure (D-39, D-40) as its own commit after the Phase 0 commit lands on `feat/prd15-phase0`; push; PR
 - [ ] **User:** install WSL2 (`wsl --install --no-distribution` in admin PowerShell) → restart → open Docker Desktop once
 - [ ] Build the Docker image and run `inject.py` in Docker (proves mute_audio + DRM frames on Linux) → tag v0.2
 - [x] Install GitHub CLI (`gh` 2.104.0)
 - [ ] **User:** sign gh in once: `gh auth login` (GitHub.com → HTTPS → login with a web browser)
 - [ ] Open the PR for `docs/rules-and-records` → user reviews and merges → tag v0.1 on main
+
+## PRD-15 Phase 0 (2026-11-26)
+- [x] P0-3 inject.py allowlist (`source: lab/test`) + test (D-35)
+- [x] P0-1 stall notes in log.txt + result.json (segment asked/done/bytes, buffered end, current time, likely cause); eval scored as lab (gated) vs real world (D-36)
+- [ ] P0-1 run `inject.py --healthy 25` (100 clean lab runs) and `--real 10`; gate ≤ 1 false FAIL / 100
+- [x] P0-2 sweep ERRORs classified (16/16 at the play button: 15 timeout at 10 s, 1 browser closed); `PLAY_WAIT_S = 20` (D-37)
+- [ ] P0-2 re-run the 16 ERROR titles (`sweep.py` picks them up first) and see how many now play
+- [x] P0-4 `player_api.py` (dash.js → VHS → menus → SELECTOR_BROKEN) + `app_map.yaml`; aha live = video.js VHS, 5 levels 240–1080p, no subtitles (D-38)
+- [ ] P0-4 try `read_tracks()` on one aha VOD title (dash.js path untested on aha: dash.js 5 method names)
+- [ ] **User → Tech Ops:** P0-5 multi-audio / subtitle / premium titles, P0-6 free account, P0-7 fixed-OTP account
+- [ ] P0-8 Docker/Linux run (blocked on WSL2, see Now)
 
 ## Dashboard (D-24)
 - [x] Read-only dashboard: 9 pages, real runs/ data, Pause/Resume, labels, tests
@@ -21,13 +33,13 @@
 - [x] sweep.py: all 2,103 aha movies/episodes/trailers/shorts, one at a time, no retry, no Slack, resumable, stops on PAUSE; Catalogue page on the dashboard (2026-11-24, D-28)
 - [x] First sweep run `--limit 10` (1 PASS, 9 NOT_AVAILABLE, 0 FAIL)
 - [ ] **User:** review the 10 results (dashboard → Catalogue)
-- [ ] **User:** get Tech Ops OK for batches of 200 (~95 min each); then `python sweep.py --limit 200`
+- [x] Tech Ops OK for the sweep (D-30). Next: `python sweep.py --limit 200 --type movie` (one batch), then user review before the next
 - [x] Dashboard shows all runs with a Source badge + filter + Title column; counts = platform + sweep (2026-11-24, D-29)
 - [ ] **User:** decide whether cron `check.py` should stop sending Slack DOWN alerts for public test streams (today it still alerts for them and for the control stream; dashboard and inject.py without `--alert` send nothing)
-- [ ] inject.py guard: refuse `--target` on a platform target (`kind: page`) and leave platform targets out of the `--healthy` set (no fault test has ever run on aha/Manorama; checked 2026-11-24)
+- [x] inject.py guard: allowlist `source: lab/test`; platform targets refused, `--healthy` = local lab only (2026-11-26, D-35)
 - [ ] Sweep holds the lock for a whole batch, so cron live checks skip for ~95 min per 200 items: run batches outside live-monitoring hours, or later let cron checks run between items
 - [ ] Sweep: FAIL path and clip cap only tested in unit tests (no real FAIL yet); check the first real FAIL's clip
-- [ ] Investigate healthy-set false FAILs (5 / 100, gate ≤ 1)
+- [x] Investigate healthy-set false FAILs (5 / 100): 4 real Apple CDN stalls at the 10 s segment boundary + 2 slow starts (> 15 s); not slow start as BUFFERING (2026-11-26, D-36)
 - [x] Step log `log.txt` per check, shown on the dashboard (D-31)
 - [x] Sweep: a refused stream fails one title after a login check, no longer stops the batch (D-32)
 - [ ] Movie batch 1 (D-30): finish, report every movie by name, **user reviews** before batch 2
@@ -37,7 +49,9 @@
 ## Real platform (README "Monitoring the real platform")
 - [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login
 - [x] myplex-stag logged in (2026-11-23, OTP given by the user, D-26); catalogue listed: 2,320 items
-- [ ] **User:** `python check.py --login manorama` (window opened 2026-11-24), then set a Manorama channel page as its `url`
+- [ ] **Blocked (D-39):** Manorama is blocked by Akamai; target disabled in targets.yaml. Waiting for an allowlist or stream URLs via Kondal; then re-enable, log in (D-40: user types the OTP in the browser) and set a channel page as `url`
+  - 2026-11-25: automated Continue on the OTP page hit Akamai "Access Denied" (D-34). no runs until the allowlist/URLs arrive
+- [ ] **User:** Manorama staging site URL, then Manorama discovery guide (`docs/MANORAMA_DISCOVERY_GUIDE.md`, like the aha one)
 - [x] First real aha (`myplex-stag`) check: PASS (2026-11-24, after the "Continue Watching" selector fix)
 - [x] aha staging app discovery: `docs/APP_DISCOVERY_GUIDE.md` (2026-11-24, D-27)
 - [ ] **User:** ask the platform team for a staging title with Widevine DRM and one with 2+ audio tracks (none found; guide §11)

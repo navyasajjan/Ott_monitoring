@@ -1,187 +1,154 @@
 # OTT Stream Monitor
 
-A viewer-side monitor for an OTT platform. It plays channels in real Google Chrome (with DRM), watches each one for 25 seconds, and alerts Slack when a channel won't start, buffers, freezes, goes black, goes silent, or the live stream stops.
+A viewer-side monitor for an OTT platform. It plays channels in real Google Chrome (with DRM), watches each one for `window_s` seconds ([targets.yaml](poc/targets.yaml)), and alerts Slack when a channel won't start, buffers, freezes, goes black, goes silent, or the live stream stops.
 
-**Status: POC.** It works against public test streams on Windows. Docker/Linux and real platform channels are still to come (see [Status](#status)).
+**Status: POC.** Public test streams and aha staging (`myplex-stag`) are checked on Windows; Docker/Linux is still to prove (see [Status](#status)). Rules for Claude Code and the map of where each fact lives: [CLAUDE.md](CLAUDE.md).
 
 ## What it checks
 
-| Problem | Rule |
+Rules come from PRD-02 ([docs/PRD.md](docs/PRD.md)). The numbers are the constants at the top of [poc/check.py](poc/check.py); they are named here, not copied.
+
+| Reason | Rule |
 |---|---|
-| Won't start | No video within 15 s, or a player error |
-| Buffering | Video stuck > 3 s (or > 5 % of the window) |
-| Frozen picture | No new frames shown for ≥ 4 s while time advances (browser frame counter, works on DRM). A still picture with frames still arriving (scoreboard) is only marked "suspect" |
-| Live stream stuck | Live edge doesn't move for 20 s |
-| Black screen | Black and not moving for ≥ 4 s inside the video area (a dark scene with movement passes) |
-| No sound | No audio track at all, or silence over most of the window (Docker/Linux); a short pause passes |
+| `NO_START` | no `currentTime > 0` within `START_TIMEOUT_S`, or a player / hls.js fatal error. Platform pages wait up to `PLAY_WAIT_S` for the play button |
+| `BUFFERING` | time stuck > `STALL_MAX_S` while not paused, or total stall > `STALL_MAX_RATIO` of the window. Every stall is logged with buffered end + the segment it waited for (asked / done / KB) + likely cause: network or player/our side (D-36) |
+| `FROZEN` | presented-frame counter (requestVideoFrameCallback; fallback totalVideoFrames) flat ≥ `FROZEN_S` while time advances. A still picture alone (frame difference) → PASS with `suspect: STATIC_SCENE`, never FAIL |
+| `LIVE_STALLED` | live only: seekable end flat ≥ `LIVE_FLAT_S` |
+| `BLACK` | almost all pixels black (ffmpeg `blackdetect` settings in check.py) **and** motionless (frame difference) for ≥ `BLACK_S` inside the video rectangle (whole page if the video is hidden or tiny). Black but moving → PASS, `suspect: DARK_SCENE` (D-19) |
+| `AUDIO_SILENT` | ffmpeg silencedetect (level in check.py) covering ≥ `SILENCE_RATIO` of the judged window and ≥ `SILENCE_S` (Linux/Docker only; shorter → PASS, `suspect: SILENT_SCENE`, D-20), or no audio decoded at all for ≥ `SILENCE_S` of playback (no audio track; works everywhere) |
+| `SESSION_EXPIRED` | any 401/403 on manifest, segment or licence, only for targets with a login (`auth: required`; default for `kind: page`). Wins over every other reason; recorded as the `account` incident, remaining channels skipped (BR-003) |
 
-A failed check on a public test stream is retried once; platform channels are never retried (PRD BR-001). A channel alerts **DOWN** after 2 failed runs in a row, with one line per problem, e.g. `Stalled 7.4 s at once (limit 3 s), 9.0 s in total`, and **RESOLVED** on the next pass. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
+A FAIL is retried once only for public test streams (`kind: hls` / `dash`); platform pages are never retried (BR-001, D-12). A target alerts **DOWN** after 2 failed runs in a row, with one plain-English line per reason with its number and limit (`summary()`, e.g. `Stalled 7.4 s at once (limit 3 s), 9.0 s in total`) and the evidence folder, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
 
-## Quick start (Windows/macOS, public test streams)
+DRM needs two Chrome settings that check.py sets: Playwright's `--disable-component-update` is removed (it blocks the Widevine module: SHAKA_6001) and the local player page is https. On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video recording (video only: the silence check is skipped). The real POC runs in Docker.
+
+## Commands
+
+Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg).
 
 ```bash
-cd poc
-pip install playwright PyYAML python-dotenv pytest   # needs Google Chrome + ffmpeg installed
-python -m pytest -q tests                            # decision rules
-HEADLESS=1 python check.py --no-alert                # check every target
-HEADLESS=1 python inject.py                          # fault table: every row must say CAUGHT
+uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080; start it before every test run
+python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg), ~35 s, works on Windows
+HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
+HEADLESS=1 python check.py --no-alert                     # check every target
+python inject.py                                          # fault table: every row must say CAUGHT
+python inject.py --repeat 20 --healthy 15                 # PRD-07 eval (~3.5 h): catch rate, false alerts, detection time -> runs/eval/
+python inject.py --healthy 25 --real 10                   # 100 clean local lab runs (gated) + public test streams (not gated) (D-36)
+python sweep.py --limit 10                                # catalogue sweep; resumes by itself (batch rules: CLAUDE.md Safety 5)
+python check.py --login <target>                          # login (rules: CLAUDE.md Safety 7); replaces the state file only when you finish, old one kept as .bak
+cd dashboard/web && npm install && npm run build && cd ../..   # build the dashboard UI (after changing web/src)
+
+docker build -t ott-monitor-poc .
+docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" -v "$PWD/secrets:/app/secrets" ott-monitor-poc
+docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" ott-monitor-poc python inject.py
 ```
+
+Docker setup: `cp .env.example .env` and add the Slack webhook or bot token. Cron on the VM (every 15 min, one stream at a time; the lock in `runs/` stops overlaps):
+`*/15 * * * * cd /opt/ott-monitor/poc && docker run --rm --shm-size=1g --env-file .env -v $PWD/runs:/app/runs -v $PWD/secrets:/app/secrets ott-monitor-poc >> runs/cron.log 2>&1`
+
+**Kill switch:** `touch runs/PAUSE` (or remove the cron line).
 
 ## Dashboard (read-only window into the monitor)
 
-A small website showing **every check and run**: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Catalogue (sweep results), Health, Targets. Each run carries a **Source** badge: **Platform** (aha, Manorama), **Catalogue sweep**, **Test stream** (public streams) or **Fault lab** (`inject.py`). The Runs page has a Source filter and a Title column with the real name (e.g. "#Viral Prapancham"). Only Platform + Catalogue sweep runs count in Overview, Health and Incidents; test-stream and fault-lab runs are shown but never counted. "Not released yet" shows as a grey **Not available** badge, not FAIL. Live now shows whatever is running, with its source (D-29, replaces D-25). The dashboard sends no Slack messages. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Only two buttons write: **Pause/Resume** (the existing `runs/PAUSE` kill switch) and **result labels** (`runs/labels.jsonl`), both logged to `runs/audit.jsonl`.
 
-```bash
-cd poc
-pip install fastapi uvicorn httpx                    # httpx only for the tests
-cd dashboard/web && npm install && npm run build && cd ../..
-uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # open http://127.0.0.1:8080
-```
+A small website showing **every check and run**: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Catalogue (sweep results), Health, Targets. Each run carries a **Source** badge: **Platform** (aha), **Catalogue sweep**, **Test stream** (public streams) or **Fault lab** (`inject.py`). The Runs page has a Source filter and a Title column with the real name (e.g. "#Viral Prapancham"). Only Platform + Catalogue sweep runs count in Overview, Health and Incidents; test-stream and fault-lab runs are shown but never counted. "Not released yet" shows as a grey **Not available** badge, not FAIL. Live now shows whatever is running, with its source (D-29, replaces D-25). The dashboard sends no Slack messages. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Only two buttons write: **Pause/Resume** (the existing `runs/PAUSE` kill switch) and **result labels** (`runs/labels.jsonl`), both logged to `runs/audit.jsonl`.
 
-Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Each run page has a **Check log**: every step the check took (page opened, play clicked, one plain line per second, refused requests named playlist / segment / licence, verdict), from the run's `log.txt` (max 200 lines, URLs without tokens, D-31); Live now shows its last 15 lines while a check runs. Not built yet: live screenshot, "Run now", Playwright traces, network summary (no HAR saved).
+
+Start and build commands: [Commands](#commands). Start and build commands: [Commands](#commands). Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Each run page has a **Check log**: every step the check took (page opened, play clicked, one plain line per second, refused requests named playlist / segment / licence, verdict), from the run's `log.txt` (max 200 lines, URLs without tokens, D-31); Live now shows its last 15 lines while a check runs. Not built yet: live screenshot, "Run now", Playwright traces, network summary (no HAR saved).
 
 ## Catalogue sweep (aha staging)
 
 Plays every movie, episode, trailer and short in `runs/catalog-myplex.json` (2,103 items) once, one at a time, ~28 s each (about 95 min per 200). Same rules as the monitor; no retry, no Slack.
 
-```bash
-cd poc
-python sweep.py --limit 10                  # next 10 unchecked items, types mixed
-python sweep.py --limit 200 --type movie    # one batch (only after Tech Ops agrees)
-```
+Command: [Commands](#commands). Batch rules (movies only, one batch, review before the next): [CLAUDE.md](CLAUDE.md) Safety 5, D-30.
 
 | Result | Meaning |
 |---|---|
 | PASS | played |
 | FAIL | won't start / buffering / frozen / black / no sound (Windows: "no sound" only when no audio is decoded at all) |
-| NOT_AVAILABLE | the platform says "not released yet" or "coming soon": not a fault |
+| NOT_AVAILABLE | the platform shows its "not available" notice (`not_available` in app_map.yaml): not a fault |
 | ERROR | the monitor broke (e.g. no play button), not the item |
 
 Results go to `runs/sweep/results.jsonl`; items already there are skipped, so a stopped sweep continues where it left off. It stops on `runs/PAUSE`. A refused stream (401/403) fails only that title ("stream refused (403 on licence)") if My Aha still shows the plan; if My Aha can't tell (slow page) the title is ERROR and retried next run; if the saved login is logged out it stops with "re-login needed", and 3 refused titles in a row also stop it (D-32, D-33). Clips are kept only for FAIL, up to `SWEEP_CLIP_CAP_MB` (default 2000 MB); past that it warns and keeps only the screenshot. At the end it prints PASS/FAIL/NOT_AVAILABLE/ERROR by type and every failed item. The dashboard's **Catalogue** page shows the same results. ERROR items are tried again on the next batch. "Not available" only counts if playback never started (a "Coming soon" label elsewhere on the page can't hide a real FAIL).
 
 **While a batch runs, scheduled `check.py` runs are skipped** (one stream at a time: the sweep holds `runs/.lock`), so the live channel is not monitored for those ~95 min. Run batches outside the hours you need live monitoring.
 
-## Docker (the real POC setup: DRM + audio)
-
-```bash
-cd poc
-cp .env.example .env        # add the Slack webhook or bot token
-docker build -t ott-monitor-poc .
-docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" -v "$PWD/secrets:/app/secrets" ott-monitor-poc
-docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" ott-monitor-poc python inject.py
-```
-
-Run it from cron every 15 min. Create `runs/PAUSE` to stop all checks.
-
 ## Monitoring the real platform
 
-The goal is to watch the platform's movies, live channels and live sports the way a subscriber does. That means catching black screens, buffering, frozen video, missing audio languages or subtitles, the wrong channel or match, and login problems.
+The goal is to watch the platform's movies, live channels and live sports the way a subscriber does. Which platforms are cleared, and the login and load rules, are in [CLAUDE.md](CLAUDE.md) (Safety). The build plan for everything not built yet is [docs/PRD-15-validations.md](docs/PRD-15-validations.md) §7.
 
-### Login: the password never reaches the code, git or Claude
+**Login** (D-40): `python check.py --login <target>` opens a headed Chrome and fills in the email; the operator types the OTP in that window. Only the session is saved, to the target's `state:` file in `secrets/` (git-ignored, chmod 600), and every check reuses it.
 
-Never put the password in chat, code, `targets.yaml` or git. Log in by hand once:
-
-```powershell
-cd poc
-python check.py --login <channel-name>
-```
-1. Chrome opens on the platform's login page.
-2. The operator logs in themselves, including the OTP.
-3. Press Enter. Only the session file is saved, to `secrets/state.json` (git-ignored, chmod 600).
-
-Every check then reuses that session.
-
-### Needed before any platform URL goes in `targets.yaml`
-
-- **The platform team's OK in writing** (a Slack message or email is enough). Without it, automated viewing can break the subscription terms and get the account blocked.
-- **A non-personal account,** so a ban or lockout doesn't hit anyone's own subscription.
-
-### Coverage: built vs. still to build
-
-| Check | Status | PRD |
+| Check | Status | Spec |
 |---|---|---|
-| Black screen | ✅ Built | PRD-02 |
-| Buffering | ✅ Built | PRD-02 |
-| Frozen video | ✅ Built | PRD-02 |
-| Live channel stuck | ✅ Built | PRD-02 |
-| No sound | ✅ Built (Docker) | PRD-02 |
-| Login issues (session expired, logged out, lost subscription) | 🟡 Session expired during playback detected (401/403 → SESSION_EXPIRED, 1 account alert); logged-out page and lost subscription still to build | PRD-01 |
-| Missing audio languages or subtitles | ❌ To build: about 1–2 days | PRD-03 |
-| Wrong channel or match | ❌ To build: about 2 days; checks the title and match details shown | PRD-04 (AI part later) |
-| Movies (on-demand) | 🟡 Catalogue sweep built (`sweep.py`); first 10 items run 2026-11-24 (1 PASS, 9 not released); batches of 200 wait for Tech Ops | PRD-05 |
-
-### Plan
-
-1. **After the platform OK:** log in once with `--login`; find the page elements for 1 live channel, 1 sports stream and 1 movie; add them to `targets.yaml`; run checks.
-2. **Login check:** detect an expired session or a logged-out page and send 1 alert instead of one false alarm per channel.
-3. **Language and subtitle check:** compare the audio and subtitle tracks the player reports against the expected list per title.
-4. **Wrong content check:** compare the title and match details on the page against what `targets.yaml` says should be playing.
-5. **Each step:** tests, fault tests, then a pull request for review.
-
-Steps 2–4 can be built against public test streams while waiting for the platform OK.
-
-### Open questions
-
-1. Which platform is it?
-2. Does the platform team know about this, and has it given its OK?
-3. How does login work: password, OTP by SMS, or OTP by email?
-4. Is the account personal or a separate test account?
+| Black screen, buffering, frozen video, live stuck | ✅ Built | PRD-02 |
+| No sound | ✅ Built (silence part needs Docker) | PRD-02 |
+| Login issues | 🟡 Session expired during playback detected (401/403 → `SESSION_EXPIRED`, 1 account alert); logout, session lifetime, entitlement to build | PRD-01, PRD-15 A |
+| Audio languages and subtitles | 🟡 `player_api.py` reads tracks and quality (D-38); checks to build | PRD-03, PRD-15 E/F |
+| Wrong title, channel or match | ❌ To build | PRD-04, PRD-15 D |
+| Movies (on demand) | 🟡 Catalogue sweep built (`sweep.py`) | PRD-05 |
 
 ## Layout
 
 ```
-ott-monitor-prd.md / .html     full PRD v2.0 (PRD-00..PRD-14)
-ott-monitor-architecture.md    Mermaid architecture diagrams
-docs/APP_DISCOVERY_GUIDE.md    aha staging as a viewer sees it: pages, selectors, player, tracks, errors (+ docs/app-discovery/ screenshots)
-CLAUDE.md                      instructions + 22 standing rules for Claude Code on this project
+CLAUDE.md                      rules for Claude Code + where each fact lives
+README.md                      this file: what it checks, commands, layout, status, changelog
 TODO.md                        open tasks
-decisions.md                   decision log (why things are the way they are)
-.claude/skills/                project skills: run-check, fault-test, add-target, tune-detector
+decisions.md                   decision log D-1, D-2, ... (append only)
 worklog/                       one file per day: every request and what was done
+docs/PRD.md / PRD.html         full PRD v2.0 (PRD-00..PRD-14): read the relevant PRD before building a feature
+docs/PRD-15-validations.md     PRD-15: remaining validations, test cases, build phases, load budget
+docs/architecture.md           Mermaid diagrams of the full system
+docs/APP_DISCOVERY_GUIDE.md    aha staging as a viewer sees it (+ docs/app-discovery/ screenshots): read before any aha check
+docs/dashboard-*.md            dashboard purpose and build brief
+.claude/skills/                project skills: run-check, fault-test, add-target, tune-detector
 poc/
-  check.py                     the monitor
-  inject.py                    fault injection (4 faults + clean baseline)
-  sweep.py                     catalogue sweep: every movie/episode/trailer/short once, resumable (runs/sweep/results.jsonl)
-  tests/test_sweep.py          sweep: order, resume, result words, clip cap, summary
-  targets.yaml                 what to check (control stream first)
-  tests/test_decide.py         unit tests for the decision rules
-  tests/test_dashboard.py      dashboard API: secrets never served, kill switch, labels, incidents
-  dashboard/api.py             FastAPI: JSON over runs/ + safe evidence files + serves the built UI
+  check.py                     open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack; also --login. Thresholds at the top
+  inject.py                    fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
+  player_api.py                the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
+  app_map.yaml                 aha selectors + text patterns + player facts; code and targets.yaml never hard-code them
+  targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
+  sweep.py                     catalogue sweep: every movie/episode/trailer/short once, resumable via runs/sweep/results.jsonl (D-28, D-32, D-33)
+  tests/                       pytest: decide() + stall notes, ffmpeg log parser, eval scoring, inject allowlist, player_api, sweep, dashboard API (no browser needed)
+  dashboard/api.py             FastAPI, read-only over runs/ (Pause + labels are the only writes) + serves the built UI (D-24, D-29)
   dashboard/web/               React + TypeScript (Vite) UI, same look as the reference mockup
-  Dockerfile, entrypoint.sh    Chrome + Xvfb + PulseAudio + ffmpeg
-  .env.example                 Slack + session settings (real .env is never committed)
+  Dockerfile, entrypoint.sh    Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
+  .env.example                 Slack + session settings (the real .env is never committed)
+  runs/                        (generated) evidence per run: log.txt (≤ 200 lines, no tokens, D-31), result/samples/shot/clip; .lock, PAUSE
 ```
 
 ## Status
 
-| POC success criterion | Status |
+The four POC pass criteria are in [docs/PRD.md](docs/PRD.md#poc-pass-criteria).
+
+| Criterion | Status |
 |---|---|
-| 1. DRM content plays and records real frames on the VM | 🟡 Widevine plays and real frames are recorded on Windows Chrome (`shaka-angel-one-widevine`, 2026-11-23); VM/Docker still to prove |
-| 2. All 4 injected faults detected and alerted | 🟡 3 of 4 caught on Windows; mute_audio needs Docker; Slack not configured yet |
-| 3. Zero false alerts over 48 h on 5 healthy channels | ⏳ not started |
-| 4. Each alert has an understandable clip | 🟡 clips saved on FAIL; Slack upload not tested yet |
+| 1. DRM plays, real frames | 🟡 Widevine plays and real frames are recorded on Windows Chrome (`shaka-angel-one-widevine`, 2026-11-23); VM/Docker still to prove |
+| 2. Faults caught and alerted | 🟡 All 14 run rows CAUGHT / PASS on Windows; mute_audio needs Docker; Slack not configured yet |
+| 3. Zero false alerts in 48 h | ⏳ not started |
+| 4. Every alert has a clip | 🟡 clips saved on FAIL; Slack upload not tested yet |
 
 ### Fault results (re-run `inject.py` after every build step)
 
 Latest full run: **2026-11-24, after the dashboard source labels (inject.py writes fault.json), Windows, exit 0: all 14 rows CAUGHT** (mute_audio skipped, needs Docker). Same results as 2026-11-23.
 
-| Fault | Must report | Got |
-|---|---|---|
-| none (clean) | PASS | PASS ✅ |
-| block_playlist | NO_START | NO_START ✅ |
-| delay_segments | BUFFERING | BUFFERING ✅ |
-| mute_audio | AUDIO_SILENT | skipped: needs Docker |
-| black_stream | BLACK | BLACK ✅ |
-| player_hidden | BLACK | BLACK ✅ |
-| live_none (lab) | PASS | PASS ✅ |
-| live_stalled (lab) | LIVE_STALLED | LIVE_STALLED ✅ (+ BUFFERING) |
-| video_gap (lab) | BUFFERING | BUFFERING ✅ |
-| video_only (lab) | AUDIO_SILENT | AUDIO_SILENT ✅ |
-| audio_only (lab) | BLACK | BLACK ✅ (+ FROZEN) |
-| session_expired (lab) | SESSION_EXPIRED | SESSION_EXPIRED ✅ |
-| dark_scene (hard negative) | PASS | PASS ✅ (`DARK_SCENE`) |
-| static_scene (hard negative) | PASS | PASS ✅ (`STATIC_SCENE`) |
-| silence_gap (hard negative) | PASS | PASS ✅ (silence rule unit-tested; Linux proof needs Docker) |
+| Fault (expected result: `fault-test` skill) | Got |
+|---|---|
+| none (clean) | PASS ✅ |
+| block_playlist | NO_START ✅ |
+| delay_segments | BUFFERING ✅ |
+| mute_audio | skipped: needs Docker |
+| black_stream | BLACK ✅ |
+| player_hidden | BLACK ✅ |
+| live_none (lab) | PASS ✅ |
+| live_stalled (lab) | LIVE_STALLED ✅ (+ BUFFERING) |
+| video_gap (lab) | BUFFERING ✅ |
+| video_only (lab) | AUDIO_SILENT ✅ |
+| audio_only (lab) | BLACK ✅ (+ FROZEN) |
+| session_expired (lab) | SESSION_EXPIRED ✅ |
+| dark_scene (hard negative) | PASS ✅ (`DARK_SCENE`) |
+| static_scene (hard negative) | PASS ✅ (`STATIC_SCENE`) |
+| silence_gap (hard negative) | PASS ✅ (silence rule unit-tested; Linux proof needs Docker) |
 
 Real hard negative: the Angel One DRM intro (7 s dark starfield) now PASSes with no `skip_s` (was BLACK).
 
@@ -199,10 +166,12 @@ History:
 
 ## Contributing
 
-Work on a branch and open a pull request into `main`. Don't commit to `main` directly. Run `python -m pytest -q tests` (and `python inject.py` for detector changes) before pushing.
+Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
 
+- **2026-11-26:** Docs restructure (D-39): CLAUDE.md is now a short map of rules + where each fact lives (152 → 78 lines). PRD, PRD-15, architecture and dashboard briefs moved to `docs/`; old root `app-discovery-guide.md` deleted. Thresholds are named, not copied; aha selectors only in `app_map.yaml` (targets.yaml `play_selector: play_button` is looked up there). Manorama disabled in targets.yaml (blocked by Akamai). Login: the operator types the OTP in the browser, never in chat (D-40).
+- **2026-11-26:** PRD-15 Phase 0. inject.py runs only on targets marked `source: lab/test`; platform targets are refused (D-35). Every stall now logs the video time, buffered end and the segment request the player waited for (asked / done / KB) with a likely cause; the eval scores the local lab stream (gated) apart from public test streams (`--real`, not gated) (D-36). Play-button wait 20 s (`PLAY_WAIT_S`, D-37). New `player_api.py` + `app_map.yaml` (aha live = video.js VHS, 5 levels 240–1080p) (D-38).
 - **2026-11-25:** Review fixes (D-33): a sweep can no longer get stuck on 3 blocked titles in a row; a slow My Aha page is "can't tell" (ERROR, retried), not "logged out"; a sweep ERROR no longer crashes the dashboard (shown as Monitor error); a sweep result only relabels its own run. 131 tests pass; inject.py 14/14 (clean row 3/3 PASS on re-run after one network stall). PR #1 merged into `main`.
 - **2026-11-24:** Every check writes a step log `log.txt` (≤ 200 lines, URLs without tokens; a crash is logged too) shown as **Check log** on the dashboard (D-31). Sweep: one title's refused stream is a FAIL naming the request (playlist / segment / licence) after a My Aha login check, not a stop; logged out or 3 refused in a row stops (D-32). 129 tests pass; inject.py 14/14 CAUGHT.
 - **2026-11-24:** Review fixes before push: `--login` saves to a temp file and replaces the session file only at the end (old one kept as `.bak`), so a half-done login never wipes a good session and closing the window before Enter no longer crashes; sweep retries ERROR items and only calls an item "not available" if playback never started; dashboard: login-expired (BLOCKED) runs never open a channel incident, "Not available" runs show a neutral detail page. 114 tests pass.

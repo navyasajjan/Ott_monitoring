@@ -41,3 +41,11 @@ def test_app_map_has_every_key_the_code_reads() -> None:
             "quality_button", "audio_panel", "subs_panel", "quality_panel", "panel_close", "menu_empty_texts",
             "quality_height"}
     assert keys <= set(APP)
+
+
+def test_targets_play_selector_comes_from_app_map() -> None:
+    import check
+
+    aha = next(t for t in check.load_targets() if t["name"] == "myplex-stag")
+    assert aha["play_selector"] == APP["play_button"]
+    assert not any(t["name"] == "manorama" for t in check.load_targets())  # blocked by Akamai (D-39)

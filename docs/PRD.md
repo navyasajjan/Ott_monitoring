@@ -541,7 +541,7 @@ Stored as `eval/golden/<class>/<id>/` → clip + `samples.json` + `qoe_events.js
 | `page.route` | Browser-only faults (block licence, block playlist) | Zero setup |
 | ffmpeg `lavfi` | Generate black, held-frame, silent, video-only, audio-only, wrong-subtitle streams; rolling live HLS | Known ground truth |
 
-**Repetitions:** each fault class is run **20–30 times**, then a **separate** healthy validation set (including hard negatives) is run to measure false alerts. Report both; never tune thresholds on the validation set.
+**Repetitions:** each fault class is run **20–30 times**, then a **separate** healthy validation set (including hard negatives) is run to measure false alerts. Report both; never tune thresholds on the validation set. The gated healthy set runs on our own local lab stream (clean live + hard negatives), so an internet CDN hiccup can't fail the monitor's gate; public test streams are scored separately as a real-world check (reported, not gated). Raw false FAILs per 100 and false alerts (2 in a row) are both reported (D-36).
 
 ### Metrics & gates
 | Metric | Gate (shadow → alerting) |

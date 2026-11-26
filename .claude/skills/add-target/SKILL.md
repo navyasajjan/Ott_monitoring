@@ -7,7 +7,7 @@ description: Add or change a channel/stream in the OTT monitor's poc/targets.yam
 
 ## Before adding a platform URL
 
-Confirm both of these with the user (CLAUDE.md, Safety): (1) the platform team gave an OK, and (2) a non-personal account exists. If either is missing, add only public test streams.
+Follow CLAUDE.md Safety 3 (written platform OK + non-personal account; which platforms are cleared or blocked). If it isn't met, add only public test streams (`source: test`).
 
 ## Fields (`poc/targets.yaml`)
 
@@ -16,7 +16,7 @@ Confirm both of these with the user (CLAUDE.md, Safety): (1) the platform team g
   kind: page               # page = platform web player; hls = raw .m3u8 played via hls.js
   live: true               # turns on LIVE_STALLED / LIVE_ENDED
   url: https://...
-  play_selector: "button[aria-label='Play']"   # only if autoplay doesn't start it
+  play_selector: play_button   # app_map.yaml key (or a raw selector); only if autoplay doesn't start it
   dismiss_selectors: ["button:has-text('Continue watching')"]
   skip_s: 0                # seconds of pre-roll/intro excluded from stall/black/silence
   expect_audio: true       # false for channels that are legitimately silent
@@ -25,8 +25,8 @@ Confirm both of these with the user (CLAUDE.md, Safety): (1) the platform team g
 
 ## Steps
 
-1. Find selectors with the `playwright-expert` approach: prefer role/aria/text selectors over CSS classes. Use gstack `/browse` to look at the page.
-2. If the page needs login, the user runs `python check.py --login <name>` once and logs in by hand. Never ask for or store the password. No OTP automation.
+1. Find selectors with the `playwright-expert` approach: prefer role/aria/text selectors over CSS classes. Use gstack `/browse` to look at the page. Put them in `poc/app_map.yaml` and refer to the key.
+2. If the page needs login: `python check.py --login <name>` once, following CLAUDE.md Safety 7 (the user types the OTP in the browser). Never ask for or store the password.
 3. Smoke-test only that target: `python check.py --target <name> --no-alert`. Show the PASS line.
 4. Keep the total at **3–5 channels + 1 control** for the POC. The control stream stays first.
 5. If a healthy channel fails, find out why (ads, intro, dialog) and fix the target config (`skip_s`, `dismiss_selectors`). Don't loosen a global threshold to make one channel pass.

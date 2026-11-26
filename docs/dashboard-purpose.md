@@ -56,5 +56,5 @@ It is a **window into the monitor, not the monitor itself**. All checking, decid
 
 ## Related documents
 - `docs/dashboard-build-prompt.md`: build instructions for Claude Code
-- `ott-monitor-prd.md`: PRD-00 (states), PRD-02 (rules), PRD-06 (evidence), PRD-07 (eval metrics), PRD-09 (health, kill switch), PRD-10 (load limits)
+- [PRD.md](PRD.md): PRD-00 (states), PRD-02 (rules), PRD-06 (evidence), PRD-07 (eval metrics), PRD-09 (health, kill switch), PRD-10 (load limits)
 - `docs/app-map.md`: the app being monitored

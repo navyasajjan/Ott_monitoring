@@ -41,21 +41,22 @@ targets:
     url: https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd
     license_url: https://cwip-shaka-proxy.appspot.com/no_auth
 
-  # --- Platform channels (platform team OK given 2026-11-23, D-19). Login by hand once per site:
-  #     python check.py --login <name>   (type email + OTP yourself; session saved to its own state file)
-  # url = the channel player page printed at the end of --login. Until then it is the site home page.
-  # Add play_selector / dismiss_selectors after the first run if the player needs a click.
+  # --- Platform channels (platform team OK given 2026-11-23, D-23). Login: python check.py --login <name>
+  #     (rules in CLAUDE.md, Safety). url = the channel player page printed at the end of --login.
+  # play_selector: a key from app_map.yaml (selectors live only there) or a raw selector.
   - name: myplex-stag          # aha staging, the only live channel in the catalogue (Tv9 Telugu)
     title: Tv9 Telugu (aha staging)   # shown on the dashboard
     kind: page
     live: true
     login_url: https://falcon-stagweb.myplex.com/
     url: https://falcon-stagweb.myplex.com/live/tv9-telugu
-    play_selector: 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'  # label flips after a first view
+    play_selector: play_button  # app_map.yaml
     state: secrets/state-myplex.json
 
-  - name: manorama
-    kind: page
-    login_url: https://id.manoramaonline.com/login
-    url: https://id.manoramaonline.com/login
-    state: secrets/state-manorama.json
+  # Disabled 2026-11-26 (D-39): Manorama is approved but blocked by Akamai until an allowlist or
+  # stream URLs arrive (via Kondal). No runs against it until then.
+  # - name: manorama
+  #   kind: page
+  #   login_url: https://id.manoramaonline.com/login
+  #   url: https://id.manoramaonline.com/login
+  #   state: secrets/state-manorama.json
