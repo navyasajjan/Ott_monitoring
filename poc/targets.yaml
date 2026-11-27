@@ -46,6 +46,7 @@ targets:
   # play_selector: a key from app_map.yaml (selectors live only there) or a raw selector.
   - name: myplex-stag          # aha staging, the only live channel in the catalogue (Tv9 Telugu)
     title: Tv9 Telugu (aha staging)   # shown on the dashboard
+    expected: {title: Tv9 Telugu}     # TC-D1: the player's title bar must show this (PRD-15)
     kind: page
     live: true
     login_url: https://falcon-stagweb.myplex.com/

@@ -20,7 +20,12 @@
 - [ ] P0-8 Docker/Linux run (blocked on WSL2, see Now)
 
 ## PRD-15 build (D-41: no picture quality, faults in inject.py, no new installs)
-- [ ] Phase 1: A1 session expiry (platform test), A3 session lifetime, A4 entitlement (lab; aha needs a premium title), B1 unavailable classifier, B2 app error text, D1 right title, D2 right length, C3 pause/resume/seek
+- [x] Phase 1 code + tests in shadow mode (D-42): A1, A3, A4, B1, B2, D1, D2, C3 (`poc/checks/`)
+- [ ] Phase 1 proof: one aha check with `controls: true` on a VOD title (pause/seek), and see stats.checks on the Tv9 run
+- [ ] Phase 1: dashboard shows stats.checks (status, reason) on the run page
+- [ ] Phase 1: A1 lab case (cookie-stripped copy of the session) needs your OK: it loads My Aha on the platform with a broken login
+- [ ] Phase 1: switch a check from shadow to alerting only after its lab case passes (BR-1503)
+- [ ] aha staging plays one 15-min sample for every film, so D2 "right length" FAILs every staging film (shadow only)
 - [ ] Phase 3: check aha's subtitle format first (network tab / dash manifest); E1/E2 audio tracks + switching, F1–F4 subtitles (lab streams first; aha needs P0-5 titles); add "right language" for subtitles
 - [ ] Phase 2: new inject.py faults (audio rendition 404, subtitle 404, frozen live playlist, segment 404 at seek point)
 - [ ] Blocked: E3 spoken language (faster-whisper + Docker audio), A2/A5/A6 (accounts), C4 playlist probe (Tech Ops OK)

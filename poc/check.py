@@ -26,6 +26,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import player_api
+from checks import account, availability, content, controls
+
 if TYPE_CHECKING:
     from playwright.async_api import Page, Playwright
 
@@ -40,6 +43,7 @@ SEGMENT_URL = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)  # media seg
 MEDIA_URL = re.compile(r"\.(m3u8|mpd|ts|m4s|aac|m4a)(\?|$)|licen[cs]e|widevine", re.I)  # errors worth keeping
 TEST_KINDS = ("hls", "dash")  # public test streams played in our local page; anything else is a platform page
 LOG_MAX_LINES = 200  # log.txt per run
+APP = player_api.load_app_map()  # selectors and texts (app_map.yaml)
 
 # Thresholds (PRD-02). Change them only together with tests/test_decide.py.
 START_TIMEOUT_S = 15
@@ -364,13 +368,14 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
 
     say(f"check {target['name']} ({target['kind']}{', live' if target.get('live') else ''}), "
         f"watching {target['window_s']} s")
+    shadow: list[dict[str, Any]] = []  # PRD-15 check results: recorded, never change the verdict (BR-1503)
     try:
-        v = await _watch(pw, target, fault, out, say)
+        v = await _watch(pw, target, fault, out, say, shadow)
     except BaseException as e:  # a crash still leaves a log and a result, so the dashboard can show it
         for line in (f"monitor error: {type(e).__name__}: {e}".splitlines() or [""])[:8]:
             say(line)
-        (out / "result.json").write_text(json.dumps(asdict(Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]))),
-                                         encoding="utf-8")
+        crashed = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"], {"checks": shadow} if shadow else {})
+        (out / "result.json").write_text(json.dumps(asdict(crashed)), encoding="utf-8")
         raise
     say(f"verdict: {'PASS' if v.ok else 'FAIL ' + ', '.join(v.reasons)}"
         + (f" (suspect: {', '.join(v.stats['suspect'])})" if v.stats.get("suspect") else ""))
@@ -380,7 +385,7 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
 
 
 async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
-                 say: Callable[[str], None]) -> Verdict:
+                 say: Callable[[str], None], shadow: list[dict[str, Any]]) -> Verdict:
     """check_once's work: play, sample once a second, run the detectors, decide."""
     capture = linux_capture()
     state = state_path(target)
@@ -449,7 +454,13 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
                     say(f"closed popup {sel}")
             if target.get("play_selector"):
                 say("click the play button")
-                await page.locator(target["play_selector"]).click(timeout=PLAY_WAIT_S * 1000)
+                try:
+                    await page.locator(target["play_selector"]).click(timeout=PLAY_WAIT_S * 1000)
+                except Exception:  # TC-B1: say why there was no play button, then fail as before
+                    seen = await availability.read_page(page, APP)
+                    shadow.append(availability.availability_result(False, seen["page"], seen["dialog"], APP))
+                    say(f"no play button: {shadow[-1]['status']} {shadow[-1]['reason']}")
+                    raise
                 say("play button clicked")
 
         say("recording screen + audio (ffmpeg)" if capture else "recording video only (Playwright, no audio check)")
@@ -462,15 +473,27 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         rec_start = time.monotonic() - t0
 
         fired = False
+        reads: list[dict[str, Any]] = []  # TC-D1 title bar, read after the first frame and at the end
         for _ in range(int(target["window_s"])):
             s = await page.evaluate(SAMPLE_JS) or {}
             s["ts"] = round(time.monotonic() - t0, 2)
             samples.append(s)
             say(sample_line(s))
-            if fault and not fired and (s.get("t") or 0) > 0:
+            if not fired and (s.get("t") or 0) > 0:
                 fired = True
-                await fault(page, "playing")
+                with contextlib.suppress(Exception):  # shadow check: a failed read must not break the check
+                    reads.append(await content.read_content(page, APP))
+                if fault:
+                    await fault(page, "playing")
             await asyncio.sleep(max(0.0, 1 - (time.monotonic() - t0 - s["ts"])))  # sampling interval
+
+        try:
+            shadow.extend(await extra_checks(page, target, samples, reads))
+        except Exception as e:  # a new check must never break the playback check (shadow mode)
+            shadow.append(player_api.result("extra_checks", "INCONCLUSIVE", "MONITOR_ERROR",
+                                            f"{type(e).__name__}: {e}"[:200], {}))
+        for r in shadow:
+            say(f"check {r['check_type']}: {r['status']}{' ' + r['code'] if r['code'] else ''} - {r['reason']}")
 
         await page.screenshot(path=str(out / "shot.png"))
         say("screenshot saved, browser closing")
@@ -513,6 +536,8 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         v.stats["refused"] = refused  # e.g. ["403 on licence"]: which request the server refused
     if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):
         v.stats["drm"] = drm  # e.g. com.widevine.alpha: proof the licence path ran
+    if shadow:
+        v.stats["checks"] = shadow
     (out / "samples.json").write_text(json.dumps(samples, indent=1), encoding="utf-8")
     (out / "result.json").write_text(json.dumps(asdict(v), indent=1), encoding="utf-8")
     if v.ok:  # keep disk small: clips are only evidence for failures
@@ -521,6 +546,24 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     elif not rec:
         shutil.move(str(clip), out / "clip.webm")
     return v
+
+
+async def extra_checks(page: Page, target: dict[str, Any], samples: list[dict[str, Any]],
+                       reads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """PRD-15 checks that need no extra playback (title, length, app error) plus pause/seek when the
+    target has `controls: true`. Shadow mode: results only (BR-1503)."""
+    reads.append(await content.read_content(page, APP))
+    expected = target.get("expected") or {}
+    meta_len = next((content.parse_length(r["meta"]) for r in reversed(reads) if r.get("meta")), None)
+    edges = {s.get("seek_end") for s in samples if s.get("seek_end") is not None}
+    out = [content.title_result([r["title"] for r in reads], expected.get("title")),
+           content.duration_result(reads[-1]["duration"], expected.get("duration_s") or meta_len,
+                                   live=target["live"], edge_moved=len(edges) > 1)]
+    seen = await availability.read_page(page, APP)
+    out.append(availability.app_error_result(seen["dialog"], APP))
+    if target.get("controls"):
+        out.append(controls.controls_result(await controls.run_controls(page, target["live"]), target["live"]))
+    return out
 
 
 async def check_target(pw: Playwright, target: dict[str, Any]) -> tuple[Verdict, Path]:
@@ -739,6 +782,7 @@ async def login(name: str) -> None:
     if not swap_state(tmp, state):
         print("Nothing saved (the window closed before the page loaded). The old session file is unchanged.")
         return
+    account.mark_login(state)  # TC-A3: when this login started
     print(f"Channel page: {clean_url(url)}  (put this in targets.yaml as url)")
     print(f"Session saved to {state} (previous one kept as {state.name}.bak). Never commit or share these files.")
 
@@ -771,6 +815,8 @@ async def main(names: list[str] | None, alert: bool) -> int:
             print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
             if "SESSION_EXPIRED" in v.reasons:  # BR-003: one account incident, channels BLOCKED, not DOWN
                 print("  login expired: skipping channel checks (re-run --login)")
+                if life := account.record_expiry(state_path(t), RUNS / "session_lifetimes.jsonl"):
+                    print(f"  session lifetime: {life['status']} {life['reason']}")  # TC-A3, shadow
                 update_state("account", v, out, alert)
                 failed += 1
                 break

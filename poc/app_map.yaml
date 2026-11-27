@@ -4,9 +4,20 @@
 
 # --- detail page and login (sweep.py)
 play_button: 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'  # label flips after a first view
-not_available: 'not released yet|coming soon'   # regex, case-insensitive: "not meant to play yet", not a failure
+not_available: &not_released 'not released yet|coming soon'   # regex, case-insensitive: "not meant to play yet", not a failure
 logged_in: 'Active plan:'                       # shown on /my-aha only when logged in
 logged_out: 'Create your aha experience'        # logged-out picker; a slow page shows neither
+
+# --- PRD-15 checks (checks/). "unverified" = not seen on aha yet: a miss gives INCONCLUSIVE, never FAIL.
+player_title: 'div.px-4.py-4 > h1'              # player title bar, e.g. "Aadi Shambhala" (live look 2026-11-27)
+player_meta: 'div.px-4.py-4 > p'                # "Action, Horror Thriller • HD • 2h 24m" / "News • Live"
+error_dialog: '[role="dialog"], [role="alertdialog"]'  # unverified: the app's own message box
+unavailable_patterns:                           # TC-B1: name -> regex (case-insensitive) on page / dialog text
+  not_released: *not_released                   # "This movie not released yet, please stay tuned for the updates"
+  geo: 'not available in your (region|country|location)'   # unverified
+  off_air: 'off.?air|no programme'                           # unverified (live, per EPG)
+plan_expiry: '(?:valid till|expires on|renews on|valid until)\s*:?\s*([0-9A-Za-z ,/-]{6,20}\d{4})'  # unverified; My Aha shows no date today
+subscribe_button: 'subscribe|upgrade|buy|rent'  # regex on a premium title's main button (unverified)
 
 # --- player (player_api.py)
 # Player library: video.js 8. VOD = dash.js 5.1.1 (DASH) at player._dashPlayer; live = video.js VHS (HLS) at

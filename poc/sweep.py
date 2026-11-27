@@ -32,6 +32,7 @@ from urllib.parse import urljoin
 
 import check
 import player_api
+from checks import account
 
 CATALOG = check.RUNS / "catalog-myplex.json"
 SWEEP = check.RUNS / "sweep"
@@ -43,7 +44,6 @@ CLIP_CAP_MB = int(os.getenv("SWEEP_CLIP_CAP_MB", "2000"))
 APP = player_api.load_app_map()  # selectors and texts live in app_map.yaml, not in code
 PLAY = APP["play_button"]
 NOT_AVAILABLE = re.compile(APP["not_available"], re.I)
-LOGGED_IN, LOGGED_OUT = APP["logged_in"], APP["logged_out"]  # a slow My Aha page shows neither
 REFUSED_STOP = 3  # backup rule: this many refused items in a row = the login is gone, whatever My Aha says
 WORDS = {"NO_START": "won't start", "BUFFERING": "buffering", "FROZEN": "frozen", "BLACK": "black",
          "AUDIO_SILENT": "no sound", "PLAYER_ERROR": "player error", "LIVE_STALLED": "live edge stuck"}
@@ -145,7 +145,8 @@ async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any]) -> tup
         tasks.append(asyncio.create_task(wait()))
 
     target = {**base, "name": f"sweep-{item['id']}", "url": urljoin(base["login_url"], item["path"]),
-              "live": False, "window_s": WINDOW_S, "play_selector": PLAY}
+              "live": False, "window_s": WINDOW_S, "play_selector": PLAY,
+              "expected": {"title": item["title"]}}  # TC-D1
     try:
         v, out = await check.check_once(pw, target, watch)
     except Exception as e:  # monitor-side crash (e.g. no play button): never an item verdict on its own
@@ -159,23 +160,8 @@ async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any]) -> tup
 
 
 async def logged_in(pw: Any, base: dict[str, Any]) -> bool | None:
-    """Is the saved login still good? Opens My Aha once with it. True: "Active plan:" shown. False: a clear
-    logged-out sign (login page or the logged-out picker). None: neither within 15 s, so we can't tell."""
-    browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"), headless=True)
-    try:
-        ctx = await browser.new_context(storage_state=str(check.ROOT / check.state_path(base)))
-        page = await ctx.new_page()
-        try:
-            await page.goto(urljoin(base["login_url"], "/my-aha"), wait_until="domcontentloaded")
-        except Exception:
-            return None
-        try:
-            await page.get_by_text(LOGGED_IN).or_(page.get_by_text(LOGGED_OUT)).first.wait_for(timeout=15_000)
-        except Exception:  # slow page or unknown layout: only a login-page redirect counts as logged out
-            return False if "login" in page.url.lower() else None
-        return await page.get_by_text(LOGGED_IN).count() > 0
-    finally:
-        await browser.close()
+    """Is the saved login still good? (TC-A1, checks/account.py: True / False / None = can't tell)."""
+    return await account.session_state(pw, base, check.ROOT / check.state_path(base), APP)
 
 
 def note(out: Path | None, line: str) -> None:

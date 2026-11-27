@@ -83,9 +83,9 @@ The goal is to watch the platform's movies, live channels and live sports the wa
 |---|---|---|
 | Black screen, buffering, frozen video, live stuck | ✅ Built | PRD-02 |
 | No sound | ✅ Built (silence part needs Docker) | PRD-02 |
-| Login issues | 🟡 Session expired during playback detected (401/403 → `SESSION_EXPIRED`, 1 account alert); logout, session lifetime, entitlement to build | PRD-01, PRD-15 A |
+| Login issues | 🟡 Session expired during playback detected (401/403 → `SESSION_EXPIRED`, 1 account alert). Login lifetime, plan and premium-title checks built in shadow mode (D-42); premium title waits for Tech Ops; logout / paywall / OTP login BLOCKED (accounts) | PRD-01, PRD-15 A |
 | Audio languages and subtitles | 🟡 `player_api.py` reads tracks (D-38); checks to build. Picture quality is out of scope (D-41) | PRD-03, PRD-15 E/F |
-| Wrong title, channel or match | ❌ To build | PRD-04, PRD-15 D |
+| Wrong title or length, app error text, Play missing, pause/seek | 🟡 Built in shadow mode (D-42): recorded on every check, no alerts yet | PRD-04, PRD-15 B/C/D |
 | Movies (on demand) | 🟡 Catalogue sweep built (`sweep.py`) | PRD-05 |
 
 ## Layout
@@ -105,6 +105,7 @@ docs/dashboard-*.md            dashboard purpose and build brief
 poc/
   check.py                     open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack; also --login. Thresholds at the top
   inject.py                    fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
+  checks/                      PRD-15 checks, one file per area, shadow mode (results in result.json stats.checks, never change PASS/FAIL, D-42): content.py (right title, right length), availability.py (not available vs Play missing, app error text), account.py (login state, login lifetime, plan, premium title), controls.py (pause/resume/seek, `controls: true` targets)
   player_api.py                the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
   app_map.yaml                 aha selectors + text patterns + player facts; code and targets.yaml never hard-code them
   targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
@@ -170,6 +171,7 @@ Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
 
+- **2026-11-27:** PRD-15 phase 1 (D-42): new `poc/checks/` (title, length, availability, app error, login lifetime, plan, premium title, pause/resume/seek). They run inside every check in shadow mode: results go to `stats.checks` and the log, verdicts and alerts are unchanged.
 - **2026-11-27:** PRD-15 scope (D-41): picture quality removed (TC-C1, TC-C2, BR-209). Lab faults stay in inject.py (no chaos-proxy), subtitles read without new packages (format checked on aha first).
 - **2026-11-26:** Docs restructure (D-39): CLAUDE.md is now a short map of rules + where each fact lives (152 → 78 lines). PRD, PRD-15, architecture and dashboard briefs moved to `docs/`; old root `app-discovery-guide.md` deleted. Thresholds are named, not copied; aha selectors only in `app_map.yaml` (targets.yaml `play_selector: play_button` is looked up there). Manorama disabled in targets.yaml (blocked by Akamai). Login: the operator types the OTP in the browser, never in chat (D-40).
 - **2026-11-26:** PRD-15 Phase 0. inject.py runs only on targets marked `source: lab/test`; platform targets are refused (D-35). Every stall now logs the video time, buffered end and the segment request the player waited for (asked / done / KB) with a likely cause; the eval scores the local lab stream (gated) apart from public test streams (`--real`, not gated) (D-36). Play-button wait 20 s (`PLAY_WAIT_S`, D-37). New `player_api.py` + `app_map.yaml` (aha live = video.js VHS, 5 levels 240–1080p) (D-38).
