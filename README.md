@@ -84,7 +84,7 @@ The goal is to watch the platform's movies, live channels and live sports the wa
 | Black screen, buffering, frozen video, live stuck | ✅ Built | PRD-02 |
 | No sound | ✅ Built (silence part needs Docker) | PRD-02 |
 | Login issues | 🟡 Session expired during playback detected (401/403 → `SESSION_EXPIRED`, 1 account alert). Login lifetime, plan and premium-title checks built in shadow mode (D-42); premium title waits for Tech Ops; logout / paywall / OTP login BLOCKED (accounts) | PRD-01, PRD-15 A |
-| Audio languages and subtitles | 🟡 `player_api.py` reads tracks (D-38); checks to build. Picture quality is out of scope (D-41) | PRD-03, PRD-15 E/F |
+| Audio languages and subtitles | 🟡 Subtitles built in shadow mode (D-43): present, loads, shows on screen, off/seek, right language; lab 5/5 caught. Audio checks to build. Picture quality is out of scope (D-41) | PRD-03, PRD-15 E/F |
 | Wrong title or length, app error text, Play missing, pause/seek | 🟡 Built in shadow mode (D-42): recorded on every check, no alerts yet | PRD-04, PRD-15 B/C/D |
 | Movies (on demand) | 🟡 Catalogue sweep built (`sweep.py`) | PRD-05 |
 
@@ -104,8 +104,8 @@ docs/dashboard-*.md            dashboard purpose and build brief
 .claude/skills/                project skills: run-check, fault-test, add-target, tune-detector
 poc/
   check.py                     open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack; also --login. Thresholds at the top
-  inject.py                    fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
-  checks/                      PRD-15 checks, one file per area, shadow mode (results in result.json stats.checks, never change PASS/FAIL, D-42): content.py (right title, right length), availability.py (not available vs Play missing, app error text), account.py (login state, login lifetime, plan, premium title), controls.py (pause/resume/seek, `controls: true` targets)
+  inject.py                    fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS) + 5 subtitle rows on a local subtitle lab (subs_none must PASS; codes read from stats.checks), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
+  checks/                      PRD-15 checks, one file per area, shadow mode (results in result.json stats.checks, never change PASS/FAIL, D-42): content.py (right title, right length), availability.py (not available vs Play missing, app error text), account.py (login state, login lifetime, plan, premium title), controls.py (pause/resume/seek, `controls: true` targets), subtitles.py (present, loads, shows, off/seek, right language; `subtitles: [langs]` targets; standard-library WebVTT/TTML reader)
   player_api.py                the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
   app_map.yaml                 aha selectors + text patterns + player facts; code and targets.yaml never hard-code them
   targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
@@ -170,6 +170,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-11-27:** Subtitles (D-43): `checks/subtitles.py` reads the subtitle file the app downloads (WebVTT / TTML, no new package), checks it is there, loads, shows on screen in time, turns off, follows a seek, and is in the right script for its language. Lab: inject.py subtitle stream + 4 faults, all caught.
 
 - **2026-11-27:** PRD-15 phase 1 (D-42): new `poc/checks/` (title, length, availability, app error, login lifetime, plan, premium title, pause/resume/seek). They run inside every check in shadow mode: results go to `stats.checks` and the log, verdicts and alerts are unchanged.
 - **2026-11-27:** PRD-15 scope (D-41): picture quality removed (TC-C1, TC-C2, BR-209). Lab faults stay in inject.py (no chaos-proxy), subtitles read without new packages (format checked on aha first).

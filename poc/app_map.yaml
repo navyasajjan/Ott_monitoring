@@ -17,6 +17,7 @@ unavailable_patterns:                           # TC-B1: name -> regex (case-ins
   geo: 'not available in your (region|country|location)'   # unverified
   off_air: 'off.?air|no programme'                           # unverified (live, per EPG)
 plan_expiry: '(?:valid till|expires on|renews on|valid until)\s*:?\s*([0-9A-Za-z ,/-]{6,20}\d{4})'  # unverified; My Aha shows no date today
+subs_display: '.vjs-text-track-display'        # video.js subtitle overlay (cues seen on screen 2026-11-24)
 subscribe_button: 'subscribe|upgrade|buy|rent'  # regex on a premium title's main button (unverified)
 
 # --- player (player_api.py)

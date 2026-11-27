@@ -25,7 +25,7 @@ The POC already checks that playback **starts, keeps playing, doesn't buffer, fr
 | | Right length (not truncated / wrong file) | ❌ | TC-D2 |
 | | Audio tracks present + switching | ❌ | TC-E1, TC-E2 |
 | | Spoken language matches label | ❌ | TC-E3 (AI, Phase 4) |
-| | Subtitles present, load, show, turn off | ❌ | TC-F1 – TC-F4 |
+| | Subtitles present, load, show, turn off, right language | ❌ | TC-F1 – TC-F5 |
 | Lab proof | Network-level faults | 🟡 inject.py only | TC-G1 (more inject.py faults) |
 
 **Out of scope:** picture quality (resolution, ABR, dropped frames, quality menu): removed by the user (D-41). **Out of scope (needs platform ownership or permission):** load/stress tests, penetration tests, API tests against the platform, geo/VPN-detection tests, DRM licence-server testing.
@@ -233,7 +233,11 @@ As PRD-04 L2.5/L2.6. **Shadow mode** until a golden set exists. Not part of this
 - **How:** turn off → overlay empty within 3 s → turn on → seek +60 s → the shown cue matches the new time.
 - **Fail:** `SUBS_STUCK_ON`, `SUBS_STUCK_AFTER_SEEK`. Restore the default.
 
-- **Lab (F1–F4):** local HLS with WebVTT (ffmpeg + a generated `.vtt`): remove the file (inject.py 404) → `SUBS_NOT_LOADING`; empty VTT → `SUBS_EMPTY`; shifted cue times → `SUBS_BAD_TIMING`; clean → PASS.
+#### TC-F5 Right language (added 2026-11-27, D-43)
+- **How:** the text of the track labelled e.g. `te` must be written in that language's script (Telugu letters for Telugu, Latin for English): ≥ 60 % of its letters. Text from the subtitle file, else from what was shown.
+- **Fail:** `SUBS_WRONG_LANG`. Unknown language or < 20 letters → `INCONCLUSIVE`. Languages sharing a script (English / French) can't be told apart this way.
+
+- **Lab (F1–F5):** local 90 s HLS with one English WebVTT track (ffmpeg + a generated `.vtt`), faults in inject.py: subtitle file 404 → `SUBS_NOT_LOADING`; empty VTT → `SUBS_EMPTY`; cue times shifted past the end → `SUBS_BAD_TIMING`; Telugu text on the `en` track → `SUBS_WRONG_LANG`; clean → PASS.
 - **Schedule:** subtitle titles 1×/day; priority channels with subtitles every 6 h.
 
 ---
@@ -263,7 +267,7 @@ New faults are added to `inject.py` (in our own browser, `source: lab` / `test` 
 | `TRACK_MISSING`, `TRACK_MENU_MISMATCH` | FAIL | P2 |
 | `AUDIO_SWITCH_FAILED`, `AUDIO_SWITCH_STALL`, `AUDIO_SILENT` | FAIL | P2 |
 | `AUDIO_WRONG_LANG` | FAIL | P2 |
-| `SUBS_MISSING`, `SUBS_MENU_MISMATCH`, `SUBS_NOT_REQUESTED`, `SUBS_NOT_LOADING`, `SUBS_EMPTY`, `SUBS_BAD_TIMING`, `SUBS_NOT_RENDERED`, `SUBS_FROZEN`, `SUBS_OUT_OF_SYNC`, `SUBS_STUCK_ON`, `SUBS_STUCK_AFTER_SEEK` | FAIL | P3 |
+| `SUBS_MISSING`, `SUBS_MENU_MISMATCH`, `SUBS_NOT_REQUESTED`, `SUBS_NOT_LOADING`, `SUBS_EMPTY`, `SUBS_BAD_TIMING`, `SUBS_NOT_RENDERED`, `SUBS_FROZEN`, `SUBS_OUT_OF_SYNC`, `SUBS_STUCK_ON`, `SUBS_STUCK_AFTER_SEEK`, `SUBS_WRONG_LANG` | FAIL | P3 |
 
 Alerting stays as today: 2 consecutive fails → incident; Slack when it's enabled.
 

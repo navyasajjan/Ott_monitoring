@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import player_api
-from checks import account, availability, content, controls
+from checks import account, availability, content, controls, subtitles
 
 if TYPE_CHECKING:
     from playwright.async_api import Page, Playwright
@@ -551,7 +551,7 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
 async def extra_checks(page: Page, target: dict[str, Any], samples: list[dict[str, Any]],
                        reads: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """PRD-15 checks that need no extra playback (title, length, app error) plus pause/seek when the
-    target has `controls: true`. Shadow mode: results only (BR-1503)."""
+    target has `controls: true` and subtitles when it lists `subtitles: [langs]`. Shadow mode (BR-1503)."""
     reads.append(await content.read_content(page, APP))
     expected = target.get("expected") or {}
     meta_len = next((content.parse_length(r["meta"]) for r in reversed(reads) if r.get("meta")), None)
@@ -561,8 +561,11 @@ async def extra_checks(page: Page, target: dict[str, Any], samples: list[dict[st
                                    live=target["live"], edge_moved=len(edges) > 1)]
     seen = await availability.read_page(page, APP)
     out.append(availability.app_error_result(seen["dialog"], APP))
-    if target.get("controls"):
-        out.append(controls.controls_result(await controls.run_controls(page, target["live"]), target["live"]))
+    if target.get("subtitles"):  # expected languages, e.g. [en]
+        out += await subtitles.run_subtitles(page, APP, target["subtitles"])
+    if target.get("controls"):  # last: it pauses and seeks
+        r = await controls.run_controls(page, target["live"], APP.get("player_container"))
+        out.append(controls.controls_result(r, target["live"]))
     return out
 
 

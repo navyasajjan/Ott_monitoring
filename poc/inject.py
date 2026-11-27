@@ -43,7 +43,10 @@ LAB_DIR = check.RUNS / "lab-live"
 LAB_URL = "https://monitor.local/lab/live.m3u8"
 LAB_WINDOW_S = 30  # the stall starts at first frame, so give LIVE_FLAT_S (20 s) room to show
 LAB: dict[str, subprocess.Popen[bytes]] = {}  # the running source, so a hook can kill it
-LAB_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t"}
+LAB_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t", ".vtt": "text/vtt"}
+SUBS_DIR = check.RUNS / "lab-subs"  # a 90 s VOD with one English WebVTT track (PRD-15 TC-F lab)
+SUBS_LAB_URL = "https://monitor.local/lab-subs/master.m3u8"
+SUBS_LEN_S = 90  # long enough for the F4 seek of +60 s
 LAB_READ_WAIT_S = 0.5  # ffmpeg swaps live.m3u8 by temp file + rename: on Windows it is briefly missing or locked
 
 
@@ -96,6 +99,35 @@ def live_source(variant: str = "normal") -> Iterator[subprocess.Popen[bytes]]:
         LAB.pop("proc", None)
 
 
+def subs_cues(text: str = "the quick brown fox jumps over the lazy dog", shift: float = 0) -> str:
+    """WebVTT for the subtitle lab: a 2.5 s cue every 3 s, numbered so each line differs."""
+    out = ["WEBVTT", "X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000", ""]
+    for i, start in enumerate(range(1, SUBS_LEN_S - 2, 3)):
+        a, b = start + shift, start + 2.5 + shift
+        out += [f"{int(a // 60):02d}:{a % 60:06.3f} --> {int(b // 60):02d}:{b % 60:06.3f}", f"Line {i + 1}: {text}", ""]
+    return "\n".join(out)
+
+
+@contextlib.contextmanager
+def subs_source() -> Iterator[None]:
+    """Write the subtitle lab: ffmpeg VOD HLS (2 s segments) + an English WebVTT rendition."""
+    shutil.rmtree(SUBS_DIR, ignore_errors=True)
+    SUBS_DIR.mkdir(parents=True)
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", *VIDEO, *AUDIO, "-t", str(SUBS_LEN_S), *V_ENC,
+                    "-c:a", "aac", "-muxdelay", "0", "-muxpreload", "0", "-f", "hls", "-hls_time", "2",
+                    "-hls_playlist_type", "vod", str(SUBS_DIR / "video.m3u8")],
+                   check=True, stdin=subprocess.DEVNULL, timeout=120)
+    (SUBS_DIR / "subs.vtt").write_text(subs_cues(), encoding="utf-8")
+    (SUBS_DIR / "subs.m3u8").write_text(
+        f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{SUBS_LEN_S}\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+        f"#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:{SUBS_LEN_S}.0,\nsubs.vtt\n#EXT-X-ENDLIST\n", encoding="utf-8")
+    (SUBS_DIR / "master.m3u8").write_text(
+        '#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,'
+        'AUTOSELECT=NO,URI="subs.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,SUBTITLES="subs"\n'
+        "video.m3u8\n", encoding="utf-8")
+    yield
+
+
 async def read_lab_file(f: Path) -> bytes | None:
     """One of our own lab files, waiting out ffmpeg's playlist swap. None if it is really gone (an old
     segment ffmpeg deleted). Without the wait the player got a 404 on its own playlist (false FAIL)."""
@@ -106,11 +138,11 @@ async def read_lab_file(f: Path) -> bytes | None:
     return None
 
 
-async def serve_lab(page: Page) -> None:
-    """Answer the player's requests for LAB_URL and its segments from LAB_DIR."""
+async def serve_lab(page: Page, prefix: str = "lab", folder: Path = LAB_DIR) -> None:
+    """Answer the player's requests for https://monitor.local/<prefix>/... from our own lab folder."""
 
     async def handler(route: Route) -> None:
-        f = LAB_DIR / route.request.url.split("?")[0].rsplit("/", 1)[-1]
+        f = folder / route.request.url.split("?")[0].rsplit("/", 1)[-1]
         body = await read_lab_file(f)
         if body is None:
             await route.fulfill(status=404)
@@ -118,7 +150,7 @@ async def serve_lab(page: Page) -> None:
             await route.fulfill(body=body, content_type=LAB_TYPES.get(f.suffix, "application/octet-stream"),
                                 headers={"Cache-Control": "no-store"})
 
-    await page.route(re.compile(r"//monitor\.local/lab/"), handler)
+    await page.route(re.compile(rf"//monitor\.local/{prefix}/"), handler)
 
 
 async def none(page: Page, phase: str) -> None:
@@ -183,6 +215,26 @@ async def session_expired(page: Page, phase: str) -> None:
         await page.route(re.compile(r"//monitor\.local/lab/"), lambda r: r.fulfill(status=401))  # newest route wins
 
 
+async def subs_none(page: Page, phase: str) -> None:
+    """Subtitle lab, clean: every subtitle check must PASS."""
+    if phase == "setup":
+        await serve_lab(page, "lab-subs", SUBS_DIR)
+
+
+def subs_fault(body: str | None) -> Any:
+    """Subtitle lab with the subtitle file replaced (None = HTTP 404). Our own lab files only (D-35)."""
+    async def hook(page: Page, phase: str) -> None:
+        await subs_none(page, phase)
+        if phase == "setup":  # newest route wins
+            await page.route(re.compile(r"//monitor\.local/lab-subs/subs\.vtt"),
+                             lambda r: r.fulfill(status=404) if body is None
+                             else r.fulfill(body=body.encode("utf-8"), content_type="text/vtt; charset=utf-8"))  # bytes: a str body reaches listeners mis-encoded
+    return hook
+
+
+TELUGU_LINE = "\u0c28\u0c47\u0c28\u0c41 \u0c2e\u0c40 \u0c15\u0c3e\u0c33\u0c4d\u0c33\u0c41 \u0c35\u0c3f\u0c30\u0c17\u0c4d\u0c17\u0c4a\u0c21\u0c24\u0c3e\u0c28\u0c41"  # Telugu text
+
+
 # fault name -> (hook, reason the monitor must report or None = must PASS, lab stream variant or None)
 FAULTS = {
     "none": (none, None, None),
@@ -201,7 +253,22 @@ FAULTS = {
     "dark_scene": (live_none, None, "dark_scene"),        # night scene / starfield, not BLACK
     "static_scene": (live_none, None, "static_scene"),    # scoreboard / studio graphic, not FROZEN
     "silence_gap": (live_none, None, "silence_gap"),      # 8 s pause in a film, not AUDIO_SILENT
+    # subtitles (PRD-15 F): codes come from the shadow checks in result.json stats.checks
+    "subs_none": (subs_none, None, "subs"),
+    "subs_404": (subs_fault(None), "SUBS_NOT_LOADING", "subs"),
+    "subs_empty": (subs_fault("WEBVTT\n\n"), "SUBS_EMPTY", "subs"),
+    "subs_bad_timing": (subs_fault(subs_cues(shift=1000)), "SUBS_BAD_TIMING", "subs"),
+    "subs_wrong_lang": (subs_fault(subs_cues(TELUGU_LINE)), "SUBS_WRONG_LANG", "subs"),  # 'en' track, Telugu text
 }
+
+
+def caught(v: check.Verdict, expect: str | None) -> bool:
+    """A fault row is caught when its code is in the verdict or in a shadow check (stats.checks, PRD-15).
+    A clean row (expect None) must PASS with no shadow check FAIL."""
+    shadow = v.stats.get("checks") or []
+    if expect is None:
+        return v.ok and not any(c["status"] == "FAIL" for c in shadow)
+    return expect in v.reasons or expect in [c["code"] for c in shadow]
 
 
 SAFE_SOURCES = ("lab", "test")  # BR-1502: never inject faults or repeat runs on a platform target
@@ -274,6 +341,8 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
     target = pick_target(targets, target_name)
     lab = {**target, "name": "lab-live", "kind": "hls", "live": True, "url": LAB_URL, "auth": "required",
            "window_s": LAB_WINDOW_S, "skip_s": 0, "source": "lab"}
+    subs_lab = {**target, "name": "lab-subs", "kind": "hls", "live": False, "url": SUBS_LAB_URL, "auth": "none",
+                "window_s": 8, "skip_s": 0, "source": "lab", "subtitles": ["en"]}
     evaluating = repeat > 1 or healthy > 0 or real > 0
     plan = [n for _ in range(repeat) for n in names]
     plan += [n for _ in range(healthy) for n, (_, e, variant) in FAULTS.items() if e is None and variant]
@@ -298,22 +367,27 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
                     t_fault.append(time.monotonic())  # setup, then first frame: the fault is live from the last
                     await hook(page, phase)
 
-                ran_on = lab["name"] if variant else target["name"]
-                if variant:  # fresh local lab stream per run
+                ran_on = subs_lab["name"] if variant == "subs" else lab["name"] if variant else target["name"]
+                if variant == "subs":
+                    with subs_source():
+                        v, out = await check.check_once(pw, subs_lab, timed)
+                elif variant:  # fresh local lab stream per run
                     with live_source(variant):
                         v, out = await check.check_once(pw, lab, timed)
                 else:
                     v, out = await check.check_once(pw, target, timed)
-            ok = v.ok if expect is None else expect in v.reasons
+            ok = caught(v, expect)
             missed += not ok
             if not name.startswith("target:") and out.is_dir():  # tells the dashboard this run is a fault test
                 (out / "fault.json").write_text(json.dumps({"case": name, "expect": expect}), encoding="utf-8")
             got = "PASS" if v.ok else ",".join(v.reasons)
+            if shadow_fails := [c["code"] for c in v.stats.get("checks") or [] if c["status"] == "FAIL"]:
+                got += " +checks:" + ",".join(shadow_fails)  # PRD-15 shadow results
             detect = round(time.monotonic() - t_fault[-1], 1) if t_fault and expect and ok else None
             print(f"{name:24} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}"
                   + (f"  [{i}/{len(plan)}]" if evaluating else f"  {out}"))
             rows.append({"case": name, "expect": expect, "got": got, "caught": ok, "detect_s": detect,
-                         "lab": ran_on == lab["name"],
+                         "lab": ran_on in (lab["name"], subs_lab["name"]),
                          "stats": v.stats, "evidence": None if ok and evaluating else str(out)})
             if alert:  # before the clean-up below, so the clip is still there to upload
                 check.slack(f"[FAULT TEST] `{name}` on `{ran_on}`: {'caught' if ok else 'MISSED'} "

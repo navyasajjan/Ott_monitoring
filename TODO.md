@@ -26,7 +26,10 @@
 - [ ] Phase 1: A1 lab case (cookie-stripped copy of the session) needs your OK: it loads My Aha on the platform with a broken login
 - [ ] Phase 1: switch a check from shadow to alerting only after its lab case passes (BR-1503)
 - [ ] aha staging plays one 15-min sample for every film, so D2 "right length" FAILs every staging film (shadow only)
-- [ ] Phase 3: check aha's subtitle format first (network tab / dash manifest); E1/E2 audio tracks + switching, F1–F4 subtitles (lab streams first; aha needs P0-5 titles); add "right language" for subtitles
+- [x] Phase 3 subtitles: aha format = separate WebVTT file; F1–F4 + right language in shadow mode, lab 5/5 (D-43)
+- [ ] Subtitles on aha: 2 runs on Aadi Shambhala (2026-11-27): title PASS, pause/resume/seek PASS (after switching to the player's own API), subtitles not proven: the film sat paused, and the "Subtitles" menu selector (`subs_panel`) is still unverified. Needs one look with the subtitle menu open
+- [ ] **Decide:** false PASS: aha "Continue Watching" opens a film paused at its saved position; the start rule (time > 0) calls that PASS although nothing played (2026-11-27, Aadi Shambhala at 8:34, paused for the whole window). Sweep PASSes checked: all 12 really played
+- [ ] Phase 3 audio: E1/E2 audio tracks + switching (lab multi-audio stream first; aha needs P0-5 titles)
 - [ ] Phase 2: new inject.py faults (audio rendition 404, subtitle 404, frozen live playlist, segment 404 at seek point)
 - [ ] Blocked: E3 spoken language (faster-whisper + Docker audio), A2/A5/A6 (accounts), C4 playlist probe (Tech Ops OK)
 
