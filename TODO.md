@@ -28,7 +28,8 @@
 - [ ] aha staging plays one 15-min sample for every film, so D2 "right length" FAILs every staging film (shadow only)
 - [x] Phase 3 subtitles: aha format = separate WebVTT file; F1–F4 + right language in shadow mode, lab 5/5 (D-43)
 - [ ] Subtitles on aha: 2 runs on Aadi Shambhala (2026-11-27): title PASS, pause/resume/seek PASS (after switching to the player's own API), subtitles not proven: the film sat paused, and the "Subtitles" menu selector (`subs_panel`) is still unverified. Needs one look with the subtitle menu open
-- [ ] **Decide:** false PASS: aha "Continue Watching" opens a film paused at its saved position; the start rule (time > 0) calls that PASS although nothing played (2026-11-27, Aadi Shambhala at 8:34, paused for the whole window). Sweep PASSes checked: all 12 really played
+- [ ] aha look 3 (2026-11-27, 1 playback): Continue Watching left the film paused at 8:34 even after the player's own play(); only "Go Ad-Free" and the "Telugu" language pill were visible (no "Audio & Subtitles" button); English track disabled, no subtitle file fetched. Next try: a film with no saved position (starts from 0, plays by itself), and the language pill as the menu opener
+- [ ] (user 2026-11-27: leave for now) false PASS: aha "Continue Watching" opens a film paused at its saved position; the start rule (time > 0) calls that PASS although nothing played (2026-11-27, Aadi Shambhala at 8:34, paused for the whole window). Sweep PASSes checked: all 12 really played
 - [ ] Phase 3 audio: E1/E2 audio tracks + switching (lab multi-audio stream first; aha needs P0-5 titles)
 - [ ] Phase 2: new inject.py faults (audio rendition 404, subtitle 404, frozen live playlist, segment 404 at seek point)
 - [ ] Blocked: E3 spoken language (faster-whisper + Docker audio), A2/A5/A6 (accounts), C4 playlist probe (Tech Ops OK)
