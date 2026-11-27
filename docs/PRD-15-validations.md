@@ -18,7 +18,6 @@ The POC already checks that playback **starts, keeps playing, doesn't buffer, fr
 | | Subscription / entitlement | ❌ | TC-A4, TC-A5 |
 | | Login + OTP | ⛔ blocked (OTP) | TC-A6 |
 | Playback | Missing / unavailable content classified correctly | 🟡 partial (NOT_AVAILABLE) | TC-B1, TC-B2 |
-| | Video quality / resolution / ABR | 🟡 BR-209 only | TC-C1, TC-C2 |
 | | Playback controls (pause, seek) | ❌ | TC-C3 |
 | | Stream check without a browser | ❌ | TC-C4 (playlist probe) |
 | | Audio–video sync | ❌ | TC-C5 (deferred) |
@@ -27,9 +26,9 @@ The POC already checks that playback **starts, keeps playing, doesn't buffer, fr
 | | Audio tracks present + switching | ❌ | TC-E1, TC-E2 |
 | | Spoken language matches label | ❌ | TC-E3 (AI, Phase 4) |
 | | Subtitles present, load, show, turn off | ❌ | TC-F1 – TC-F4 |
-| Lab proof | Network-level faults | 🟡 inject.py only | TC-G1 (chaos proxy) |
+| Lab proof | Network-level faults | 🟡 inject.py only | TC-G1 (more inject.py faults) |
 
-**Out of scope (needs platform ownership or permission):** load/stress tests, penetration tests, API tests against the platform, geo/VPN-detection tests, DRM licence-server testing.
+**Out of scope:** picture quality (resolution, ABR, dropped frames, quality menu): removed by the user (D-41). **Out of scope (needs platform ownership or permission):** load/stress tests, penetration tests, API tests against the platform, geo/VPN-detection tests, DRM licence-server testing.
 
 ---
 
@@ -40,7 +39,7 @@ The POC already checks that playback **starts, keeps playing, doesn't buffer, fr
 | P0-1 | Fix false failures: slow start counted as `BUFFERING` (5/100) | Every new test sits on top of the playback check | Claude Code |
 | P0-2 | Play-button wait → 20 s | Removes late-button `ERROR`s in the sweep | Claude Code |
 | P0-3 | `inject.py` refuses any platform target | No fault injection on aha/Manorama, ever | Claude Code |
-| P0-4 | Identify aha's player library (Shaka / hls.js / other) and its API object | Track lists and quality come from the player API | Claude Code + DevTools |
+| P0-4 | Identify aha's player library (Shaka / hls.js / other) and its API object | Track lists come from the player API | Claude Code + DevTools |
 | P0-5 | From Tech Ops: 2–3 **multi-audio** titles, 2–3 **subtitle** titles, 1 **premium** title, expected tracks for each | aha staging has none today — blocks E and F | You → Tech Ops |
 | P0-6 | Optional: 1 **free (unsubscribed)** account | Only way to test the paywall (TC-A5) | You → Tech Ops |
 | P0-7 | Optional: monitoring account with **fixed OTP** | Unblocks TC-A2 and TC-A6 | You → Tech Ops |
@@ -56,7 +55,7 @@ Tests that depend on a missing prerequisite report **`BLOCKED`** with the reason
 - **BR-1502 Platform safety.** One playback at a time, no automatic retries on platform targets (BR-001), kill switch respected, Tech Ops OK for batches.
 - **BR-1503 Lab before alert.** A new test runs in **shadow mode** (recorded and shown on the dashboard, no alerts) until its lab case passes: catch rate ≥ 95% and ≤ 1 false fail per 100 clean runs (PRD-07, BR-007).
 - **BR-1504 Unknown ≠ fail.** If a selector, menu or player API is missing, report `SELECTOR_BROKEN` / `INCONCLUSIVE` with a screenshot. Only report `FAIL` when the evidence is positive.
-- **BR-1505 Restore state.** After switching audio, subtitles or quality, put the defaults back (BR-305), so the next check starts clean.
+- **BR-1505 Restore state.** After switching audio or subtitles, put the defaults back (BR-305), so the next check starts clean.
 - **BR-1506 Evidence.** Every result writes the step log, screenshot(s), the relevant player readings and the network lines (tokens stripped) into the run folder. The dashboard shows them under the right **Source** label.
 - **BR-1507 Expected values come from config.** `targets.yaml` / `catalogue.yaml` hold `expected.audio`, `expected.subs`, `expected.duration_min`, `expected.title`, `tier` (free/premium). If none is configured, read it from the detail page (and say so in the result).
 
@@ -141,29 +140,9 @@ As PRD-01. Stays **`BLOCKED`** until a monitoring account with a fixed OTP (or a
 
 ---
 
-### C · Playback quality & controls
+### C · Playback controls
 
-#### TC-C1 Video quality / ABR
-- **What:** the picture is actually HD, isn't stuck at low quality, and isn't dropping frames.
-- **How:** over the playback window, sample every 1 s: `videoWidth/videoHeight`, `getVideoPlaybackQuality()` (dropped/total frames), and the player API's variant list + active variant (P0-4).
-- **Rules:**
-
-| Rule | Condition | Result |
-|---|---|---|
-| Low resolution | height < 360 for the whole window (BR-209) | WARN `LOW_RES` |
-| Stuck low | after 20 s still at the lowest variant while ≥ 2 higher variants exist and no stalls | WARN `ABR_STUCK_LOW` |
-| Dropped frames | dropped / total > 10% | WARN `DROPPED_FRAMES` |
-| Top quality missing | highest variant < `expected.max_height` (e.g. 1080) | WARN `TOP_QUALITY_MISSING` |
-
-- **Edge:** our own machine can cause drops and low quality (slow CPU, Xvfb, network). If the public control stream shows the same in the same cycle → `MONITOR_ERROR`, not a platform warning (BR-004).
-- **Lab:** chaos-proxy `throttle` → expect `ABR_STUCK_LOW`; clean stream → no warning.
-- **Schedule:** every playback check (readings only, no extra load).
-
-#### TC-C2 Manual quality switch
-- **What:** the quality menu works.
-- **How:** open the quality menu → pick the highest and the lowest option → within 10 s `videoHeight` changes accordingly and playback continues (no stall > 3 s) → restore Auto.
-- **Fail:** `QUALITY_SWITCH_BROKEN`. No quality menu in the app → `NOT_AVAILABLE`.
-- **Schedule:** 1×/day per priority channel and 1 VOD title.
+(TC-C1 video quality / ABR and TC-C2 manual quality switch: removed, D-41.)
 
 #### TC-C3 Playback controls
 - **What:** pause, resume and seek work.
@@ -171,7 +150,7 @@ As PRD-01. Stays **`BLOCKED`** until a monitoring account with a fixed OTP (or a
 - **How (live):** pause → resume → playback continues (allow "jump to live").
 - **Fail:** `PAUSE_BROKEN` / `RESUME_BROKEN` / `SEEK_BROKEN`.
 - **Edge:** seek lands on an ad break → allow up to 30 s before deciding; channel without DVR → seek skipped.
-- **Lab:** local player + chaos-proxy `statusCode 404` on the segment at 50% → expect `SEEK_BROKEN`.
+- **Lab:** local player + inject.py 404 on the segment at 50% → expect `SEEK_BROKEN`.
 - **Schedule:** 1×/day per priority target; one random VOD title per sweep batch.
 
 #### TC-C4 Playlist-only probe (T0, no browser)
@@ -179,7 +158,7 @@ As PRD-01. Stays **`BLOCKED`** until a monitoring account with a fixed OTP (or a
 - **How:** use only the **master playlist URL the app itself requested in the last full check**, within its validity, with the same headers. Fetch master → parse variants → fetch one media playlist → `HEAD`/small GET of the newest segment. Live: media sequence must advance between two fetches one target-duration apart.
 - **Pass:** all 200, parse OK, segment > 0 bytes, live sequence advancing. **Fail:** `PLAYLIST_ERROR` / `SEGMENT_ERROR` / `LIVE_STALLED`.
 - **Rules:** never edit or extend tokens. A 401/403 (expired URL) → **not a failure**; schedule a full T1 check instead. No licence requests. Only with Tech Ops OK on the request rate (PRD-10 budget).
-- **Lab:** chaos-proxy playlist 404, segment 404, frozen live playlist → each detected; clean → PASS.
+- **Lab:** inject.py playlist 404, segment 404, frozen live playlist → each detected; clean → PASS.
 - **Schedule:** priority live channels every 5 min between T1 checks (after approval).
 
 #### TC-C5 Audio–video sync — **deferred**
@@ -223,7 +202,7 @@ As PRD-04 L2.5/L2.6. **Shadow mode** until a golden set exists. Not part of this
 - **How:** per track: select it in the UI → within 5 s check (1) the player API reports it active, (2) the network shows a new audio playlist/segment request for that rendition, (3) playback continues (no stall > 3 s), (4) on Linux/Docker: record 8 s → `silencedetect` → not silent (BR-301). Restore the default.
 - **Fail:** `AUDIO_SWITCH_FAILED` (1 or 2 false), `AUDIO_SWITCH_STALL` (3), `AUDIO_SILENT:<lang>` (4).
 - **Edge:** Windows/no PulseAudio → step 4 = `INCONCLUSIVE: no audio capture`; steps 1–3 still decide. Quiet scene → re-sample 60 s later before `AUDIO_SILENT` (BR-303).
-- **Lab:** local multi-audio stream with one rendition silent → `AUDIO_SILENT` 10/10; a broken rendition URL via chaos proxy → `AUDIO_SWITCH_FAILED`.
+- **Lab:** local multi-audio stream with one rendition silent → `AUDIO_SILENT` 10/10; a broken rendition URL via inject.py (404) → `AUDIO_SWITCH_FAILED`.
 - **Schedule:** multi-audio titles 1×/day; priority channels every 6 h.
 
 #### TC-E3 Spoken language — **Phase 4, AI**
@@ -242,7 +221,7 @@ As PRD-04 L2.5/L2.6. **Shadow mode** until a golden set exists. Not part of this
 - **Fail:** `SUBS_MISSING:<lang>`, `SUBS_MENU_MISMATCH`.
 
 #### TC-F2 Subtitles load
-- **How:** select the track → expect a subtitle request (VTT/TTML/SRT file or subtitle segments) within 10 s → 200 and non-empty → parse (`webvtt-py` for WebVTT; simple XML parse for TTML) → ≥ 1 cue, cue times inside the duration.
+- **How:** select the track → expect a subtitle request (VTT/TTML/SRT file or subtitle segments) within 10 s → 200 and non-empty → parse by format, checked first on aha (network tab / dash manifest): a `.vtt` file → our small standard-library WebVTT reader; TTML/XML → `xml.etree`; subtitles inside fMP4 segments → don't parse, read the decoded cues from the player (`video.textTracks` / dash.js text API); unknown format → `INCONCLUSIVE`, not FAIL (D-41) → ≥ 1 cue, cue times inside the duration.
 - **Fail:** `SUBS_NOT_REQUESTED` (nothing fetched), `SUBS_NOT_LOADING` (4xx/5xx), `SUBS_EMPTY` (0 cues), `SUBS_BAD_TIMING` (cues outside the duration).
 
 #### TC-F3 Subtitles show on screen
@@ -254,15 +233,15 @@ As PRD-04 L2.5/L2.6. **Shadow mode** until a golden set exists. Not part of this
 - **How:** turn off → overlay empty within 3 s → turn on → seek +60 s → the shown cue matches the new time.
 - **Fail:** `SUBS_STUCK_ON`, `SUBS_STUCK_AFTER_SEEK`. Restore the default.
 
-- **Lab (F1–F4):** local HLS with WebVTT (ffmpeg + a generated `.vtt`): remove the file (chaos proxy 404) → `SUBS_NOT_LOADING`; empty VTT → `SUBS_EMPTY`; shifted cue times → `SUBS_BAD_TIMING`; clean → PASS.
+- **Lab (F1–F4):** local HLS with WebVTT (ffmpeg + a generated `.vtt`): remove the file (inject.py 404) → `SUBS_NOT_LOADING`; empty VTT → `SUBS_EMPTY`; shifted cue times → `SUBS_BAD_TIMING`; clean → PASS.
 - **Schedule:** subtitle titles 1×/day; priority channels with subtitles every 6 h.
 
 ---
 
 ### G · Lab
 
-#### TC-G1 Chaos-proxy fault matrix
-Self-hosted `eyevinn/chaos-stream-proxy` (Docker), **lab targets only**. The fault matrix covers playback (timeout, 404 playlist/segment, delay, throttle) plus the new cases above (audio rendition 404, subtitle 404, frozen live playlist). Each fault runs N times (5 by default, 60 for the confidence report) and records the catch rate and false alarms. Runs in CI (N=3) on every PR.
+#### TC-G1 Lab fault matrix (inject.py)
+New faults are added to `inject.py` (in our own browser, `source: lab` / `test` targets only, D-35); no chaos-proxy install (D-41). The fault matrix covers playback (timeout, 404 playlist/segment, delay) plus the new cases above (audio rendition 404, subtitle 404, frozen live playlist). Each fault runs N times (5 by default, 60 for the confidence report) and records the catch rate and false alarms. Runs in CI (N=3) on every PR.
 
 ---
 
@@ -277,8 +256,6 @@ Self-hosted `eyevinn/chaos-stream-proxy` (Docker), **lab targets only**. The fau
 | `PAYWALL_OPEN` | FAIL | P1 |
 | `PLAY_MISSING` | FAIL | P2 |
 | `APP_ERROR:<code>` | FAIL | P2 |
-| `LOW_RES`, `ABR_STUCK_LOW`, `DROPPED_FRAMES`, `TOP_QUALITY_MISSING` | WARN | P3 |
-| `QUALITY_SWITCH_BROKEN` | FAIL | P3 |
 | `PAUSE_BROKEN`, `RESUME_BROKEN`, `SEEK_BROKEN` | FAIL | P2 |
 | `PLAYLIST_ERROR`, `SEGMENT_ERROR` | FAIL | P1 (live) / P2 |
 | `WRONG_CONTENT` | FAIL | P1 |
@@ -296,14 +273,14 @@ Alerting stays as today: 2 consecutive fails → incident; Slack when it's enabl
 
 | Test | Extra playbacks/day |
 |---|---|
-| A1, A3, B1, B2, C1, D1, D2 | 0 (run inside existing checks) |
+| A1, A3, B1, B2, D1, D2 | 0 (run inside existing checks) |
 | A2 + A4 + A5 | ~4 |
-| C2 + C3 | ~6 + 1 per sweep batch |
+| C3 | ~3 + 1 per sweep batch |
 | E1–E3 | ~(multi-audio titles × tracks) ≈ 10 |
 | F1–F4 | ~(subtitle titles × tracks) ≈ 6 |
 | C4 playlist probe | 0 playbacks, ~12 small requests/hour/channel (after Tech Ops OK) |
 
-Total **≈ 30 extra playbacks/day**: within the current one-at-a-time budget.
+Total **≈ 27 extra playbacks/day**: within the current one-at-a-time budget.
 
 ---
 
@@ -313,8 +290,8 @@ Total **≈ 30 extra playbacks/day**: within the current one-at-a-time budget.
 |---|---|---|---|
 | **0** | P0-1 … P0-4, ask Tech Ops for P0-5 … P0-7 | none | False fails ≤ 1/100; player library known; titles requested |
 | **1** | A1 (platform test), A3, A4, B1, B2, D1, D2, C3 | none | Lab cases pass; 3 days in shadow with no false fails |
-| **2** | C1, C2, TC-G1 chaos lab | Docker image `eyevinn/chaos-stream-proxy` | Fault matrix ≥ 95% catch, clean runs PASS |
-| **3** | E1, E2, F1–F4 | `webvtt-py` | Needs P0-5 titles; lab + platform titles pass |
+| **2** | TC-G1 new inject.py faults | none | Fault matrix ≥ 95% catch, clean runs PASS |
+| **3** | E1, E2, F1–F4 | none (standard-library reader) | Needs P0-5 titles; lab + platform titles pass |
 | **4** | E3 spoken language | `faster-whisper` | Golden set ≥ 95% per language; needs P0-8 |
 | **5** | C4 playlist probe, A2, A5, A6 | none | Needs Tech Ops OK / monitoring + free accounts |
 
@@ -329,7 +306,7 @@ poc/
   checks/
     account.py       # A1–A6
     availability.py  # B1–B2
-    quality.py       # C1–C3
+    controls.py      # C3
     playlist.py      # C4
     content.py       # D1–D2
     audio.py         # E1–E3
@@ -337,7 +314,6 @@ poc/
   player_api.py      # one place that talks to Shaka / hls.js / UI fallback
   decide.py          # all verdict rules stay pure functions (BR-701)
 lab/
-  chaos.py           # proxy URL builder + fault matrix
   media/             # ffmpeg-made multi-audio + VTT test streams
 tests/
   test_<area>.py     # one file per area: decide() rules + saved-HTML classifiers

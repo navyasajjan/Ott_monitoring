@@ -84,7 +84,7 @@ The goal is to watch the platform's movies, live channels and live sports the wa
 | Black screen, buffering, frozen video, live stuck | ✅ Built | PRD-02 |
 | No sound | ✅ Built (silence part needs Docker) | PRD-02 |
 | Login issues | 🟡 Session expired during playback detected (401/403 → `SESSION_EXPIRED`, 1 account alert); logout, session lifetime, entitlement to build | PRD-01, PRD-15 A |
-| Audio languages and subtitles | 🟡 `player_api.py` reads tracks and quality (D-38); checks to build | PRD-03, PRD-15 E/F |
+| Audio languages and subtitles | 🟡 `player_api.py` reads tracks (D-38); checks to build. Picture quality is out of scope (D-41) | PRD-03, PRD-15 E/F |
 | Wrong title, channel or match | ❌ To build | PRD-04, PRD-15 D |
 | Movies (on demand) | 🟡 Catalogue sweep built (`sweep.py`) | PRD-05 |
 
@@ -170,6 +170,7 @@ Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
 
+- **2026-11-27:** PRD-15 scope (D-41): picture quality removed (TC-C1, TC-C2, BR-209). Lab faults stay in inject.py (no chaos-proxy), subtitles read without new packages (format checked on aha first).
 - **2026-11-26:** Docs restructure (D-39): CLAUDE.md is now a short map of rules + where each fact lives (152 → 78 lines). PRD, PRD-15, architecture and dashboard briefs moved to `docs/`; old root `app-discovery-guide.md` deleted. Thresholds are named, not copied; aha selectors only in `app_map.yaml` (targets.yaml `play_selector: play_button` is looked up there). Manorama disabled in targets.yaml (blocked by Akamai). Login: the operator types the OTP in the browser, never in chat (D-40).
 - **2026-11-26:** PRD-15 Phase 0. inject.py runs only on targets marked `source: lab/test`; platform targets are refused (D-35). Every stall now logs the video time, buffered end and the segment request the player waited for (asked / done / KB) with a likely cause; the eval scores the local lab stream (gated) apart from public test streams (`--real`, not gated) (D-36). Play-button wait 20 s (`PLAY_WAIT_S`, D-37). New `player_api.py` + `app_map.yaml` (aha live = video.js VHS, 5 levels 240–1080p) (D-38).
 - **2026-11-25:** Review fixes (D-33): a sweep can no longer get stuck on 3 blocked titles in a row; a slow My Aha page is "can't tell" (ERROR, retried), not "logged out"; a sweep ERROR no longer crashes the dashboard (shown as Monitor error); a sweep result only relabels its own run. 131 tests pass; inject.py 14/14 (clean row 3/3 PASS on re-run after one network stall). PR #1 merged into `main`.

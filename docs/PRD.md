@@ -319,7 +319,7 @@ if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFra
 | BR-206 Live stopped | Media sequence unchanged ≥ 3 × target duration, OR `seekEnd` flat for 20 s | FAIL `LIVE_STALLED` |
 | BR-207 Live latency | `seekEnd − currentTime` > 60 s | WARN `LIVE_BEHIND` |
 | BR-208 Unexpected end | Live target fires `ended` | FAIL `LIVE_ENDED` (unless the EPG says it ended) |
-| BR-209 Low resolution | `videoHeight` < 360 for the whole window | WARN `LOW_BITRATE` |
+| BR-209 Low resolution | Removed: picture quality is out of scope (D-41) | — |
 
 **OpenQoE cross-check:** the SDK's `stallstart/stallend` and startup-time events are stored alongside but are **not** the source of truth for PASS/FAIL. Disagreements between them and BR-201/203 are logged and reviewed in PRD-07.
 

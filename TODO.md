@@ -11,13 +11,19 @@
 ## PRD-15 Phase 0 (2026-11-26)
 - [x] P0-3 inject.py allowlist (`source: lab/test`) + test (D-35)
 - [x] P0-1 stall notes in log.txt + result.json (segment asked/done/bytes, buffered end, current time, likely cause); eval scored as lab (gated) vs real world (D-36)
-- [ ] P0-1 run `inject.py --healthy 25` (100 clean lab runs) and `--real 10`; gate ≤ 1 false FAIL / 100
+- [ ] (skipped for now, D-41) P0-1 run `inject.py --healthy 25` (100 clean lab runs) and `--real 10`; gate ≤ 1 false FAIL / 100
 - [x] P0-2 sweep ERRORs classified (16/16 at the play button: 15 timeout at 10 s, 1 browser closed); `PLAY_WAIT_S = 20` (D-37)
 - [ ] P0-2 re-run the 16 ERROR titles (`sweep.py` picks them up first) and see how many now play
 - [x] P0-4 `player_api.py` (dash.js → VHS → menus → SELECTOR_BROKEN) + `app_map.yaml`; aha live = video.js VHS, 5 levels 240–1080p, no subtitles (D-38)
 - [ ] P0-4 try `read_tracks()` on one aha VOD title (dash.js path untested on aha: dash.js 5 method names)
 - [ ] **User → Tech Ops:** P0-5 multi-audio / subtitle / premium titles, P0-6 free account, P0-7 fixed-OTP account
 - [ ] P0-8 Docker/Linux run (blocked on WSL2, see Now)
+
+## PRD-15 build (D-41: no picture quality, faults in inject.py, no new installs)
+- [ ] Phase 1: A1 session expiry (platform test), A3 session lifetime, A4 entitlement (lab; aha needs a premium title), B1 unavailable classifier, B2 app error text, D1 right title, D2 right length, C3 pause/resume/seek
+- [ ] Phase 3: check aha's subtitle format first (network tab / dash manifest); E1/E2 audio tracks + switching, F1–F4 subtitles (lab streams first; aha needs P0-5 titles); add "right language" for subtitles
+- [ ] Phase 2: new inject.py faults (audio rendition 404, subtitle 404, frozen live playlist, segment 404 at seek point)
+- [ ] Blocked: E3 spoken language (faster-whisper + Docker audio), A2/A5/A6 (accounts), C4 playlist probe (Tech Ops OK)
 
 ## Dashboard (D-24)
 - [x] Read-only dashboard: 9 pages, real runs/ data, Pause/Resume, labels, tests
