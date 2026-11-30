@@ -1,20 +1,20 @@
 /* ===== Design tokens (see "Design spec" page) ===== */
 :root{
-  --bg:#F5F6FA; --side:#211A32; --side-ink:#C9C1D8; --side-label:#A69AB9;
-  --ink:#1E293B; --ink-2:#475569; --ink-3:#64748B; --line:rgba(30,41,59,.08);
-  --accent:#7043CE; --accent-dark:#5B32B4; --accent-tint:#EDE8FA;
+  --bg:#F4F6F9; --side:#0B1F3A; --side-ink:#C7D2E3; --side-label:#7F93B2;
+  --ink:#0F172A; --ink-2:#334155; --ink-3:#5B6B82; --line:#E3E8EF;
+  --accent:#1E40AF; --accent-dark:#1E3A8A; --accent-tint:#E8EEFB;
   --ok:#15803D; --ok-bg:rgba(21,128,61,.09);
   --warn:#B45309; --warn-bg:rgba(180,83,9,.10);
   --bad:#B91C1C; --bad-bg:rgba(185,28,28,.08);
   --idle:#64748B; --idle-bg:rgba(100,116,139,.10);
   --glass-fill:#fff; --glass-fill-strong:#fff;
-  --glass-border:#E1E2EB; --glass-highlight:rgba(255,255,255,.95);
+  --glass-border:#DDE3EA; --glass-highlight:rgba(255,255,255,.95);
   --glass-blur:0px;
   --shadow-sm:0 1px 2px rgba(15,23,42,.04),0 2px 8px rgba(15,23,42,.04);
   --shadow-md:none;
-  --r-lg:12px; --r-md:12px; --r-sm:10px; --r-xs:8px;
-  --font:"Fira Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  --mono:"Fira Code",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r-lg:8px; --r-md:8px; --r-sm:6px; --r-xs:8px;
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   --ease:cubic-bezier(.2,.7,.2,1);
 }
 *{box-sizing:border-box}
@@ -241,3 +241,36 @@ body.spec .fresh[data-spec]::after{top:-14px;right:0}
 .kpi-v{font-size:28px;font-weight:650;margin-top:6px;font-variant-numeric:tabular-nums}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 .tabs .btn.on{background:var(--accent-tint);color:var(--accent-dark);border-color:transparent}
+
+/* ===== Enterprise theme: navy, flat, square-ish, no lift or glow ===== */
+body{font-size:14px;letter-spacing:0}
+header.top{border-bottom-color:var(--line);min-height:56px}
+header.top strong{font-size:13px;font-weight:600;color:var(--ink-3);text-transform:none}
+.env{font-family:var(--font);font-size:12.5px;font-weight:500;color:var(--ink-2);background:#EEF2F7;border-radius:4px;padding:3px 8px}
+nav.side{padding:16px 10px;border-right:1px solid #0A1A31}
+nav.side .brand{font-size:15px;font-weight:600;margin:0 8px 8px;gap:10px}
+nav.side .brand small{font-size:11px;letter-spacing:.02em;text-transform:none;color:var(--side-label);font-weight:400}
+.brand-mark{width:28px;height:28px;border-radius:6px;background:#1E40AF}
+nav.side .nav-label{font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--side-label);margin:18px 10px 4px}
+nav.side a{font-size:13.5px;font-weight:400;padding:7px 10px;border-radius:4px;border-left:3px solid transparent}
+nav.side a:hover{background:rgba(255,255,255,.06)}
+nav.side a[aria-current="page"]{background:rgba(255,255,255,.09);border-left-color:#60A5FA;color:#fff;font-weight:500}
+nav.side .soon{border:0;padding:0;font-size:11px;color:#8FA3C2}
+.page-head{margin:0 0 18px}
+.page-head h1{font-size:20px;font-weight:600;letter-spacing:0}
+.page-head p{font-size:13.5px;margin-top:4px}
+.card{padding:16px 20px}
+.card h2{font-size:14px;font-weight:600}
+.btn{border-radius:6px;height:34px;font-size:13px;box-shadow:none;border-color:#CBD5E1;background:#fff}
+.btn-sm{height:30px;border-radius:5px}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-dark)}
+.badge{border-radius:4px;font-weight:500;font-size:12px;padding:2px 8px 2px 6px}
+.kpi .v,.kpi-v{font-size:24px;font-weight:600;letter-spacing:0}
+.kpi .l{font-size:12.5px}
+th{font-size:12px;text-transform:none;letter-spacing:0;color:var(--ink-3);background:#F8FAFC}
+td{font-size:13.5px}
+.tile:hover{transform:none;box-shadow:none;border-color:#B6C2D2}
+.tabs .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+select,input[type=search]{border-radius:6px;border-color:#CBD5E1;background:#fff}
+:focus-visible{outline:2px solid #2563EB}
