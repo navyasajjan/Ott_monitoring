@@ -19,6 +19,8 @@ unavailable_patterns:                           # TC-B1: name -> regex (case-ins
 plan_expiry: '(?:valid till|expires on|renews on|valid until)\s*:?\s*([0-9A-Za-z ,/-]{6,20}\d{4})'  # unverified; My Aha shows no date today
 subs_display: '.vjs-text-track-display'        # video.js subtitle overlay (cues seen on screen 2026-11-24)
 subscribe_button: 'subscribe|upgrade|buy|rent'  # regex on a premium title's main button (unverified)
+ad_playing:                                     # an ad is on screen while any of these is visible (checks/ads.py)
+  - '.vjs-ad-playing'                           # unverified on aha: video.js ads plugin class, set only during an ad
 
 # --- player (player_api.py)
 # Player library: video.js 8. VOD = dash.js 5.1.1 (DASH) at player._dashPlayer; live = video.js VHS (HLS) at

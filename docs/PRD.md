@@ -324,7 +324,7 @@ if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFra
 **OpenQoE cross-check:** the SDK's `stallstart/stallend` and startup-time events are stored alongside but are **not** the source of truth for PASS/FAIL. Disagreements between them and BR-201/203 are logged and reviewed in PRD-07.
 
 ### Edge cases
-- **Pre-roll ad / intro:** `skip_s` per target, or click Skip if the selector exists.
+- **Ads (pre-roll, mid-roll, pods of several ads):** the ad is detected on screen; film rules wait during it, then the film must come back at the right point (AD_STUCK, CONTENT_NOT_RESUMED, CONTENT_WRONG_POSITION, ADS_ON_AD_FREE_PLAN). Skip is never clicked (D-49). Intro: `skip_s` per target.
 - **Autoplay blocked:** Chrome flag `--autoplay-policy=no-user-gesture-required`.
 - **Resume / "still watching?" dialog:** configurable selector list to dismiss.
 - **Legitimately dark scene:** vision LLM confirm + 2-consecutive-fail rule.

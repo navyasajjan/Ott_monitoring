@@ -232,6 +232,54 @@ def subs_fault(body: str | None) -> Any:
     return hook
 
 
+# Fake ads in our own lab page (D-35): an "Advertisement" layer with the app_map ad class over the film, the
+# film paused under it (like Google IMA / video.js ads), then the film plays on. cfg: at = seconds after the
+# page loads (0 = pre-roll), ads in a row of len s with gap s between, after = play | none (film never comes
+# back) | restart (film starts again from 0) | stuck (the first ad never ends).
+AD_LAB_JS = """(() => {
+  const cfg = __CFG__;
+  const sleep = s => new Promise(r => setTimeout(r, s * 1000));
+  const v = () => document.querySelector('video');
+  window.__adHold = cfg.at === 0;
+  document.addEventListener('play', e => { if (window.__adHold) e.target.pause(); }, true);
+  const show = on => {
+    let d = document.getElementById('lab-ad');
+    if (!d) {
+      d = document.createElement('div'); d.id = 'lab-ad'; d.className = cfg.cls; d.textContent = 'Advertisement';
+      d.style.cssText = 'position:fixed;inset:0;background:#000;color:#fff;font:24px sans-serif;z-index:9';
+      document.body.appendChild(d);
+    }
+    d.style.display = on ? 'block' : 'none';
+  };
+  const run = async () => {
+    if (cfg.at > 0) { await sleep(cfg.at); window.__adHold = true; v().pause(); }
+    for (let i = 0; i < cfg.ads; i++) {
+      show(true);
+      if (cfg.after === 'stuck') return;
+      await sleep(cfg.len); show(false);
+      if (i < cfg.ads - 1) await sleep(cfg.gap);
+    }
+    if (cfg.after === 'none') return;
+    window.__adHold = false;
+    if (cfg.after === 'restart') v().currentTime = 0;
+    v().play().catch(() => {});
+  };
+  addEventListener('DOMContentLoaded', () => { run(); });
+})();"""
+
+
+def ad_lab(at: float, ads: int = 1, after: str = "play", length: float = 6, gap: float = 1) -> Any:
+    """Subtitle-lab VOD (no subtitles checked) with fake ads injected into our own page only (D-35)."""
+    cls = check.APP["ad_playing"][0].lstrip(".")  # the lab's ad layer looks like the app's (app_map.yaml)
+    cfg = json.dumps({"at": at, "ads": ads, "len": length, "gap": gap, "after": after, "cls": cls})
+
+    async def hook(page: Page, phase: str) -> None:
+        await subs_none(page, phase)
+        if phase == "setup":
+            await page.add_init_script(AD_LAB_JS.replace("__CFG__", cfg))
+    return hook
+
+
 TELUGU_LINE = "\u0c28\u0c47\u0c28\u0c41 \u0c2e\u0c40 \u0c15\u0c3e\u0c33\u0c4d\u0c33\u0c41 \u0c35\u0c3f\u0c30\u0c17\u0c4d\u0c17\u0c4a\u0c21\u0c24\u0c3e\u0c28\u0c41"  # Telugu text
 
 
@@ -259,6 +307,12 @@ FAULTS = {
     "subs_empty": (subs_fault("WEBVTT\n\n"), "SUBS_EMPTY", "subs"),
     "subs_bad_timing": (subs_fault(subs_cues(shift=1000)), "SUBS_BAD_TIMING", "subs"),
     "subs_wrong_lang": (subs_fault(subs_cues(TELUGU_LINE)), "SUBS_WRONG_LANG", "subs"),  # 'en' track, Telugu text
+    # ads (checks/ads.py): codes come from the shadow "ads" check
+    "ads_preroll_pod": (ad_lab(0, ads=3), None, "ads"),          # 3 ads, 20 s before the film: not NO_START
+    "ads_midroll": (ad_lab(14), None, "ads"),                    # film, ad, film on from where it stopped
+    "ad_stuck": (ad_lab(0, after="stuck"), "AD_STUCK", "ads"),   # takes ~2.5 min (AD_BREAK_MAX_S)
+    "ad_no_resume": (ad_lab(0, after="none"), "CONTENT_NOT_RESUMED", "ads"),
+    "ad_restarts_film": (ad_lab(14, after="restart"), "CONTENT_WRONG_POSITION", "ads"),
 }
 
 
@@ -343,6 +397,7 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
            "window_s": LAB_WINDOW_S, "skip_s": 0, "source": "lab"}
     subs_lab = {**target, "name": "lab-subs", "kind": "hls", "live": False, "url": SUBS_LAB_URL, "auth": "none",
                 "window_s": 8, "skip_s": 0, "source": "lab", "subtitles": ["en"]}
+    ads_lab = {**subs_lab, "name": "lab-ads", "window_s": 20, "subtitles": None}
     evaluating = repeat > 1 or healthy > 0 or real > 0
     plan = [n for _ in range(repeat) for n in names]
     plan += [n for _ in range(healthy) for n, (_, e, variant) in FAULTS.items() if e is None and variant]
@@ -367,10 +422,11 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
                     t_fault.append(time.monotonic())  # setup, then first frame: the fault is live from the last
                     await hook(page, phase)
 
-                ran_on = subs_lab["name"] if variant == "subs" else lab["name"] if variant else target["name"]
-                if variant == "subs":
+                vod = {"subs": subs_lab, "ads": ads_lab}.get(variant or "")
+                ran_on = vod["name"] if vod else lab["name"] if variant else target["name"]
+                if vod:
                     with subs_source():
-                        v, out = await check.check_once(pw, subs_lab, timed)
+                        v, out = await check.check_once(pw, vod, timed)
                 elif variant:  # fresh local lab stream per run
                     with live_source(variant):
                         v, out = await check.check_once(pw, lab, timed)
@@ -387,7 +443,7 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
             print(f"{name:24} {'CAUGHT ' if ok else 'MISSED '} expected={expect or 'PASS'} got={got}"
                   + (f"  [{i}/{len(plan)}]" if evaluating else f"  {out}"))
             rows.append({"case": name, "expect": expect, "got": got, "caught": ok, "detect_s": detect,
-                         "lab": ran_on in (lab["name"], subs_lab["name"]),
+                         "lab": ran_on in (lab["name"], subs_lab["name"], ads_lab["name"]),
                          "stats": v.stats, "evidence": None if ok and evaluating else str(out)})
             if alert:  # before the clean-up below, so the clip is still there to upload
                 check.slack(f"[FAULT TEST] `{name}` on `{ran_on}`: {'caught' if ok else 'MISSED'} "

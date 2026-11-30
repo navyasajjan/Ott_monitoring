@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import player_api
-from checks import account, availability, content, controls, subtitles
+from checks import account, ads, availability, content, controls, subtitles
 
 if TYPE_CHECKING:
     from playwright.async_api import Page, Playwright
@@ -40,6 +40,8 @@ PAUSE_FILE = RUNS / "PAUSE"
 VIEW_W, VIEW_H = 1280, 720
 HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
 SEGMENT_URL = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)  # media segments (stall notes, faults)
+# requests to known ad servers / ad files: logged so a look can learn how an app serves ads (checks/ads.py)
+AD_URL = re.compile(r"doubleclick|imasdk|googlesyndication|googleads|pubads|adservice|/vast|/vmap|ads?[./_-]", re.I)
 MEDIA_URL = re.compile(r"\.(m3u8|mpd|ts|m4s|aac|m4a)(\?|$)|licen[cs]e|widevine", re.I)  # errors worth keeping
 TEST_KINDS = ("hls", "dash")  # public test streams played in our local page; anything else is a platform page
 LOG_MAX_LINES = 200  # log.txt per run
@@ -84,9 +86,11 @@ p.attach(v).then(() => p.load(cfg.url))
   .catch(e => { window.__fatal = 'SHAKA_' + (e.code || e); });
 </script></body></html>"""
 
-SAMPLE_JS = """() => {
+SAMPLE_JS = """(adSel) => {
+  // an ad is on screen while any app_map ad_playing element is visible (checks/ads.py)
+  const ad = adSel.some(q => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0; });
   const v = document.querySelector('video');
-  if (!v) return null;
+  if (!v) return ad ? {ad} : null;
   // rVFC counts frames actually presented, without reading pixels, so it works on DRM (BR-204).
   // Attached on first sight and again if the player replaces the <video> element.
   if (!v.__rvfc && 'requestVideoFrameCallback' in v) {
@@ -96,7 +100,7 @@ SAMPLE_JS = """() => {
   }
   const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
   return {
-    t: v.currentTime, paused: v.paused, ended: v.ended, rs: v.readyState,
+    t: v.currentTime, paused: v.paused, ended: v.ended, rs: v.readyState, ad,
     err: v.error ? 'MEDIA_ERR_' + v.error.code : (window.__fatal || null),
     seek_end: v.seekable.length ? v.seekable.end(v.seekable.length - 1) : null,
     frames: q.totalVideoFrames ?? null, pf: v.__rvfc ? v.__rvfc.n : null,
@@ -216,11 +220,14 @@ def decide(
     (freeze_s, from frame differences) alone only marks stats["suspect"] = ["STATIC_SCENE"], never FAIL (BR-204). black_s is
     black AND motionless; dark_s (black pixels but moving) alone only marks "DARK_SCENE" (D-19).
     auth_errors (401/403 on media or licence) means the login expired: SESSION_EXPIRED and
-    stats["blocked"], never a channel failure (PRD BR-003). Pure function: unit tested.
+    stats["blocked"], never a channel failure (PRD BR-003). Samples with "ad": True are an ad on screen:
+    it counts as started, and the film rules wait during it and ads.AD_GRACE_S after (checks/ads.py judges
+    the ad). Pure function: unit tested.
     """
     reasons: list[str] = []
     errs = [s["err"] for s in samples if s.get("err")]
-    started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), None)
+    brks = ads.breaks(samples)
+    started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0 or s.get("ad")), None)
     stats: dict[str, Any] = {"start_s": started, "black_s": black_s, "dark_s": dark_s, "silence_s": silence_s,
                              "still_s": freeze_s}
 
@@ -240,6 +247,10 @@ def decide(
         prev = watched[0]
         last_move = last_frame = last_edge = prev["ts"]
         for s in watched[1:]:
+            if ads.in_ad(s["ts"], brks):  # the ad has the screen: film clocks restart after it
+                last_move = last_frame = last_edge = s["ts"]
+                prev = s
+                continue
             dt = s["ts"] - prev["ts"]
             moving = s["t"] - prev["t"] > MOVING_S
             if moving or s["paused"] or s["ended"]:
@@ -270,7 +281,7 @@ def decide(
 
     if black_s >= BLACK_S:
         reasons.append("BLACK")
-    audio = [s["ab"] for s in watched if s.get("ab") is not None]
+    audio = [s["ab"] for s in watched if s.get("ab") is not None and not ads.in_ad(s["ts"], brks)]
     if audio:
         stats["audio_bytes"] = audio[-1]
     # nothing decoded for the whole (long enough) window: no audio track
@@ -410,7 +421,12 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     segs: list[dict[str, Any]] = []  # segment requests the app made itself (listen only), for stall notes
     open_segs: dict[Any, dict[str, Any]] = {}
 
+    ad_reqs: list[str] = []
+
     def on_request(r: Any) -> None:
+        if AD_URL.search(r.url) and len(ad_reqs) < 20:
+            ad_reqs.append(f"{round(time.monotonic() - t0, 1)} s {clean_url(r.url)}")
+            say(f"ad request: {clean_url(r.url)}")
         if SEGMENT_URL.search(r.url):
             seg = {"file": clean_url(r.url).rsplit("/", 1)[-1], "start": round(time.monotonic() - t0, 2),
                    "end": None, "bytes": None}
@@ -464,6 +480,8 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
                 say("play button clicked")
 
         say("recording screen + audio (ffmpeg)" if capture else "recording video only (Playwright, no audio check)")
+        # shortcut: the Linux clip covers window_s only, so film after a long ad gets no black/silence check;
+        # record longer once ads are seen on the platform (Windows' Playwright video covers the whole watch)
         if capture:  # screen + audio, same 1280x720 Xvfb display Chrome is drawing on
             rec = asyncio.create_task(run(
                 "ffmpeg", "-y", "-hide_banner", "-f", "x11grab", "-video_size", f"{VIEW_W}x{VIEW_H}",
@@ -474,8 +492,9 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
 
         fired = False
         reads: list[dict[str, Any]] = []  # TC-D1 title bar, read after the first frame and at the end
-        for _ in range(int(target["window_s"])):
-            s = await page.evaluate(SAMPLE_JS) or {}
+        ad_sel = APP.get("ad_playing") or []
+        while len(samples) < ads.watch_until(samples, int(target["window_s"])):  # longer while an ad plays
+            s = await page.evaluate(SAMPLE_JS, ad_sel) or {}
             s["ts"] = round(time.monotonic() - t0, 2)
             samples.append(s)
             say(sample_line(s))
@@ -487,6 +506,8 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
                     await fault(page, "playing")
             await asyncio.sleep(max(0.0, 1 - (time.monotonic() - t0 - s["ts"])))  # sampling interval
 
+        if ad := ads.ads_result(samples, bool(target.get("ad_free"))):
+            shadow.append(ad)
         try:
             shadow.extend(await extra_checks(page, target, samples, reads))
         except Exception as e:  # a new check must never break the playback check (shadow mode)
@@ -514,6 +535,8 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     # Only judge black/silence from the first frame on (loading spinners are not outages).
     started = next((s["ts"] for s in samples if (s.get("t") or 0) > 0), clip_t0)
     skip = max(0.0, started - clip_t0 + target.get("skip_s", 0))
+    if brks := ads.breaks(samples):  # shortcut: black/silence only after the last ad (a dark ad is not BLACK);
+        skip = max(skip, brks[-1]["end"] + ads.AD_GRACE_S - clip_t0)  # judge the film before an ad too, later
     say(f"playback started at {started:.1f} s" if any((s.get("t") or 0) > 0 for s in samples)
         else "playback never started")
     black, silence, still, dark = await detect(clip, rect, skip, has_audio)
@@ -534,6 +557,8 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     refused = sorted({f"{e.split()[0]} on {e.split()[1]}" for e in net_errors if e.split()[0] in ("401", "403")})
     if refused:
         v.stats["refused"] = refused  # e.g. ["403 on licence"]: which request the server refused
+    if ad_reqs:
+        v.stats["ad_requests"] = ad_reqs
     if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):
         v.stats["drm"] = drm  # e.g. com.widevine.alpha: proof the licence path ran
     if shadow:
@@ -641,13 +666,15 @@ def request_kind(url: str) -> str:
 def sample_line(s: dict[str, Any]) -> str:
     """One once-a-second reading in plain words, for log.txt."""
     if s.get("t") is None:
-        return f"{s.get('ts', 0):5.1f} s  no video on the page yet"
+        return f"{s.get('ts', 0):5.1f} s  " + ("AD on screen, no film video yet" if s.get("ad") else "no video on the page yet")
     frames = s.get("pf") if s.get("pf") is not None else s.get("frames")
     bits = [f"video at {s['t']:.1f} s", f"frames shown {frames}", f"ready {s.get('rs')}"]
     if s.get("ab") is not None:
         bits.append(f"audio {s['ab'] // 1000} KB")
     if s.get("paused"):
         bits.append("paused")
+    if s.get("ad"):
+        bits.append("AD on screen")
     if s.get("err"):
         bits.append(f"error {s['err']}")
     return f"{s.get('ts', 0):5.1f} s  " + ", ".join(bits)

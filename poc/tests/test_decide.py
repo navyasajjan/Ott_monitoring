@@ -356,3 +356,50 @@ def test_stall_with_empty_buffer_and_no_request_is_player_side() -> None:
 def test_no_stall_notes_for_waiting_to_start_or_pause() -> None:
     assert stall_notes(play(), []) == []                    # t = 0 before start is the start wait, not a stall
     assert stall_notes(play(paused=True), []) == []
+
+
+# --------------------------------------------------------------------------- ads (checks/ads.py)
+# During an ad (sample "ad": True) and AD_GRACE_S after it, the film rules wait; ads.ads_result judges the ad.
+
+def with_ad(samples: list[dict[str, Any]], frm: int, to: int, **film: Any) -> list[dict[str, Any]]:
+    """Mark samples [frm, to) as an ad; film fields (t, paused, ...) set from `film`."""
+    for s in samples[frm:to]:
+        s.update(ad=True, **film)
+    return samples
+
+
+def test_preroll_ads_longer_than_the_start_limit_are_not_no_start() -> None:
+    # three ads (20 s) before the film: the film's own time stays 0 until 22 s
+    s = [{"ts": 0.0}, {"ts": 1.0}] + [{"ts": float(i), "t": 0.0, "paused": True, "ended": False, "rs": 4,
+                                       "err": None, "seek_end": None, "frames": 0, "h": 720, "ad": True}
+                                      for i in range(2, 22)]
+    s += [{"ts": float(i), "t": float(i - 21), "paused": False, "ended": False, "rs": 4, "err": None,
+           "seek_end": None, "frames": (i - 21) * 25, "h": 720} for i in range(22, 45)]
+    v = decide(s, 0, 0)
+    assert v.ok, v.reasons
+    assert v.stats["start_s"] == 2  # the viewer saw something (the ad) at 2 s
+
+
+def test_film_time_flat_during_an_ad_is_not_buffering_or_frozen() -> None:
+    s = play(40)
+    t = s[9]["t"]
+    with_ad(s, 10, 20, t=t, frames=s[9]["frames"])  # not paused, just not moving: the ad has the screen
+    for i, x in enumerate(s[20:]):
+        x.update(t=t + i + 1, frames=s[9]["frames"] + (i + 1) * 25)
+    v = decide(s, 0, 0)
+    assert v.ok, v.reasons
+
+
+def test_a_stall_inside_the_grace_after_an_ad_is_ignored_but_a_later_one_is_caught() -> None:
+    s = play(40)
+    with_ad(s, 10, 15, paused=True)
+    assert decide(stall(s, 15, 15 + 3), 0, 0).ok  # 3 s flat right after the ad: player switching back
+    s2 = with_ad(play(40), 10, 15, paused=True)
+    assert "BUFFERING" in decide(stall(s2, 25, 31), 0, 0).reasons  # well after the ad: a real stall
+
+
+def test_an_ad_filling_the_window_is_not_audio_silent() -> None:
+    s = [{"ts": 0.0}] + [{"ts": float(i), "t": 0.0, "paused": True, "ended": False, "rs": 4, "err": None,
+                          "seek_end": None, "frames": 0, "h": 720, "ab": 0, "ad": True} for i in range(1, 25)]
+    v = decide(s, 0, 0)
+    assert v.ok, v.reasons  # the ad itself is judged by ads.ads_result (AD_STUCK), not by the film rules

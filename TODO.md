@@ -30,6 +30,10 @@
 - [ ] Subtitles on aha: 2 runs on Aadi Shambhala (2026-11-27): title PASS, pause/resume/seek PASS (after switching to the player's own API), subtitles not proven: the film sat paused, and the "Subtitles" menu selector (`subs_panel`) is still unverified. Needs one look with the subtitle menu open
 - [ ] aha look 3 (2026-11-27, 1 playback): Continue Watching left the film paused at 8:34 even after the player's own play(); only "Go Ad-Free" and the "Telugu" language pill were visible (no "Audio & Subtitles" button); English track disabled, no subtitle file fetched. Next try: a film with no saved position (starts from 0, plays by itself), and the language pill as the menu opener
 - [ ] (user 2026-11-27: leave for now) false PASS: aha "Continue Watching" opens a film paused at its saved position; the start rule (time > 0) calls that PASS although nothing played (2026-11-27, Aadi Shambhala at 8:34, paused for the whole window). Sweep PASSes checked: all 12 really played
+- [x] Ads in shadow mode (D-49): checks/ads.py, ad-aware decide(), 217 tests
+- [ ] Ads on aha: one episode run (`sweep.py --limit 1 --type tvEpisode`) to see how aha shows ads (on-screen class/text, ad-server requests); then fix `ad_playing` in app_map.yaml. Blocked 2026-11-30: kill switch on (runs/PAUSE, 10:55)
+- [ ] Ads lab: run the 5 ad cases in inject.py (user skipped them on 2026-11-30; rule 13 asks for them before ads alert)
+- [ ] Ads on live TV: find whether aha marks ad breaks in the live stream (stream markers or ad requests); none = can't tell an ad from the programme
 - [ ] Phase 3 audio: E1/E2 audio tracks + switching (lab multi-audio stream first; aha needs P0-5 titles)
 - [ ] Phase 2: new inject.py faults (audio rendition 404, subtitle 404, frozen live playlist, segment 404 at seek point)
 - [ ] Blocked: E3 spoken language (faster-whisper + Docker audio), A2/A5/A6 (accounts), C4 playlist probe (Tech Ops OK)
