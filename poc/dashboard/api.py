@@ -5,7 +5,8 @@ incidents and health (D-29). The dashboard never sends Slack messages.
 Run:  uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   (from poc/, after `npm run build` in dashboard/web)
 
 The verdict, reasons and summary come from check.py's files and check.summary(); nothing is re-decided here.
-Only two writes: the kill switch (runs/PAUSE) and result labels (runs/labels.jsonl), both logged to runs/audit.jsonl.
+Writes: the kill switch (runs/PAUSE), result labels (runs/labels.jsonl), and start/stop of one run at a time
+(the same check.py / sweep.py commands as the terminal, D-48); all logged to runs/audit.jsonl.
 Never reads .env or any login state file. Optional HTTP basic auth: DASHBOARD_USER / DASHBOARD_PASSWORD.
 """
 
@@ -16,6 +17,7 @@ import json
 import os
 import secrets
 import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -25,7 +27,9 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import check  # noqa: E402
@@ -257,7 +261,7 @@ def status() -> dict[str, Any]:
     paused = (RUNS / "PAUSE").exists()
     since = datetime.fromtimestamp((RUNS / "PAUSE").stat().st_mtime).isoformat() if paused else None
     return {"state": "paused" if paused else "running" if running else "idle",
-            "paused_since": since, "current": current, "now": datetime.now().isoformat()}
+            "paused_since": since, "current": current, "now": datetime.now().isoformat(), "job": job_info()}
 
 
 def health(runs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -350,6 +354,74 @@ def api_control(action: str, request: Request) -> dict[str, Any]:
     else:
         (RUNS / "PAUSE").unlink(missing_ok=True)
     audit(action, request)
+    return status()
+
+
+# --------------------------------------------------------------------------- start / stop a run (D-48)
+# shortcut: the job lives in this process; restarting the dashboard forgets it (the lock still shows "running").
+
+JOB: dict[str, Any] = {}
+
+
+def _command(kind: str, limit: int) -> list[str]:
+    """The exact terminal commands (README), so the checking rules are check.py's and sweep.py's own."""
+    if kind == "live":
+        return [sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]
+    return [sys.executable, "sweep.py", "--limit", str(limit)]
+
+
+def job_info() -> dict[str, Any] | None:
+    if not JOB:
+        return None
+    proc: subprocess.Popen[bytes] = JOB["proc"]
+    code = proc.poll()
+    lines = JOB["log"].read_text(encoding="utf-8", errors="replace").splitlines() if JOB["log"].exists() else []
+    done = None
+    if JOB["kind"] == "sweep":  # items written by this batch (sweep.py writes one line per item)
+        rows = sweep.load_done(RUNS / "sweep" / "results.jsonl").values()
+        done = sum(str(r.get("at", "")) >= JOB["started_at"] for r in rows)
+    return {"kind": JOB["kind"], "limit": JOB["limit"], "started_at": JOB["started_at"], "running": code is None,
+            "exit": code, "stopped": JOB.get("stopped", False), "done": done, "log": lines[-20:]}
+
+
+class Start(BaseModel):
+    kind: Literal["live", "sweep"]
+    limit: int = Field(200, ge=1, le=200)  # one batch at most, then a human review (CLAUDE.md Safety 5)
+
+
+@app.post("/api/run/start")
+def api_run_start(body: Start, request: Request) -> dict[str, Any]:
+    """Start one run in the background. Refused while paused, while this or any other check runs (BR-002)."""
+    if JOB and JOB["proc"].poll() is None:
+        raise HTTPException(409, "a run started from the dashboard is still going")
+    st = status()
+    if st["state"] != "idle":
+        raise HTTPException(409, f"monitor is {st['state']}: no new run")
+    RUNS.mkdir(exist_ok=True)
+    log = RUNS / "dashboard-run.log"
+    with log.open("wb") as out:  # the child keeps its own copy of the handle
+        proc = subprocess.Popen(_command(body.kind, body.limit), cwd=check.ROOT, stdout=out, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                                start_new_session=os.name != "nt")
+    JOB.clear()
+    JOB.update(proc=proc, kind=body.kind, limit=body.limit, log=log, started_at=datetime.now().isoformat(timespec="seconds"))
+    audit("run-start", request, kind=body.kind, limit=body.limit)
+    return status()
+
+
+@app.post("/api/run/stop")
+def api_run_stop(request: Request) -> dict[str, Any]:
+    """Stop the dashboard's run now: the whole process tree (Chrome too), then free the lock it held."""
+    if JOB and JOB["proc"].poll() is None:
+        proc = JOB["proc"]
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False)
+        else:
+            os.killpg(proc.pid, 15)
+        proc.wait(timeout=15)
+        (RUNS / ".lock").unlink(missing_ok=True)  # killed before its own finally: could not remove it
+        JOB["stopped"] = True
+        audit("run-stop", request, kind=JOB["kind"])
     return status()
 
 

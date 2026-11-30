@@ -81,6 +81,19 @@ export interface Status {
   paused_since: string | null;
   current: { id: string; target: string; source: Source; title: string; started_at: string; elapsed_s: number; log?: string[] } | null;
   now: string;
+  /** The run started from the dashboard (D-48), if any since the dashboard started. */
+  job: Job | null;
+}
+
+export interface Job {
+  kind: "live" | "sweep";
+  limit: number;
+  started_at: string;
+  running: boolean;
+  exit: number | null;
+  stopped: boolean;
+  done: number | null;
+  log: string[];
 }
 
 export interface Health {

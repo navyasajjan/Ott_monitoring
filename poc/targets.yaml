@@ -54,8 +54,8 @@ targets:
     play_selector: play_button  # app_map.yaml
     state: secrets/state-myplex.json
 
-  # Disabled 2026-11-26 (D-39): Manorama is approved but blocked by Akamai until an allowlist or
-  # stream URLs arrive (via Kondal). No runs against it until then.
+  # Disabled again 2026-11-30 (D-46): Akamai still shows "Access Denied" at login. No runs until
+  # the allowlist is confirmed working (via Kondal).
   # - name: manorama
   #   kind: page
   #   login_url: https://id.manoramaonline.com/login

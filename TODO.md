@@ -39,7 +39,7 @@
 - [x] Platform-only view, no typed-in values (D-25)
 - [ ] User reviews the look against the reference; PR `feat/dashboard`
 - [ ] Step events + live screenshot from check.py (Live now page) → re-run inject.py, results must match
-- [ ] "Run now" button (same lock + kill switch; never on platform targets without the 2-run rule)
+- [x] "Run now" button (same lock + kill switch; never on platform targets without the 2-run rule). Done 2026-11-30 as the Run a check panel (D-48): runs use --no-alert, so no Slack alert from a single run
 - [ ] Playwright trace on FAIL + network summary (sanitised, no cookies)
 
 ## Tomorrow (2026-11-24)
@@ -64,7 +64,8 @@
 ## Real platform (README "Monitoring the real platform")
 - [x] **User:** platform OK confirmed (D-23): myplex staging + Manorama, OTP login
 - [x] myplex-stag logged in (2026-11-23, OTP given by the user, D-26); catalogue listed: 2,320 items
-- [ ] **Blocked (D-39):** Manorama is blocked by Akamai; target disabled in targets.yaml. Waiting for an allowlist or stream URLs via Kondal; then re-enable, log in (D-40: user types the OTP in the browser) and set a channel page as `url`
+- [ ] **Blocked (D-39, D-46):** 2026-11-30 retry after the user's OK still hit Akamai "Access Denied" at login (ref 18.de543f17.1796012900.b495ebd6). Manorama is blocked by Akamai; target disabled in targets.yaml. Waiting for an allowlist or stream URLs via Kondal; then re-enable, log in (D-40: user types the OTP in the browser) and set a channel page as `url`)
+- [ ] **User:** send Kondal the Akamai reference above; ask whether the allowlist covers our IP and automated Chrome
   - 2026-11-25: automated Continue on the OTP page hit Akamai "Access Denied" (D-34). no runs until the allowlist/URLs arrive
 - [ ] **User:** Manorama staging site URL, then Manorama discovery guide (`docs/MANORAMA_DISCOVERY_GUIDE.md`, like the aha one)
 - [x] First real aha (`myplex-stag`) check: PASS (2026-11-24, after the "Continue Watching" selector fix)
@@ -115,3 +116,5 @@
 - [ ] Public stream start time varies: control took 16.45 s once on 2026-11-23 (NO_START, re-run fine) vs the 15 s limit; recheck on the VM before the 48 h run (risk for zero false alerts)
 - [ ] FROZEN reached 3.0 s of 4 s during delay_segments; make sure stalls don't also show as FROZEN
 - [ ] bipbop audio: make sure there's no gap ≥ 5 s that would false-alarm AUDIO_SILENT
+- [x] 2026-11-30: dashboard **Run a check** panel (Check live TV / Sweep next N / Stop), D-48
+- [ ] Sweep batch 2 (all types, D-47) from the dashboard, then user review

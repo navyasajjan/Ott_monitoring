@@ -15,6 +15,7 @@ What it checks, how to run it, the layout and the status are in [README.md](READ
 | aha as a viewer sees it (pages, screenshots, error texts) | [docs/APP_DISCOVERY_GUIDE.md](docs/APP_DISCOVERY_GUIDE.md) |
 | Full design, requirements (BR-xxx), POC success criteria | [docs/PRD.md](docs/PRD.md) (+ [.html](docs/PRD.html)), [docs/architecture.md](docs/architecture.md) |
 | Remaining validations, build phases, load budget | [docs/PRD-15-validations.md](docs/PRD-15-validations.md) |
+| Scaling limits and plan | [docs/scale.md](docs/scale.md) |
 | Dashboard purpose and build brief | [docs/dashboard-purpose.md](docs/dashboard-purpose.md), [docs/dashboard-build-prompt.md](docs/dashboard-build-prompt.md) |
 | Why things are the way they are | [decisions.md](decisions.md) (append only) |
 | Open tasks | [TODO.md](TODO.md) |
@@ -28,9 +29,9 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 2. **Ask before deleting** any file the user or a teammate made (my own temporary run output is fine).
 3. **New platforms need a written OK.** No platform URL goes in targets.yaml and nothing runs against a platform until the user confirms the platform team's OK in writing (a message counts) and a non-personal account exists.
    - **aha staging** (`myplex-stag`): cleared (D-23). One playback at a time, no retries.
-   - **Manorama:** approved but blocked by Akamai until an allowlist or stream URLs arrive via Kondal. No runs against it until then (disabled in targets.yaml, D-39).
+   - **Manorama:** approved but blocked by Akamai ("Access Denied" again on 2026-11-30, D-46) until Kondal confirms the allowlist works. No runs against it until then (disabled in targets.yaml).
 4. **Platform load:** one stream at a time, never an automatic retry on a platform target (BR-001), no load tests.
-5. **Catalogue sweep** (D-30): movies only, one batch of 200, then stop for the user's review before the next batch.
+5. **Catalogue sweep** (D-30, D-47): all four types (movies, episodes, trailers, shorts), one batch of at most 200, then stop for the user's review before the next batch. The dashboard's Start button enforces the 200 cap (D-48).
 6. **Faults** are injected only in our own browser, and only on `source: test` / `source: lab` targets (D-35). Never touch the platform itself.
 7. **Login** (D-40): Claude opens a headed browser and fills in the email; the user types the OTP in that browser window. OTPs are never pasted in chat, stored, logged or fetched automatically. Never bypass a captcha.
 8. **Credentials** live only in `.env` and `secrets/` (chmod 600). Never in code, targets.yaml, logs, Slack, evidence or `runs/` (no HAR files, no cookies). URLs are stored without query strings.

@@ -51,16 +51,16 @@ Docker setup: `cp .env.example .env` and add the Slack webhook or bot token. Cro
 ## Dashboard (read-only window into the monitor)
 
 
-A small website showing **every check and run**: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Catalogue (sweep results), Health, Targets. Each run carries a **Source** badge: **Platform** (aha), **Catalogue sweep**, **Test stream** (public streams) or **Fault lab** (`inject.py`). The Runs page has a Source filter and a Title column with the real name (e.g. "#Viral Prapancham"). Only Platform + Catalogue sweep runs count in Overview, Health and Incidents; test-stream and fault-lab runs are shown but never counted. "Not released yet" shows as a grey **Not available** badge, not FAIL. Live now shows whatever is running, with its source (D-29, replaces D-25). The dashboard sends no Slack messages. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Only two buttons write: **Pause/Resume** (the existing `runs/PAUSE` kill switch) and **result labels** (`runs/labels.jsonl`), both logged to `runs/audit.jsonl`.
+A small website showing **every check and run**: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Catalogue (sweep results), Health, Targets. Each run carries a **Source** badge: **Platform** (aha), **Catalogue sweep**, **Test stream** (public streams) or **Fault lab** (`inject.py`). The Runs page has a Source filter and a Title column with the real name (e.g. "#Viral Prapancham"). Only Platform + Catalogue sweep runs count in Overview, Health and Incidents; test-stream and fault-lab runs are shown but never counted. "Not released yet" shows as a grey **Not available** badge, not FAIL. Live now shows whatever is running, with its source (D-29, replaces D-25). The dashboard sends no Slack messages. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Buttons that write: **Pause/Resume** (the existing `runs/PAUSE` kill switch), **result labels** (`runs/labels.jsonl`), and on Live now a **Run a check** panel: **Check live TV**, **Sweep next N titles** (1-200) and **Stop** (D-48). These run the same `check.py` / `sweep.py` commands as the terminal, one at a time (refused while paused or while any other check runs), show the last 20 output lines and the sweep's progress, and Stop ends the whole run (Chrome too) and frees the lock. All writes are logged to `runs/audit.jsonl`. The dashboard must stay running during a sweep; a stopped sweep continues where it left off. Login stays in a terminal (`--login`).
 
 
-Start and build commands: [Commands](#commands). Start and build commands: [Commands](#commands). Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Each run page has a **Check log**: every step the check took (page opened, play clicked, one plain line per second, refused requests named playlist / segment / licence, verdict), from the run's `log.txt` (max 200 lines, URLs without tokens, D-31); Live now shows its last 15 lines while a check runs. Not built yet: live screenshot, "Run now", Playwright traces, network summary (no HAR saved).
+Start and build commands: [Commands](#commands). Dev mode with hot reload: run the uvicorn line, then `npm run dev` in `dashboard/web` (proxies `/api` to :8080). On the VM, set `DASHBOARD_USER` / `DASHBOARD_PASSWORD` for basic auth and keep it behind the VM login. Each run page has a **Check log**: every step the check took (page opened, play clicked, one plain line per second, refused requests named playlist / segment / licence, verdict), from the run's `log.txt` (max 200 lines, URLs without tokens, D-31); Live now shows its last 15 lines while a check runs. Not built yet: live screenshot, Playwright traces, network summary (no HAR saved).
 
 ## Catalogue sweep (aha staging)
 
 Plays every movie, episode, trailer and short in `runs/catalog-myplex.json` (2,103 items) once, one at a time, ~28 s each (about 95 min per 200). Same rules as the monitor; no retry, no Slack.
 
-Command: [Commands](#commands). Batch rules (movies only, one batch, review before the next): [CLAUDE.md](CLAUDE.md) Safety 5, D-30.
+Command: [Commands](#commands). Batch rules (all four types, at most 200 per batch, review before the next): [CLAUDE.md](CLAUDE.md) Safety 5, D-47.
 
 | Result | Meaning |
 |---|---|
@@ -111,7 +111,7 @@ poc/
   targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
   sweep.py                     catalogue sweep: every movie/episode/trailer/short once, resumable via runs/sweep/results.jsonl (D-28, D-32, D-33)
   tests/                       pytest: decide() + stall notes, ffmpeg log parser, eval scoring, inject allowlist, player_api, sweep, dashboard API (no browser needed)
-  dashboard/api.py             FastAPI, read-only over runs/ (Pause + labels are the only writes) + serves the built UI (D-24, D-29)
+  dashboard/api.py             FastAPI over runs/ (writes: Pause, labels, start/stop one run, D-48) + serves the built UI (D-24, D-29)
   dashboard/web/               React + TypeScript (Vite) UI, same look as the reference mockup
   Dockerfile, entrypoint.sh    Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example                 Slack + session settings (the real .env is never committed)
@@ -170,6 +170,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-11-30:** Dashboard **Run a check** panel on Live now: Check live TV, Sweep next N titles (max 200), Stop; same commands as the terminal, one at a time, audited (D-48). First dashboard-started aha live check PASS (start 12.0 s, 0 s stall, audio 254 KB); Stop tested on a real 1-title sweep (lock freed, no Chrome left). Catalogue sweep now covers all four types, still 200 per batch (D-47). 193 tests pass.
 - **2026-11-27:** Subtitles (D-43): `checks/subtitles.py` reads the subtitle file the app downloads (WebVTT / TTML, no new package), checks it is there, loads, shows on screen in time, turns off, follows a seek, and is in the right script for its language. Lab: inject.py subtitle stream + 4 faults, all caught.
 
 - **2026-11-27:** PRD-15 phase 1 (D-42): new `poc/checks/` (title, length, availability, app error, login lifetime, plan, premium title, pause/resume/seek). They run inside every check in shadow mode: results go to `stats.checks` and the log, verdicts and alerts are unchanged.
