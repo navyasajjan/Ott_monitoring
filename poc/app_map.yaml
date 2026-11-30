@@ -8,7 +8,7 @@ not_available: &not_released 'not released yet|coming soon'   # regex, case-inse
 logged_in: 'Active plan:'                       # shown on /my-aha only when logged in
 logged_out: 'Create your aha experience'        # logged-out picker; a slow page shows neither
 
-# --- PRD-15 checks (checks/). "unverified" = not seen on aha yet: a miss gives INCONCLUSIVE, never FAIL.
+# --- PRD-15 checks (monitor/checks/). "unverified" = not seen on aha yet: a miss gives INCONCLUSIVE, never FAIL.
 player_title: 'div.px-4.py-4 > h1'              # player title bar, e.g. "Aadi Shambhala" (live look 2026-11-27)
 player_meta: 'div.px-4.py-4 > p'                # "Action, Horror Thriller • HD • 2h 24m" / "News • Live"
 error_dialog: '[role="dialog"], [role="alertdialog"]'  # unverified: the app's own message box
@@ -19,12 +19,12 @@ unavailable_patterns:                           # TC-B1: name -> regex (case-ins
 plan_expiry: '(?:valid till|expires on|renews on|valid until)\s*:?\s*([0-9A-Za-z ,/-]{6,20}\d{4})'  # unverified; My Aha shows no date today
 subs_display: '.vjs-text-track-display'        # video.js subtitle overlay (cues seen on screen 2026-11-24)
 subscribe_button: 'subscribe|upgrade|buy|rent'  # regex on a premium title's main button (unverified)
-ad_playing:                                     # an ad is on screen while any of these is visible (checks/ads.py)
+ad_playing:                                     # an ad is on screen while any of these is visible (monitor/checks/ads.py)
   - '.vjs-ad-playing'                           # unverified on aha: video.js ads plugin class, set only during an ad
 
-# --- player (player_api.py)
+# --- player (monitor/playback/player_api.py)
 # Player library: video.js 8. VOD = dash.js 5.1.1 (DASH) at player._dashPlayer; live = video.js VHS (HLS) at
-# player.tech().vhs. Both are private fields: player_api.py is the only code that touches them.
+# player.tech().vhs. Both are private fields: monitor/playback/player_api.py is the only code that touches them.
 player_container: '.video-js'                   # element.player = the video.js player
 audio_subs_button: 'Audio & Subtitles'          # button, by accessible name (hover the player first)
 quality_button: 'Quality'                       # button, by accessible name

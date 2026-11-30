@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from checks.availability import app_error_result, availability_result  # noqa: E402
-from player_api import load_app_map  # noqa: E402
+from monitor.checks.availability import app_error_result, availability_result  # noqa: E402
+from monitor.playback.player_api import load_app_map  # noqa: E402
 
 APP = load_app_map()
 NOT_RELEASED = "This movie not released yet, please stay tuned for the updates\nOK"

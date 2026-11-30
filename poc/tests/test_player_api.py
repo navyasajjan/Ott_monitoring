@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from player_api import load_app_map, menu_readings, tracks_result  # noqa: E402
+from monitor.playback.player_api import load_app_map, menu_readings, tracks_result  # noqa: E402
 
 APP = load_app_map()
 QUALITY = ["Video Quality", "Auto", "Recommended", "High", "Up to 1080p", "Medium", "Up to 720p", "Low", "Up to 480p"]
@@ -44,8 +44,8 @@ def test_app_map_has_every_key_the_code_reads() -> None:
 
 
 def test_targets_play_selector_comes_from_app_map() -> None:
-    import check
+    from monitor import config
 
-    aha = next(t for t in check.load_targets() if t["name"] == "myplex-stag")
+    aha = next(t for t in config.load_targets() if t["name"] == "myplex-stag")
     assert aha["play_selector"] == APP["play_button"]
-    assert not any(t["name"] == "manorama" for t in check.load_targets())  # blocked by Akamai (D-39)
+    assert not any(t["name"] == "manorama" for t in config.load_targets())  # blocked by Akamai (D-39)

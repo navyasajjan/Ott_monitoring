@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from checks.content import duration_result, parse_length, title_result  # noqa: E402
+from monitor.checks.content import duration_result, parse_length, title_result  # noqa: E402
 
 
 def status(r: dict) -> tuple:

@@ -1,0 +1,261 @@
+"""Readers over the monitor's own output (runs/, targets.yaml): one record per run, incidents, status,
+health. The verdict and summary come from the run's files and rules.summary(); nothing is re-decided."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException, Request
+
+from monitor import config, evidence, sweep
+from monitor.dashboard.services.jobs import job_info
+from monitor.detection import rules
+
+
+EVIDENCE = {"shot.png", "clip.webm", "clip.mp4", "samples.json", "result.json", "ffmpeg.log", "trace.zip", "log.txt"}
+
+LABELS = {"real", "false", "unsure"}
+
+
+def _json(path: Path, default: Any = None) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _started(folder: str) -> datetime | None:
+    try:
+        return datetime.strptime(folder[:15], "%Y%m%d-%H%M%S")
+    except ValueError:
+        return None
+
+
+def result_word(ok: bool, reasons: list[str], stats: dict[str, Any]) -> str:
+    """PASS / WARN (passed with a suspect) / FAIL / BLOCKED (login expired) / MONITOR_ERROR."""
+    if any(r.startswith("MONITOR_ERROR") for r in reasons):
+        return "MONITOR_ERROR"
+    if "SESSION_EXPIRED" in reasons:
+        return "BLOCKED"
+    if not ok:
+        return "FAIL"
+    return "WARN" if stats.get("suspect") else "PASS"
+
+
+def plain(ok: bool, reasons: list[str], stats: dict[str, Any]) -> str:
+    """The alert's own summary line for failures; a short line for passes."""
+    if not ok:
+        return rules.summary(rules.Verdict(ok, reasons, stats))
+    start = stats.get("start_s")
+    text = "Played fine" + (f" · started in {start:.1f} s" if start is not None else "")
+    if stats.get("suspect"):
+        text += " · suspect: " + ", ".join(s.replace("_", " ").lower() for s in stats["suspect"])
+    return text
+
+
+def _labels() -> dict[str, str]:
+    out: dict[str, str] = {}
+    f = config.RUNS / "labels.jsonl"
+    if f.exists():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            row = _json_line(line)
+            if isinstance(row, dict) and isinstance(row.get("run_id"), str) and row.get("label") in LABELS:
+                out[row["run_id"]] = row["label"]  # a hand-edited bad line is skipped, never a 500
+    return out
+
+
+def _json_line(line: str) -> dict[str, Any] | None:
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+COUNTED = ("platform", "sweep")  # test-stream and fault-lab runs are shown, never counted (D-29)
+
+
+def source(folder: Path, platform: set[str]) -> str:
+    """platform (aha/Manorama targets) / sweep (catalogue item) / fault (inject.py) / test (public test stream)."""
+    name = folder.name[16:]
+    if name.startswith("sweep-"):
+        return "sweep"
+    if name == "lab-live" or (folder / "fault.json").exists():
+        return "fault"
+    return "platform" if name in platform else "test"
+
+
+def run_record(folder: Path, labels: dict[str, str] | None = None, platform: set[str] | None = None,
+               swept: dict[str, dict[str, Any]] | None = None, titles: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """One run folder -> one record. None while the run is still in progress (no result.json yet)."""
+    res = _json(folder / "result.json")
+    started = _started(folder.name)
+    if not res or not started:
+        return None
+    ok, reasons, stats = bool(res.get("ok")), res.get("reasons", []), res.get("stats", {})
+    samples = _json(folder / "samples.json", [])
+    name = folder.name[16:]
+    src = source(folder, platform if platform is not None else {t["id"] for t in targets()})
+    result, summary, title = result_word(ok, reasons, stats), plain(ok, reasons, stats), (titles or {}).get(name, name)
+    if src == "sweep":
+        row = (swept if swept is not None else sweep.load_done(config.RUNS / "sweep" / "results.jsonl")).get(name[6:], {})
+        title = row.get("title", title)
+        if row.get("result") == "NOT_AVAILABLE":  # the platform said "not released yet": not a failure
+            result, summary = "NOT_AVAILABLE", "Not released yet (platform message), nothing to play"
+        elif result == "BLOCKED" and row.get("run") == folder.name and row.get("result") in ("FAIL", "ERROR"):
+            # login was checked: this title's stream (FAIL), or can't tell (sweep ERROR = our side, retried)
+            result = "FAIL" if row["result"] == "FAIL" else "MONITOR_ERROR"
+            summary = str(row.get("reason", summary)).capitalize()
+    elif src == "fault":
+        fault = _json(folder / "fault.json")
+        if isinstance(fault, dict):
+            title = f"Fault: {str(fault.get('case', '?')).replace('_', ' ')}"
+            summary = f"Fault test, expected {fault.get('expect') or 'PASS'} · {summary}"
+        else:  # lab run from before inject.py wrote fault.json: the case is unknown, don't guess it
+            title, summary = "Fault: live lab", f"Fault test (case not recorded) · {summary}"
+    return {
+        "id": folder.name, "target": name, "started_at": started.isoformat(), "source": src, "title": title,
+        "result": result, "ok": ok, "reasons": reasons, "stats": stats,
+        "summary": summary,
+        "lines": [rules.summary(rules.Verdict(False, [r], {k: v for k, v in stats.items() if k != "net_errors"}))
+                  for r in reasons],
+        "duration_s": round(samples[-1]["ts"], 1) if samples and "ts" in samples[-1] else None,
+        "files": sorted(f.name for f in folder.iterdir() if f.name in EVIDENCE),
+        "label": (labels or {}).get(folder.name),
+    }
+
+
+def run_log(folder: Path, samples: list[dict[str, Any]]) -> list[str]:
+    """The check's step log (log.txt). Older runs have none: rebuilt from their once-a-second readings."""
+    f = folder / "log.txt"
+    if f.exists():
+        return f.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not samples:
+        return []
+    return ["(older run: no step log was saved; these are its once-a-second readings)"] +         [evidence.sample_line(s) for s in samples if isinstance(s, dict)]
+
+
+def all_runs() -> list[dict[str, Any]]:
+    """Every finished run (platform, catalogue sweep, test stream, fault lab), newest first. D-29.
+    shortcut: re-reads every run folder on each poll; fine for a few thousand runs, add a cache past that."""
+    if not config.RUNS.exists():
+        return []
+    labels, swept = _labels(), sweep.load_done(config.RUNS / "sweep" / "results.jsonl")
+    platform = {t["id"] for t in targets()}
+    titles = {t["name"]: t["title"] for t in config.load_targets() if t.get("title")}
+    folders = sorted((p for p in config.RUNS.iterdir() if p.is_dir() and _started(p.name)), reverse=True)
+    return [r for r in (run_record(p, labels, platform, swept, titles) for p in folders) if r]
+
+
+def counted(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Runs that count toward failures, incidents and health: real platform + catalogue sweep only."""
+    return [r for r in runs if r["source"] in COUNTED]
+
+
+def targets() -> list[dict[str, Any]]:
+    """Platform targets from targets.yaml (public test streams left out), without query strings or login paths."""
+    out = []
+    for t in config.load_targets():
+        kind = t.get("kind", "hls")
+        if kind in config.TEST_KINDS:
+            continue
+        out.append({
+            "id": t["name"], "kind": kind,
+            "type": "control" if t.get("control") else "live" if t.get("live") else "page" if kind == "page" else "vod",
+            "env": "platform" if kind not in config.TEST_KINDS else "public",
+            "auth": "required" if config.needs_login(t) else "none",
+            "audio": bool(t.get("expect_audio", True)), "window_s": t.get("window_s"),
+            "url": evidence.clean_url(t.get("url", "")),
+            "logged_in": config.needs_login(t) and (config.ROOT / config.state_path(t)).exists(),
+        })
+    return out
+
+
+def incidents(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Same rule as check.update_state: 2 failed runs in a row open an incident, the next PASS closes it.
+    Only platform + sweep runs; NOT_AVAILABLE, BLOCKED (login expired: one account problem, BR-003,
+    not a channel outage) and MONITOR_ERROR (our side broke) neither fail nor pass."""
+    runs = [r for r in counted(runs) if r["result"] not in ("NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR")]
+    out: list[dict[str, Any]] = []
+    for name in {r["target"] for r in runs}:
+        streak: list[dict[str, Any]] = []
+        cur: dict[str, Any] | None = None
+        for r in sorted((r for r in runs if r["target"] == name), key=lambda r: r["id"]):
+            if r["ok"]:
+                if cur:
+                    cur.update(open=False, ended_at=r["started_at"])
+                    out.append(cur)
+                streak, cur = [], None
+                continue
+            streak.append(r)
+            if cur:
+                cur["runs"].append(r["id"])
+            elif len(streak) >= 2:
+                cur = {"target": name, "reason": streak[-1]["summary"], "result": streak[-1]["result"],
+                       "started_at": streak[0]["started_at"], "ended_at": None, "open": True,
+                       "runs": [s["id"] for s in streak]}
+        if cur:
+            out.append(cur)
+    out.sort(key=lambda i: i["started_at"], reverse=True)
+    return sorted(out, key=lambda i: not i["open"])  # open first, newest first within each group
+
+
+def status() -> dict[str, Any]:
+    """running (lock held) / paused (kill switch) / idle, plus the run in progress if any."""
+    lock = config.RUNS / ".lock"
+    running = lock.exists() and time.time() - lock.stat().st_mtime < 1800
+    current = None
+    if running and config.RUNS.exists():
+        # any source; a folder left by a crashed run (no result.json) is ignored after 10 min
+        pending = [p for p in config.RUNS.iterdir() if p.is_dir() and _started(p.name) and not (p / "result.json").exists()
+                   and time.time() - p.stat().st_mtime < 600]
+        if pending:
+            p = max(pending)
+            platform = {t["id"] for t in targets()}
+            name = p.name[16:]
+            title = sweep.load_done(config.RUNS / "sweep" / "results.jsonl").get(name[6:], {}).get("title") if name.startswith("sweep-") else None
+            if name.startswith("sweep-") and not title:  # not in results yet: look it up in the catalogue
+                cat = _json(config.RUNS / "catalog-myplex.json", []) or []
+                title = next((x.get("title") for x in cat if str(x.get("id")) == name[6:]), None)
+            current = {"id": p.name, "target": name, "source": source(p, platform), "title": title or name,
+                       "started_at": _started(p.name).isoformat(),  # type: ignore[union-attr]
+                       "elapsed_s": round(time.time() - p.stat().st_ctime), "log": run_log(p, [])[-15:]}
+    paused = (config.RUNS / "PAUSE").exists()
+    since = datetime.fromtimestamp((config.RUNS / "PAUSE").stat().st_mtime).isoformat() if paused else None
+    return {"state": "paused" if paused else "running" if running else "idle",
+            "paused_since": since, "current": current, "now": datetime.now().isoformat(), "job": job_info()}
+
+
+def health(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    runs = counted(runs)
+    now = datetime.now()
+    per_hour = [0] * 24
+    for r in runs:
+        age_h = (now - datetime.fromisoformat(r["started_at"])).total_seconds() / 3600
+        if 0 <= age_h < 24:
+            per_hour[23 - int(age_h)] += 1
+    disk = shutil.disk_usage(config.RUNS if config.RUNS.exists() else config.ROOT)
+    logins = [{"target": t["id"], "logged_in": t["logged_in"]} for t in targets() if t["auth"] == "required"]
+    return {"last_run_at": runs[0]["started_at"] if runs else None,
+            "runs_today": sum(r["started_at"][:10] == now.date().isoformat() for r in runs),
+            "runs_last_hour": per_hour[-1], "per_hour": per_hour,
+            "disk_used_pct": round(100 * disk.used / disk.total), "logins": logins,
+            "monitor_errors": sum(r["result"] == "MONITOR_ERROR" for r in runs)}
+
+
+def audit(action: str, request: Request, **extra: Any) -> None:
+    config.RUNS.mkdir(exist_ok=True)
+    who = request.client.host if request.client else "?"
+    row = {"ts": datetime.now().isoformat(timespec="seconds"), "action": action, "from": who, **extra}
+    with (config.RUNS / "audit.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def _run_folder(run_id: str) -> Path:
+    folder = (config.RUNS / run_id).resolve()
+    if folder.parent != config.RUNS.resolve() or not _started(run_id) or not folder.is_dir():
+        raise HTTPException(404)
+    return folder

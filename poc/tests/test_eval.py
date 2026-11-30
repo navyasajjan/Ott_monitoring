@@ -6,8 +6,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import check  # noqa: E402
-from inject import caught, score  # noqa: E402
+from monitor import alerts  # noqa: E402
+from monitor import config  # noqa: E402
+from monitor.detection import rules  # noqa: E402
+from monitor.faults import runner as faults_runner  # noqa: E402
+from monitor.faults import streams  # noqa: E402
+from monitor.playback import browser  # noqa: E402
+from monitor.faults.cases import caught  # noqa: E402
+from monitor.faults.scoring import score  # noqa: E402
 
 
 def fault(name: str, caught: bool, detect_s: float = 30.0) -> dict:
@@ -64,8 +70,18 @@ def test_eval_alert_is_sent_before_the_run_folder_is_cleaned(monkeypatch, tmp_pa
     import asyncio
     import contextlib
 
-    import check
-    import inject
+    from monitor import alerts
+    from monitor import config
+    from monitor.detection import rules
+    from monitor.faults import runner as faults_runner
+    from monitor.faults import streams
+    from monitor.playback import browser
+    from monitor import alerts
+    from monitor import config
+    from monitor.detection import rules
+    from monitor.faults import runner as faults_runner
+    from monitor.faults import streams
+    from monitor.playback import browser
     import playwright.async_api
 
     sent: list[tuple[str, bool]] = []
@@ -73,21 +89,21 @@ def test_eval_alert_is_sent_before_the_run_folder_is_cleaned(monkeypatch, tmp_pa
     async def fake_check(pw, target, hook=None):
         out = tmp_path / f"run{len(sent)}"
         out.mkdir()
-        return check.Verdict(False, ["BLACK"], {"black_s": 7.0}), out
+        return rules.Verdict(False, ["BLACK"], {"black_s": 7.0}), out
 
     @contextlib.asynccontextmanager
     async def fake_pw():
         yield None
 
-    monkeypatch.setattr(check, "RUNS", tmp_path)
-    monkeypatch.setattr(check, "load_targets", lambda: [{"name": "control", "source": "test"}, {"name": "drm", "source": "test"}])
-    monkeypatch.setattr(check, "check_once", fake_check)
-    monkeypatch.setattr(check, "slack", lambda text, ev=None: sent.append((text, ev is not None and ev.exists())))
+    monkeypatch.setattr(config, "RUNS", tmp_path)
+    monkeypatch.setattr(config, "load_targets", lambda: [{"name": "control", "source": "test"}, {"name": "drm", "source": "test"}])
+    monkeypatch.setattr(browser, "check_once", fake_check)
+    monkeypatch.setattr(alerts, "slack", lambda text, ev=None: sent.append((text, ev is not None and ev.exists())))
     monkeypatch.setattr(playwright.async_api, "async_playwright", fake_pw)
-    monkeypatch.setattr(inject, "live_source", lambda variant="normal": contextlib.nullcontext())  # no real ffmpeg
-    asyncio.run(inject.main(["black_stream"], None, alert=True, repeat=2))
+    monkeypatch.setattr(streams, "live_source", lambda variant="normal": contextlib.nullcontext())  # no real ffmpeg
+    asyncio.run(faults_runner.main(["black_stream"], None, alert=True, repeat=2))
     assert [ok for _, ok in sent] == [True, True]          # clip still there when Slack gets it
-    asyncio.run(inject.main([], None, alert=True, real=1))
+    asyncio.run(faults_runner.main([], None, alert=True, real=1))
     assert any("`drm`" in text for text, _ in sent)         # real-world target named, not the control
 
 
@@ -95,8 +111,8 @@ def test_caught_reads_shadow_checks() -> None:
     """PRD-15: subtitle faults are reported by shadow checks, not by the verdict."""
     sub = {"check_type": "subs_load", "status": "FAIL", "code": "SUBS_EMPTY"}
     ok = {"check_type": "subs_load", "status": "PASS", "code": None}
-    assert caught(check.Verdict(True, [], {"checks": [sub]}), "SUBS_EMPTY")
-    assert caught(check.Verdict(False, ["BLACK"]), "BLACK")
-    assert not caught(check.Verdict(True, [], {"checks": [ok]}), "SUBS_EMPTY")
-    assert caught(check.Verdict(True, [], {"checks": [ok]}), None)          # clean: PASS, no shadow FAIL
-    assert not caught(check.Verdict(True, [], {"checks": [sub]}), None)     # clean run with a shadow FAIL
+    assert caught(rules.Verdict(True, [], {"checks": [sub]}), "SUBS_EMPTY")
+    assert caught(rules.Verdict(False, ["BLACK"]), "BLACK")
+    assert not caught(rules.Verdict(True, [], {"checks": [ok]}), "SUBS_EMPTY")
+    assert caught(rules.Verdict(True, [], {"checks": [ok]}), None)          # clean: PASS, no shadow FAIL
+    assert not caught(rules.Verdict(True, [], {"checks": [sub]}), None)     # clean run with a shadow FAIL

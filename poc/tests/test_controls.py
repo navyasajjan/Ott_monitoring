@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from checks.controls import controls_result  # noqa: E402
+from monitor.checks.controls import controls_result  # noqa: E402
 
 GOOD = {"paused": True, "moved_while_paused": 0.0, "moved_after_play": 2.9,
         "seek_target": 450.04, "landed": 450.3, "moved_after_seek": 6.8, "frames_after_seek": 170}

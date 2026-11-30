@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
-from player_api import result
+from monitor.playback.player_api import result
 
 LIFETIME_MIN_POINTS = 3     # TC-A3: fewer earlier lifetimes = no baseline yet
 LIFETIME_DROP_RATIO = 0.5   # TC-A3: WARN when a login lasted under half the median

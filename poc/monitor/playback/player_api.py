@@ -15,12 +15,12 @@ from __future__ import annotations
 import contextlib
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
-APP_MAP = Path(__file__).resolve().parent / "app_map.yaml"
+APP_MAP = Path(__file__).resolve().parents[2] / "app_map.yaml"  # poc/app_map.yaml
 MENU_WAIT_S = 5  # a player button that doesn't respond in 5 s is treated as missing
 
 # Returns null when the page has no video.js player, neither engine is reachable, or a private method changed.

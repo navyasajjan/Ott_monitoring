@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from player_api import result
+from monitor.playback.player_api import result
 
 AD_GAP_S = 3           # ads closer than this are one break (a pod: "3 ads in a row" with a short load between)
 AD_GRACE_S = 3         # after a break the player may take this long to switch back to the film

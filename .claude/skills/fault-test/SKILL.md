@@ -35,12 +35,12 @@ Pass bar: every row says **CAUGHT**, including `none` (the clean baseline must P
 
 Chaos Stream Proxy faults (segment 404, slow segments at the proxy) wait for Docker. There is no FROZEN fault: Chrome turns every lab attempt into BUFFERING or a static scene (D-17).
 
-`live_*` faults start a fresh local live source per run (`inject.live_source()`), so they need ffmpeg but no network.
+`live_*` faults start a fresh local live source per run (`monitor/faults/streams.py` `live_source()`), so they need ffmpeg but no network.
 
 ## Add a fault
 
-1. Write `async def name(page, phase)` in inject.py. Use `phase == "setup"` for routes before load and `phase == "playing"` for changes after the first frame.
-2. Add it to `FAULTS` as `(hook, reason it must produce or None, lab variant or None)`. A lab variant (`LAB_VARIANTS` in inject.py) runs a fresh local ffmpeg stream for that fault.
+1. Write `async def name(page, phase)` in `poc/monitor/faults/cases.py`. Use `phase == "setup"` for routes before load and `phase == "playing"` for changes after the first frame.
+2. Add it to `FAULTS` as `(hook, reason it must produce or None, lab variant or None)`. A lab variant (`LAB_VARIANTS` in `monitor/faults/streams.py`) runs a fresh local ffmpeg stream for that fault.
 3. Inject it only in our browser. Never change anything on the platform.
 4. Run it **and** `none` to show the fault is caught and the clean stream still passes.
 

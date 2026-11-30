@@ -12,7 +12,9 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from dashboard import api  # noqa: E402
+from monitor import config, sweep  # noqa: E402
+from monitor.dashboard.app import app as dash_app  # noqa: E402
+from monitor.dashboard.services import jobs, readers  # noqa: E402
 
 SECRET = "sk-TOP-SECRET-123"
 
@@ -33,14 +35,14 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     runs.mkdir()
     (runs / "state.json").write_text(SECRET)
     (tmp_path / ".env").write_text(f"SLACK_TOKEN={SECRET}")
-    monkeypatch.setattr(api, "RUNS", runs)
-    monkeypatch.setattr(api.check, "load_targets", lambda: [{"name": "chan", "kind": "page", "url": f"https://x/live?token={SECRET}"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}])
-    return TestClient(api.app)
+    monkeypatch.setattr(config, "RUNS", runs)
+    monkeypatch.setattr(config, "load_targets", lambda: [{"name": "chan", "kind": "page", "url": f"https://x/live?token={SECRET}"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}])
+    return TestClient(dash_app)
 
 
 def test_sweep_results(client: TestClient) -> None:
     assert client.get("/api/sweep").json() == {"total": 0, "checked": 0, "counts": {}, "items": []}
-    runs = api.RUNS
+    runs = config.RUNS
     (runs / "catalog-myplex.json").write_text(json.dumps(
         [{"id": "1", "type": "movie"}, {"id": "2", "type": "trailer"}, {"id": "3", "type": "tvSeries"}]))
     (runs / "sweep").mkdir()
@@ -61,7 +63,7 @@ def test_empty_runs_folder_works(client: TestClient) -> None:
 
 
 def test_run_record_uses_check_summary(client: TestClient) -> None:
-    make_run(api.RUNS, "20261123-100000_chan", False, ["FROZEN"], {"frozen_s": 6.2})
+    make_run(config.RUNS, "20261123-100000_chan", False, ["FROZEN"], {"frozen_s": 6.2})
     r = client.get("/api/runs/20261123-100000_chan").json()
     assert r["result"] == "FAIL" and r["target"] == "chan"
     assert r["lines"] == ["No new frames for 6.2 s while time ran (limit 4 s)"]
@@ -76,16 +78,16 @@ def test_run_record_uses_check_summary(client: TestClient) -> None:
     (False, ["MONITOR_ERROR:TimeoutError"], {}, "MONITOR_ERROR"),
 ])
 def test_result_word(ok: bool, reasons: list[str], stats: dict, word: str) -> None:
-    assert api.result_word(ok, reasons, stats) == word
+    assert readers.result_word(ok, reasons, stats) == word
 
 
 def test_incident_opens_after_two_fails_and_closes_on_pass(client: TestClient) -> None:
-    make_run(api.RUNS, "20261123-100000_chan", False, ["BLACK"])
+    make_run(config.RUNS, "20261123-100000_chan", False, ["BLACK"])
     assert client.get("/api/overview").json()["incidents"] == []  # one fail is not an incident
-    make_run(api.RUNS, "20261123-101500_chan", False, ["BLACK"])
+    make_run(config.RUNS, "20261123-101500_chan", False, ["BLACK"])
     inc = client.get("/api/overview").json()["incidents"]
     assert len(inc) == 1 and inc[0]["open"] and len(inc[0]["runs"]) == 2
-    make_run(api.RUNS, "20261123-103000_chan", True, [])
+    make_run(config.RUNS, "20261123-103000_chan", True, [])
     inc = client.get("/api/overview").json()["incidents"]
     assert not inc[0]["open"] and inc[0]["ended_at"] == "2026-11-23T10:30:00"
 
@@ -96,7 +98,7 @@ def test_incident_opens_after_two_fails_and_closes_on_pass(client: TestClient) -
     "/evidence/state.json/x", "/evidence/..%2Fruns/state.json", "/api/runs/..%2F.env", "/.env", "/runs/state.json",
 ])
 def test_no_path_reaches_secrets(client: TestClient, path: str) -> None:
-    make_run(api.RUNS, "20261123-100000_chan", True, [])
+    make_run(config.RUNS, "20261123-100000_chan", True, [])
     r = client.get(path)
     assert SECRET not in r.text
     # 404, or the app's own page for unknown non-API paths (hash routing): never the file itself
@@ -104,28 +106,28 @@ def test_no_path_reaches_secrets(client: TestClient, path: str) -> None:
 
 
 def test_evidence_file_served(client: TestClient) -> None:
-    make_run(api.RUNS, "20261123-100000_chan", True, [])
+    make_run(config.RUNS, "20261123-100000_chan", True, [])
     assert client.get("/evidence/20261123-100000_chan/shot.png").content == b"png"
 
 
 def test_no_response_contains_secrets(client: TestClient) -> None:
-    run = make_run(api.RUNS, "20261123-100000_chan", True, [])
+    run = make_run(config.RUNS, "20261123-100000_chan", True, [])
     for path in ("/api/overview", "/api/status", f"/api/runs/{run}"):
         assert SECRET not in client.get(path).text, path
 
 
 def test_pause_and_resume_use_the_kill_switch(client: TestClient) -> None:
     assert client.post("/api/control/pause").json()["state"] == "paused"
-    assert (api.RUNS / "PAUSE").exists()
+    assert (config.RUNS / "PAUSE").exists()
     assert client.post("/api/control/resume").json()["state"] == "idle"
-    assert not (api.RUNS / "PAUSE").exists()
-    actions = [json.loads(x)["action"] for x in (api.RUNS / "audit.jsonl").read_text().splitlines()]
+    assert not (config.RUNS / "PAUSE").exists()
+    actions = [json.loads(x)["action"] for x in (config.RUNS / "audit.jsonl").read_text().splitlines()]
     assert actions == ["pause", "resume"]
     assert client.post("/api/control/delete-everything").status_code == 404
 
 
 def test_label_saved_and_read_back(client: TestClient) -> None:
-    run = make_run(api.RUNS, "20261123-100000_chan", False, ["BLACK"])
+    run = make_run(config.RUNS, "20261123-100000_chan", False, ["BLACK"])
     assert client.post(f"/api/runs/{run}/label", json={"label": "false"}).status_code == 200
     assert client.get(f"/api/runs/{run}").json()["label"] == "false"
     assert client.post(f"/api/runs/{run}/label", json={"label": "drop table"}).status_code == 400
@@ -140,8 +142,8 @@ def test_basic_auth_when_configured(client: TestClient, monkeypatch: pytest.Monk
 
 
 def test_bad_label_lines_are_skipped(client: TestClient) -> None:
-    run = make_run(api.RUNS, "20261123-100000_chan", False, ["BLACK"])
-    (api.RUNS / "labels.jsonl").write_text('[1]\n{"run_id": 5}\nnot json\n{"run_id": "%s", "label": "real"}\n' % run)
+    run = make_run(config.RUNS, "20261123-100000_chan", False, ["BLACK"])
+    (config.RUNS / "labels.jsonl").write_text('[1]\n{"run_id": 5}\nnot json\n{"run_id": "%s", "label": "real"}\n' % run)
     assert client.get("/api/overview").status_code == 200
     assert client.get(f"/api/runs/{run}").json()["label"] == "real"
 
@@ -153,7 +155,7 @@ def sweep_row(runs: Path, item: str, title: str, result: str) -> None:
 
 
 def test_every_run_is_shown_with_its_source_and_title(client: TestClient) -> None:
-    runs = api.RUNS
+    runs = config.RUNS
     make_run(runs, "20261123-100000_test", True, [])                 # public test stream
     make_run(runs, "20261123-100100_lab-live", False, ["BLACK"])     # fault lab (local live lab)
     fault = make_run(runs, "20261123-100150_test", False, ["NO_START"])  # browser-side fault on a test stream
@@ -181,7 +183,7 @@ def test_every_run_is_shown_with_its_source_and_title(client: TestClient) -> Non
 
 def test_test_and_fault_runs_never_count(client: TestClient) -> None:
     from datetime import datetime
-    runs, day = api.RUNS, datetime.now().strftime("%Y%m%d")
+    runs, day = config.RUNS, datetime.now().strftime("%Y%m%d")
     for i in range(3):  # failing 3 times in a row would be an incident for a counted source
         make_run(runs, f"{day}-00{i}000_test", False, ["BLACK"])
         make_run(runs, f"{day}-00{i}100_lab-live", False, ["MONITOR_ERROR:Timeout"])
@@ -196,13 +198,13 @@ def test_test_and_fault_runs_never_count(client: TestClient) -> None:
 
 def test_login_expired_runs_are_not_a_channel_incident(client: TestClient) -> None:
     for i in range(3):  # BR-003: an expired login is one account problem, not "chan is down"
-        make_run(api.RUNS, f"20261124-10{i}000_chan", False, ["SESSION_EXPIRED"])
+        make_run(config.RUNS, f"20261124-10{i}000_chan", False, ["SESSION_EXPIRED"])
     o = client.get("/api/overview").json()
     assert [r["result"] for r in o["runs"]] == ["BLOCKED"] * 3 and o["incidents"] == []
 
 
 def test_live_now_shows_any_source(client: TestClient) -> None:
-    runs = api.RUNS
+    runs = config.RUNS
     (runs / ".lock").touch()
     (runs / "catalog-myplex.json").write_text(json.dumps([{"id": "178520", "title": "#Viral Prapancham", "type": "movie"}]))
     (runs / "20261124-120000_sweep-178520").mkdir()  # in progress: no result.json yet
@@ -213,7 +215,7 @@ def test_live_now_shows_any_source(client: TestClient) -> None:
 
 
 def test_run_page_shows_the_check_log(client: TestClient) -> None:
-    runs = api.RUNS
+    runs = config.RUNS
     new = make_run(runs, "20261124-100000_chan", True, [])
     (runs / new / "log.txt").write_text("10:00:00  open https://x/live\n10:00:30  verdict: PASS\n", encoding="utf-8")
     old = make_run(runs, "20261124-090000_chan", True, [])
@@ -224,7 +226,7 @@ def test_run_page_shows_the_check_log(client: TestClient) -> None:
 
 
 def test_sweep_refused_stream_shows_as_fail_not_blocked(client: TestClient) -> None:
-    runs = api.RUNS
+    runs = config.RUNS
     (runs / "sweep").mkdir()
     old = make_run(runs, "20261124-090000_sweep-7", False, ["SESSION_EXPIRED"], {"blocked": True})  # logged out, not recorded
     rid = make_run(runs, "20261124-100000_sweep-7", False, ["SESSION_EXPIRED"], {"blocked": True})
@@ -247,8 +249,8 @@ SLEEPER = [sys.executable, "-c", "import time; print('item 1 PASS', flush=True);
 
 @pytest.fixture()
 def runner(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(api, "_command", lambda kind, limit: SLEEPER)
-    monkeypatch.setattr(api, "JOB", {})
+    monkeypatch.setattr(jobs, "_command", lambda kind, limit: SLEEPER)
+    monkeypatch.setattr(jobs, "JOB", {})
     yield client
     client.post("/api/run/stop")  # never leave a child process behind
 
@@ -263,8 +265,8 @@ def wait_for(pred, secs: float = 10) -> bool:
 
 
 def test_commands_are_the_same_as_the_terminal() -> None:
-    live, sw = api._command("live", 200), api._command("sweep", 37)
-    assert live[1:] == ["check.py", "--target", api.sweep.TARGET, "--no-alert"]
+    live, sw = jobs._command("live", 200), jobs._command("sweep", 37)
+    assert live[1:] == ["check.py", "--target", sweep.TARGET, "--no-alert"]
     assert sw[1:] == ["sweep.py", "--limit", "37"]
 
 
@@ -273,18 +275,18 @@ def test_start_shows_progress_and_stop_ends_it(runner: TestClient) -> None:
     assert r.status_code == 200 and r.json()["job"]["running"] and r.json()["job"]["kind"] == "sweep"
     assert runner.post("/api/run/start", json={"kind": "live"}).status_code == 409  # one at a time
     assert wait_for(lambda: "item 1 PASS" in runner.get("/api/status").json()["job"]["log"])
-    (api.RUNS / ".lock").touch()  # what the real check.py/sweep.py hold while running
+    (config.RUNS / ".lock").touch()  # what the real check.py/sweep.py hold while running
     job = runner.post("/api/run/stop").json()["job"]
-    assert not job["running"] and not (api.RUNS / ".lock").exists()
-    actions = [json.loads(x)["action"] for x in (api.RUNS / "audit.jsonl").read_text().splitlines()]
+    assert not job["running"] and not (config.RUNS / ".lock").exists()
+    actions = [json.loads(x)["action"] for x in (config.RUNS / "audit.jsonl").read_text().splitlines()]
     assert actions == ["run-start", "run-stop"]
 
 
 def test_start_refused_while_paused_or_another_check_runs(runner: TestClient) -> None:
-    (api.RUNS / "PAUSE").touch()
+    (config.RUNS / "PAUSE").touch()
     assert runner.post("/api/run/start", json={"kind": "live"}).status_code == 409
-    (api.RUNS / "PAUSE").unlink()
-    (api.RUNS / ".lock").touch()  # a cron or terminal run holds the lock
+    (config.RUNS / "PAUSE").unlink()
+    (config.RUNS / ".lock").touch()  # a cron or terminal run holds the lock
     assert runner.post("/api/run/start", json={"kind": "live"}).status_code == 409
     assert runner.get("/api/status").json()["job"] is None
 
@@ -296,7 +298,7 @@ def test_bad_start_requests(runner: TestClient) -> None:
 
 
 def test_finished_run_reports_exit_code(runner: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api, "_command", lambda kind, limit: [sys.executable, "-c", "print('done 3 of 3')"])
+    monkeypatch.setattr(jobs, "_command", lambda kind, limit: [sys.executable, "-c", "print('done 3 of 3')"])
     runner.post("/api/run/start", json={"kind": "sweep", "limit": 3})
     assert wait_for(lambda: not runner.get("/api/status").json()["job"]["running"])
     job = runner.get("/api/status").json()["job"]

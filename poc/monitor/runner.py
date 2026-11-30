@@ -1,0 +1,39 @@
+"""Check every target once, control stream first, one at a time."""
+
+from __future__ import annotations
+
+from monitor import config, state
+from monitor.checks import account
+from monitor.config import state_path
+from monitor.detection.rules import Verdict
+from monitor.playback import browser
+
+
+async def main(names: list[str] | None, alert: bool) -> int:
+    """Check targets one by one. Returns the number of failing targets."""
+    from playwright.async_api import async_playwright
+
+    targets = [t for t in config.load_targets() if not names or t["name"] in names]
+    failed = 0
+    async with async_playwright() as pw:
+        for t in targets:
+            print(f"{t['name']} ...")
+            try:
+                v, out = await browser.check_target(pw, t)
+            except Exception as e:  # monitor-side crash: report, never count as a channel failure
+                print(f"  MONITOR_ERROR {type(e).__name__}: {e}")
+                v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), config.RUNS
+            print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
+            if "SESSION_EXPIRED" in v.reasons:  # BR-003: one account incident, channels BLOCKED, not DOWN
+                print("  login expired: skipping channel checks (re-run --login)")
+                if life := account.record_expiry(state_path(t), config.RUNS / "session_lifetimes.jsonl"):
+                    print(f"  session lifetime: {life['status']} {life['reason']}")  # TC-A3, shadow
+                state.update_state("account", v, out, alert)
+                failed += 1
+                break
+            state.update_state(t["name"], v, out, alert)
+            failed += not v.ok
+            if t.get("control") and not v.ok:
+                print("  control stream failing: monitor problem, skipping channel checks")
+                break
+    return failed

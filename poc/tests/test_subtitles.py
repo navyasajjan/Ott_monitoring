@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from checks.subtitles import (  # noqa: E402
+from monitor.checks.subtitles import (  # noqa: E402
     file_format, lang_code, language_result, load_result, off_seek_result, parse_ttml, parse_vtt, present_result,
     render_result,
 )

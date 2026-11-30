@@ -9,8 +9,13 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import check  # noqa: E402
-from check import Verdict, clean_url, summary  # noqa: E402
+from monitor import alerts  # noqa: E402
+from monitor import config  # noqa: E402
+from monitor import evidence  # noqa: E402
+from monitor import state  # noqa: E402
+from monitor.detection import rules  # noqa: E402
+from monitor.detection.rules import Verdict, summary  # noqa: E402
+from monitor.evidence import clean_url  # noqa: E402
 
 
 @pytest.mark.parametrize("reasons, stats, expected", [
@@ -38,7 +43,7 @@ def test_summary_adds_the_first_network_error() -> None:
 def test_live_stall_time_is_in_the_stats() -> None:
     samples = [{"ts": float(i), "t": float(i), "paused": False, "ended": False, "seek_end": 30.0, "frames": i * 25}
                for i in range(1, 25)]
-    assert check.decide(samples, 0, 0, live=True).stats["live_flat_s"] == 23.0
+    assert rules.decide(samples, 0, 0, live=True).stats["live_flat_s"] == 23.0
 
 
 def test_clean_url_drops_tokens_in_the_query() -> None:
@@ -48,11 +53,11 @@ def test_clean_url_drops_tokens_in_the_query() -> None:
 
 def test_down_alert_has_the_summary_and_evidence_not_raw_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     sent: list[str] = []
-    monkeypatch.setattr(check, "STATE_FILE", tmp_path / "state.json")
-    monkeypatch.setattr(check, "slack", lambda text, evidence=None: sent.append(text))
+    monkeypatch.setattr(config, "STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(alerts, "slack", lambda text, evidence=None: sent.append(text))
     v = Verdict(False, ["BLACK"], {"black_s": 7.2, "dark_s": 7.2})
     for _ in range(2):  # DOWN only after 2 failed runs in a row
-        check.update_state("ch1", v, tmp_path / "run1", alert=True)
+        state.update_state("ch1", v, tmp_path / "run1", alert=True)
     assert len(sent) == 1
     assert "DOWN `ch1`: BLACK" in sent[0]
     assert "Black and not moving for 7.2 s (limit 4 s)" in sent[0]
@@ -62,7 +67,7 @@ def test_down_alert_has_the_summary_and_evidence_not_raw_json(monkeypatch: pytes
 # --- D-23: each platform target can keep its own login session file ---
 
 def test_each_target_can_name_its_own_session_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    from check import state_path
+    from monitor.config import state_path
 
     monkeypatch.delenv("STATE_PATH", raising=False)
     assert state_path({"state": "secrets/state-myplex.json"}) == Path("secrets/state-myplex.json")
@@ -73,7 +78,7 @@ def test_each_target_can_name_its_own_session_file(monkeypatch: pytest.MonkeyPat
 
 
 def test_new_login_replaces_session_only_at_the_end(tmp_path: Path) -> None:
-    from check import swap_state
+    from monitor.login import swap_state
 
     state, tmp = tmp_path / "state-myplex.json", tmp_path / "state-myplex.json.tmp"
     state.write_text("good session")
@@ -89,7 +94,7 @@ def test_new_login_replaces_session_only_at_the_end(tmp_path: Path) -> None:
 def test_urls_lose_tokens_in_path_and_text() -> None:
     assert clean_url("https://cdn.x/hdntl=exp=1~acl=*~hmac=ab12/v/index.mpd?sig=S#t") == "https://cdn.x/*/v/index.mpd"
     assert clean_url("https://cdn.x/" + "a1B2" * 12 + "/seg.m4s") == "https://cdn.x/*/seg.m4s"
-    text = check.scrub("Timeout loading https://cdn.x/a.mpd?token=SECRET (see https://y/z?k=SECRET)")
+    text = evidence.scrub("Timeout loading https://cdn.x/a.mpd?token=SECRET (see https://y/z?k=SECRET)")
     assert "SECRET" not in text and "https://cdn.x/a.mpd" in text
 
 
@@ -99,20 +104,20 @@ def test_urls_lose_tokens_in_path_and_text() -> None:
     ("https://lic.x/widevine/proxy", "licence"), ("https://api.x/drm/license?id=1", "licence"),
 ])
 def test_request_kind(url: str, kind: str) -> None:
-    assert check.request_kind(url) == kind
+    assert evidence.request_kind(url) == kind
 
 
 def test_log_is_capped_and_keeps_the_verdict(tmp_path: Path) -> None:
     lines = [f"line {i}" for i in range(500)] + ["verdict: FAIL BLACK"]
-    check.write_log(tmp_path / "log.txt", lines, cap=200)
+    evidence.write_log(tmp_path / "log.txt", lines, cap=200)
     got = (tmp_path / "log.txt").read_text(encoding="utf-8").splitlines()
     assert len(got) == 200 and got[0] == "line 0" and got[-1] == "verdict: FAIL BLACK"
     assert "lines cut" in got[179]
-    check.write_log(tmp_path / "short.txt", ["a", "b"])
+    evidence.write_log(tmp_path / "short.txt", ["a", "b"])
     assert (tmp_path / "short.txt").read_text(encoding="utf-8") == "a\nb\n"
 
 
 def test_sample_line_in_plain_words() -> None:
-    assert check.sample_line({"ts": 3.0}) == "  3.0 s  no video on the page yet"
-    line = check.sample_line({"ts": 5.2, "t": 2.5, "pf": 60, "rs": 4, "ab": 12000, "err": "MEDIA_ERR_3"})
+    assert evidence.sample_line({"ts": 3.0}) == "  3.0 s  no video on the page yet"
+    line = evidence.sample_line({"ts": 5.2, "t": 2.5, "pf": 60, "rs": 4, "ab": 12000, "err": "MEDIA_ERR_3"})
     assert line == "  5.2 s  video at 2.5 s, frames shown 60, ready 4, audio 12 KB, error MEDIA_ERR_3"

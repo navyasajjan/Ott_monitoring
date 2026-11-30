@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import check
-import sweep
+from monitor import config
+
+from monitor import sweep
+
+from monitor.detection import rules
 
 CAT = [{"id": f"{t}{i}", "title": f"{t} {i}", "type": t, "path": f"/{t}/x{i}"}
        for t in ("movie", "tvEpisode", "trailer", "shortVideo", "tvSeries") for i in range(3)]
@@ -33,7 +36,7 @@ def test_resume_skips_done_and_survives_bad_lines(tmp_path: Path) -> None:
 
 
 def test_classify_words() -> None:
-    V = check.Verdict
+    V = rules.Verdict
     assert sweep.classify(V(False, ["NO_START"]), notice=True) == ("NOT_AVAILABLE", "not released yet")
     assert sweep.classify(V(True, [], {"start_s": 2.34}), False) == ("PASS", "played, started in 2.3 s")
     assert sweep.classify(V(False, ["NO_START"]), False) == ("FAIL", "won't start")
@@ -82,7 +85,7 @@ def test_report_counts_by_type_and_lists_failures() -> None:
 
 
 def test_refused_stream_is_a_fail_naming_the_request() -> None:
-    V = check.Verdict
+    V = rules.Verdict
     v = V(False, ["SESSION_EXPIRED"], {"blocked": True, "refused": ["403 on licence"]})
     assert sweep.classify(v, False) == ("FAIL", "stream refused (403 on licence)")
     assert sweep.classify(V(False, ["SESSION_EXPIRED"]), False) == ("FAIL", "stream refused (401/403)")
@@ -102,9 +105,9 @@ def run_sweep(tmp_path, monkeypatch, verdicts, login):
     monkeypatch.setattr(sweep, "CATALOG", tmp_path / "cat.json")
     monkeypatch.setattr(sweep, "SWEEP", tmp_path / "sweep")
     monkeypatch.setattr(sweep, "RESULTS", tmp_path / "sweep" / "r.jsonl")
-    monkeypatch.setattr(check, "LOCK_FILE", tmp_path / ".lock")
-    monkeypatch.setattr(check, "PAUSE_FILE", tmp_path / "PAUSE")
-    monkeypatch.setattr(check, "load_targets", lambda: [{"name": sweep.TARGET, "login_url": "https://x/", "state": str(tmp_path / "state.json")}])
+    monkeypatch.setattr(config, "LOCK_FILE", tmp_path / ".lock")
+    monkeypatch.setattr(config, "PAUSE_FILE", tmp_path / "PAUSE")
+    monkeypatch.setattr(config, "load_targets", lambda: [{"name": sweep.TARGET, "login_url": "https://x/", "state": str(tmp_path / "state.json")}])
     queue = list(verdicts)
 
     async def fake_item(pw, base, item):
@@ -128,7 +131,7 @@ def run_sweep(tmp_path, monkeypatch, verdicts, login):
 
 
 def test_refused_but_still_logged_in_fails_one_title_and_continues(tmp_path, monkeypatch) -> None:
-    V = check.Verdict
+    V = rules.Verdict
     refused = V(False, ["SESSION_EXPIRED"], {"refused": ["403 on playlist"]})
     done = run_sweep(tmp_path, monkeypatch, [refused, V(True, [], {"start_s": 2.0})], login=True)
     assert done["0"]["result"] == "FAIL" and done["0"]["reason"] == "stream refused (403 on playlist)"
@@ -137,14 +140,14 @@ def test_refused_but_still_logged_in_fails_one_title_and_continues(tmp_path, mon
 
 
 def test_refused_and_logged_out_stops_without_recording(tmp_path, monkeypatch) -> None:
-    V = check.Verdict
+    V = rules.Verdict
     done = run_sweep(tmp_path, monkeypatch, [V(False, ["SESSION_EXPIRED"]), V(True, [])], login=False)
     assert done == {}  # nothing recorded: the item is checked again after the re-login
     assert "re-login needed" in (tmp_path / "run0" / "log.txt").read_text(encoding="utf-8")
 
 
 def test_three_refused_in_a_row_stops_and_retries_them(tmp_path, monkeypatch) -> None:
-    V = check.Verdict
+    V = rules.Verdict
     r = V(False, ["SESSION_EXPIRED"])
     done = run_sweep(tmp_path, monkeypatch, [r, r, r, V(True, [])], login=None)  # My Aha didn't load
     assert {k: v["result"] for k, v in done.items()} == {"0": "ERROR", "1": "ERROR", "2": "ERROR"}  # "3" not reached
@@ -152,7 +155,7 @@ def test_three_refused_in_a_row_stops_and_retries_them(tmp_path, monkeypatch) ->
 
 
 def test_three_refused_with_login_confirmed_stops_but_moves_on_next_run(tmp_path, monkeypatch) -> None:
-    V = check.Verdict
+    V = rules.Verdict
     r = V(False, ["SESSION_EXPIRED"])
     done = run_sweep(tmp_path, monkeypatch, [r, r, r, V(True, [])], login=True)  # 3 truly blocked titles
     assert {k: v["result"] for k, v in done.items()} == {"0": "FAIL", "1": "FAIL", "2": "FAIL"}
@@ -160,6 +163,6 @@ def test_three_refused_with_login_confirmed_stops_but_moves_on_next_run(tmp_path
 
 
 def test_one_refused_login_unknown_is_retried_not_failed(tmp_path, monkeypatch) -> None:
-    V = check.Verdict
+    V = rules.Verdict
     done = run_sweep(tmp_path, monkeypatch, [V(False, ["SESSION_EXPIRED"]), V(True, [])], login=None)
     assert done["0"]["result"] == "ERROR" and done["1"]["result"] == "PASS"

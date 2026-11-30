@@ -1,4 +1,4 @@
-"""Ads during playback (checks/ads.py, pure). Samples are 1 s readings like check.SAMPLE_JS, with "ad": True
+"""Ads during playback (checks/ads.py, pure). Samples are 1 s readings like browser.SAMPLE_JS, with "ad": True
 while an ad is on screen. Ads in these tests behave like Google IMA / video.js ads: the film's <video> pauses
 during the ad, then plays on from where it stopped."""
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from checks import ads  # noqa: E402
+from monitor.checks import ads  # noqa: E402
 
 
 def film(ts: float, t: float, paused: bool = False) -> dict[str, Any]:

@@ -7,10 +7,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from checks.account import (  # noqa: E402
+from monitor.checks.account import (  # noqa: E402
     blocked_results, entitlement_result, lifetime_result, mark_login, plan_result, record_expiry, session_result,
 )
-from player_api import load_app_map  # noqa: E402
+from monitor.playback.player_api import load_app_map  # noqa: E402
 
 APP = load_app_map()
 T0 = datetime(2026, 11, 1, tzinfo=timezone.utc)

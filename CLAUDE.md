@@ -9,7 +9,7 @@ What it checks, how to run it, the layout and the status are in [README.md](READ
 | Fact | Its only home |
 |---|---|
 | Detection rules (words), commands, layout, status, changelog | [README.md](README.md) |
-| Threshold values | constants at the top of [poc/check.py](poc/check.py) |
+| Threshold values | constants at the top of [poc/monitor/detection/rules.py](poc/monitor/detection/rules.py) |
 | What to check (targets, URLs, logins) | [poc/targets.yaml](poc/targets.yaml) |
 | aha selectors, menu texts, player facts | [poc/app_map.yaml](poc/app_map.yaml) |
 | aha as a viewer sees it (pages, screenshots, error texts) | [docs/APP_DISCOVERY_GUIDE.md](docs/APP_DISCOVERY_GUIDE.md) |

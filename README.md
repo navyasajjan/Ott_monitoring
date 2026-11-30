@@ -14,15 +14,15 @@ Rules come from PRD-02 ([docs/PRD.md](docs/PRD.md)). The numbers are the constan
 | `BUFFERING` | time stuck > `STALL_MAX_S` while not paused, or total stall > `STALL_MAX_RATIO` of the window. Every stall is logged with buffered end + the segment it waited for (asked / done / KB) + likely cause: network or player/our side (D-36) |
 | `FROZEN` | presented-frame counter (requestVideoFrameCallback; fallback totalVideoFrames) flat ≥ `FROZEN_S` while time advances. A still picture alone (frame difference) → PASS with `suspect: STATIC_SCENE`, never FAIL |
 | `LIVE_STALLED` | live only: seekable end flat ≥ `LIVE_FLAT_S` |
-| `BLACK` | almost all pixels black (ffmpeg `blackdetect` settings in check.py) **and** motionless (frame difference) for ≥ `BLACK_S` inside the video rectangle (whole page if the video is hidden or tiny). Black but moving → PASS, `suspect: DARK_SCENE` (D-19) |
-| `AUDIO_SILENT` | ffmpeg silencedetect (level in check.py) covering ≥ `SILENCE_RATIO` of the judged window and ≥ `SILENCE_S` (Linux/Docker only; shorter → PASS, `suspect: SILENT_SCENE`, D-20), or no audio decoded at all for ≥ `SILENCE_S` of playback (no audio track; works everywhere) |
+| `BLACK` | almost all pixels black (ffmpeg `blackdetect` settings in `monitor/detection/media.py`) **and** motionless (frame difference) for ≥ `BLACK_S` inside the video rectangle (whole page if the video is hidden or tiny). Black but moving → PASS, `suspect: DARK_SCENE` (D-19) |
+| `AUDIO_SILENT` | ffmpeg silencedetect (level in `monitor/detection/media.py`) covering ≥ `SILENCE_RATIO` of the judged window and ≥ `SILENCE_S` (Linux/Docker only; shorter → PASS, `suspect: SILENT_SCENE`, D-20), or no audio decoded at all for ≥ `SILENCE_S` of playback (no audio track; works everywhere) |
 | `SESSION_EXPIRED` | any 401/403 on manifest, segment or licence, only for targets with a login (`auth: required`; default for `kind: page`). Wins over every other reason; recorded as the `account` incident, remaining channels skipped (BR-003) |
 
 **Ads** (`poc/checks/ads.py`, shadow mode, D-49; limits named there): a reading is an ad while an app_map `ad_playing` element is visible. Ads `AD_GAP_S` apart or closer are one break (a pod of several ads). An ad counts as started (no `NO_START` for a long pre-roll); during a break and `AD_GRACE_S` after it the film rules (stall, frozen, live edge, audio) wait; black/silence are judged only after the last ad. The watch runs on until `CONTENT_RESUME_S` after the last ad (cap `AD_BREAK_MAX_S` + that). Results: `AD_STUCK` (break > `AD_BREAK_MAX_S`), `CONTENT_NOT_RESUMED` (film not moving `CONTENT_RESUME_S` after the break), `CONTENT_WRONG_POSITION` (mid-roll: film back more than `RESUME_TOL_S` away from where it stopped), `ADS_ON_AD_FREE_PLAN` (target `ad_free: true`); INCONCLUSIVE if the watch ends mid-ad. Ad-server requests are logged (`stats.ad_requests`). Not covered: live ads stitched into the stream with no on-screen sign.
 
 A FAIL is retried once only for public test streams (`kind: hls` / `dash`); platform pages are never retried (BR-001, D-12). A target alerts **DOWN** after 2 failed runs in a row, with one plain-English line per reason with its number and limit (`summary()`, e.g. `Stalled 7.4 s at once (limit 3 s), 9.0 s in total`) and the evidence folder, and **RESOLVED** on the next PASS. If the control stream fails, the monitor itself is broken, so channels aren't blamed.
 
-DRM needs two Chrome settings that check.py sets: Playwright's `--disable-component-update` is removed (it blocks the Widevine module: SHAKA_6001) and the local player page is https. On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video recording (video only: the silence check is skipped). The real POC runs in Docker.
+DRM needs two Chrome settings that `monitor/playback/browser.py` sets: Playwright's `--disable-component-update` is removed (it blocks the Widevine module: SHAKA_6001) and the local player page is https. On Windows/macOS there is no Xvfb, so check.py falls back to Playwright's video recording (video only: the silence check is skipped). The real POC runs in Docker.
 
 ## Commands
 
@@ -105,16 +105,25 @@ docs/APP_DISCOVERY_GUIDE.md    aha staging as a viewer sees it (+ docs/app-disco
 docs/dashboard-*.md            dashboard purpose and build brief
 .claude/skills/                project skills: run-check, fault-test, add-target, tune-detector
 poc/
-  check.py                     open -> play -> sample 1 s -> ffmpeg detectors -> decide() -> Slack; also --login. Thresholds at the top
-  inject.py                    fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS) + 5 subtitle rows on a local subtitle lab (subs_none must PASS; codes read from stats.checks), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
-  checks/                      PRD-15 checks, one file per area, shadow mode (results in result.json stats.checks, never change PASS/FAIL, D-42): content.py (right title, right length), availability.py (not available vs Play missing, app error text), account.py (login state, login lifetime, plan, premium title), controls.py (pause/resume/seek, `controls: true` targets), subtitles.py (present, loads, shows, off/seek, right language; `subtitles: [langs]` targets; standard-library WebVTT/TTML reader), ads.py (ad breaks, stuck ad, film back at the right point, ads on an ad-free plan)
-  player_api.py                the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
+  check.py, sweep.py, inject.py  launchers only (the commands stay the same); the code is in monitor/ (D-50)
+  monitor/                     the Python package, one job per file:
+    config.py                  paths, targets.yaml loading, login file per target
+    detection/rules.py         thresholds + decide() + stall notes + plain-English summary (pure; thresholds live here)
+    detection/media.py         ffmpeg black / dark / still / silence measuring
+    playback/browser.py        one check in real Chrome: open -> play -> sample 1 s -> record -> decide
+    playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
+    evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
+    state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
+    runner.py, sweep.py        check every target; catalogue sweep (every movie/episode/trailer/short once, resumable via runs/sweep/results.jsonl, D-28, D-32, D-33)
+    cli/                       command-line options behind the three launchers
+    faults/                    streams.py (local ffmpeg lab streams), cases.py (fault hooks + FAULTS + allowlist), scoring.py (PRD-07 numbers), runner.py; fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS) + 5 subtitle rows on a local subtitle lab (subs_none must PASS; codes read from stats.checks), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
+    checks/                    PRD-15 checks, one file per area, shadow mode (results in result.json stats.checks, never change PASS/FAIL, D-42): content.py (right title, right length), availability.py (not available vs Play missing, app error text), account.py (login state, login lifetime, plan, premium title), controls.py (pause/resume/seek, `controls: true` targets), subtitles.py (present, loads, shows, off/seek, right language; `subtitles: [langs]` targets; standard-library WebVTT/TTML reader), ads.py (ad breaks, stuck ad, film back at the right point, ads on an ad-free plan)
   app_map.yaml                 aha selectors + text patterns + player facts; code and targets.yaml never hard-code them
   targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
-  sweep.py                     catalogue sweep: every movie/episode/trailer/short once, resumable via runs/sweep/results.jsonl (D-28, D-32, D-33)
   tests/                       pytest: decide() + stall notes, ffmpeg log parser, eval scoring, inject allowlist, player_api, sweep, dashboard API (no browser needed)
-  dashboard/api.py             FastAPI over runs/ (writes: Pause, labels, start/stop one run, D-48) + serves the built UI (D-24, D-29)
-  dashboard/web/               React + TypeScript (Vite) UI, same look as the reference mockup
+    dashboard/                 FastAPI backend: app.py, routes/ (runs, control, jobs), services/ (readers over runs/, the dashboard-started run); writes: Pause, labels, start/stop one run (D-24, D-29, D-48)
+  dashboard/api.py             launcher for `uvicorn dashboard.api:app`
+  dashboard/web/src/           React + TypeScript (Vite) UI, same look as the reference mockup: App.tsx (shell), pages/ (one per screen), components/, hooks/, api/ (client + types), utils/, constants/, styles/
   Dockerfile, entrypoint.sh    Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example                 Slack + session settings (the real .env is never committed)
   runs/                        (generated) evidence per run: log.txt (≤ 200 lines, no tokens, D-31), result/samples/shot/clip; .lock, PAUSE
@@ -172,6 +181,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-11-30:** Restructure, no behaviour change (D-50): Python code moved into the `poc/monitor/` package (config, detection, playback, checks, faults, dashboard, cli; one job per file); `check.py`, `sweep.py`, `inject.py` and `dashboard/api.py` stay as launchers so every command is the same. React UI split into pages/, components/, hooks/, api/, utils/. All 217 tests pass; all 8 dashboard pages render the same HTML before and after; Dockerfile now copies the whole package (it missed player_api.py, checks/ and sweep.py before).
 - **2026-11-30:** Ads (D-49), shadow mode, test-first: `checks/ads.py` + ad-aware `decide()` (an ad is not NO_START / BUFFERING / FROZEN / BLACK), longer watch while an ad plays, ad-server requests logged; 5 fake-ad lab cases in inject.py (not run yet: the user chose to check on aha directly). 217 tests pass. The ad selector is unverified on aha.
 - **2026-11-30:** Dashboard **Run a check** panel on Live now: Check live TV, Sweep next N titles (max 200), Stop; same commands as the terminal, one at a time, audited (D-48). First dashboard-started aha live check PASS (start 12.0 s, 0 s stall, audio 254 KB); Stop tested on a real 1-title sweep (lock freed, no Chrome left). Catalogue sweep now covers all four types, still 200 per batch (D-47). 193 tests pass.
 - **2026-11-27:** Subtitles (D-43): `checks/subtitles.py` reads the subtitle file the app downloads (WebVTT / TTML, no new package), checks it is there, loads, shows on screen in time, turns off, follows a seek, and is in the right script for its language. Lab: inject.py subtitle stream + 4 faults, all caught.

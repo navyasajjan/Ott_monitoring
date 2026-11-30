@@ -13,7 +13,8 @@ RUN playwright install chrome
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY check.py inject.py targets.yaml entrypoint.sh ./
+COPY check.py sweep.py inject.py targets.yaml app_map.yaml entrypoint.sh ./
+COPY monitor ./monitor
 RUN chmod 755 entrypoint.sh && mkdir -p runs secrets && chown -R pwuser:pwuser /app
 
 USER pwuser

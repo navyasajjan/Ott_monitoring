@@ -122,3 +122,5 @@
 - [ ] bipbop audio: make sure there's no gap ≥ 5 s that would false-alarm AUDIO_SILENT
 - [x] 2026-11-30: dashboard **Run a check** panel (Check live TV / Sweep next N / Stop), D-48
 - [ ] Sweep batch 2 (all types, D-47) from the dashboard, then user review
+- [x] 2026-11-30: restructure (D-50): Python into poc/monitor/ package, React UI into pages/components/hooks; commands unchanged
+- [ ] Update docs/APP_DISCOVERY_GUIDE.md and docs/scale.md paths to monitor/ (both had uncommitted edits during D-50, left alone)

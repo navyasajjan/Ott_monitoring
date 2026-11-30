@@ -1,4 +1,4 @@
-"""Unit tests for check.decide(): the PASS/FAIL rules. No browser, no ffmpeg needed."""
+"""Unit tests for rules.decide(): the PASS/FAIL rules. No browser, no ffmpeg needed."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check import crop_area, decide, intervals, longest, longest_overlap, stall_line, stall_notes  # noqa: E402
+from monitor.detection.media import crop_area, intervals, longest, longest_overlap  # noqa: E402
+from monitor.detection.rules import decide, stall_line, stall_notes  # noqa: E402
 
 
 def play(n: int = 25, start: int = 2, **overrides: Any) -> list[dict[str, Any]]:
@@ -140,16 +141,17 @@ def test_longest_parses_closed_and_open_periods() -> None:
 def test_retry_only_for_test_streams(monkeypatch: pytest.MonkeyPatch, target: dict[str, Any], retries: bool) -> None:
     import asyncio
 
-    import check
+    from monitor.detection import rules
+    from monitor.playback import browser
 
     calls: list[str] = []
 
-    async def failing_check(pw: Any, t: dict[str, Any]) -> tuple[check.Verdict, Path]:
+    async def failing_check(pw: Any, t: dict[str, Any]) -> tuple[rules.Verdict, Path]:
         calls.append(t["name"])
-        return check.Verdict(False, ["NO_START"]), Path(".")
+        return rules.Verdict(False, ["NO_START"]), Path(".")
 
-    monkeypatch.setattr(check, "check_once", failing_check)
-    v, _ = asyncio.run(check.check_target(None, target))  # type: ignore[arg-type]
+    monkeypatch.setattr(browser, "check_once", failing_check)
+    v, _ = asyncio.run(browser.check_target(None, target))  # type: ignore[arg-type]
     assert not v.ok
     assert len(calls) == (2 if retries else 1)
 
@@ -224,25 +226,29 @@ def test_session_expired_alerts_the_account_and_skips_channels(monkeypatch: pyte
     import asyncio
     import contextlib
 
-    import check
+    from monitor import config
+    from monitor import runner
+    from monitor import state
+    from monitor.detection import rules
+    from monitor.playback import browser
     import playwright.async_api
 
     checked: list[str] = []
     recorded: list[str] = []
 
-    async def fake_target(pw: Any, t: dict[str, Any]) -> tuple[check.Verdict, Path]:
+    async def fake_target(pw: Any, t: dict[str, Any]) -> tuple[rules.Verdict, Path]:
         checked.append(t["name"])
-        return check.Verdict(False, ["SESSION_EXPIRED"], {"blocked": True}), Path(".")
+        return rules.Verdict(False, ["SESSION_EXPIRED"], {"blocked": True}), Path(".")
 
     @contextlib.asynccontextmanager
     async def fake_pw() -> Any:
         yield None
 
-    monkeypatch.setattr(check, "load_targets", lambda: [{"name": "ch1"}, {"name": "ch2"}])
-    monkeypatch.setattr(check, "check_target", fake_target)
-    monkeypatch.setattr(check, "update_state", lambda name, *a: recorded.append(name))
+    monkeypatch.setattr(config, "load_targets", lambda: [{"name": "ch1"}, {"name": "ch2"}])
+    monkeypatch.setattr(browser, "check_target", fake_target)
+    monkeypatch.setattr(state, "update_state", lambda name, *a: recorded.append(name))
     monkeypatch.setattr(playwright.async_api, "async_playwright", fake_pw)
-    asyncio.run(check.main(None, alert=False))
+    asyncio.run(runner.main(None, alert=False))
     assert checked == ["ch1"]          # ch2 skipped: no false channel alerts
     assert recorded == ["account"]     # one account incident, the channel is not marked down
 
@@ -260,7 +266,7 @@ def test_no_audio_needs_enough_window_to_judge() -> None:
     ({"kind": "page", "auth": "none"}, False),        # free platform content
 ])
 def test_auth_errors_only_count_for_targets_with_a_login(target: dict[str, Any], counts: bool) -> None:
-    from check import needs_login
+    from monitor.config import needs_login
 
     assert needs_login(target) is counts
 

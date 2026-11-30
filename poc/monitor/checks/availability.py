@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import contextlib
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any, TYPE_CHECKING
 
-from player_api import result
+from monitor.playback.player_api import result
 
 if TYPE_CHECKING:
     from playwright.async_api import Page

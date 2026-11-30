@@ -18,10 +18,10 @@ import re
 import statistics
 import time
 import xml.etree.ElementTree as ET
-from typing import TYPE_CHECKING, Any
+from typing import Any, TYPE_CHECKING
 
-from checks.controls import PLAYER_JS
-from player_api import read_tracks, result
+from monitor.checks.controls import PLAYER_JS
+from monitor.playback.player_api import read_tracks, result
 
 if TYPE_CHECKING:
     from playwright.async_api import Page, Response
