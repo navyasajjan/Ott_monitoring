@@ -14,3 +14,14 @@ export async function postJSON<T>(url: string, body?: unknown): Promise<T> {
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json() as Promise<T>;
 }
+
+/** POST/PUT that reports the API's own refusal reason ("monitor is paused: no new run"). */
+export async function sendJSON<T>(method: "POST" | "PUT", url: string, body?: unknown): Promise<T> {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = (j as { detail?: unknown }).detail;
+    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? String(d[0]?.msg ?? "not valid").replace(/^Value error, /, "") : `refused (${r.status})`);
+  }
+  return j as T;
+}

@@ -19,6 +19,11 @@ def _command(kind: str, limit: int) -> list[str]:
     return [sys.executable, "sweep.py", "--limit", str(limit)]
 
 
+def package_command(names: list[str]) -> list[str]:
+    """A package run is check.py on the package's targets, one at a time, no Slack (D-51)."""
+    return [sys.executable, "check.py", *[x for n in names for x in ("--target", n)], "--no-alert"]
+
+
 def job_info() -> dict[str, Any] | None:
     if not JOB:
         return None
@@ -29,5 +34,5 @@ def job_info() -> dict[str, Any] | None:
     if JOB["kind"] == "sweep":  # items written by this batch (sweep.py writes one line per item)
         rows = sweep.load_done(config.RUNS / "sweep" / "results.jsonl").values()
         done = sum(str(r.get("at", "")) >= JOB["started_at"] for r in rows)
-    return {"kind": JOB["kind"], "limit": JOB["limit"], "started_at": JOB["started_at"], "running": code is None,
+    return {"kind": JOB["kind"], "limit": JOB["limit"], "execution": JOB.get("execution"), "started_at": JOB["started_at"], "running": code is None,
             "exit": code, "stopped": JOB.get("stopped", False), "done": done, "log": lines[-20:]}

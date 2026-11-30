@@ -22,12 +22,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from monitor import config
-from monitor.dashboard.routes import control, jobs, runs
+from monitor.dashboard.routes import control, jobs, packages, runs
 
 WEB = config.ROOT / "dashboard" / "web" / "dist"  # the built React UI
 
 app = FastAPI(title="Stream Monitor dashboard", docs_url=None, redoc_url=None)
-for r in (runs.router, control.router, jobs.router):
+for r in (runs.router, control.router, jobs.router, packages.router):
     app.include_router(r)
 
 

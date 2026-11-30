@@ -85,8 +85,9 @@ export interface Status {
 }
 
 export interface Job {
-  kind: "live" | "sweep";
+  kind: "live" | "sweep" | "package";
   limit: number;
+  execution: number | null;
   started_at: string;
   running: boolean;
   exit: number | null;
@@ -112,3 +113,24 @@ export interface Overview {
   incidents: Incident[];
   health: Health;
 }
+
+export type TestStatus = "built" | "shadow" | "partial" | "none" | "blocked";
+
+/** One entry of the test registry (monitor/registry.py). */
+export interface TestDef { id: string; name: string; category: string; status: TestStatus; codes: string[]; measure: string; note: string }
+
+export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN";
+
+export interface Execution {
+  id: number; package_id: number; started_at: string; tests: Record<string, Partial<Record<TestResult, number>>>;
+  targets: string[]; state: "running" | "finished" | "incomplete"; results: Partial<Record<Result, number>>;
+  runs: { id: string; target: string; title: string; result: Result; summary: string; codes: string[]; started_at: string }[];
+}
+
+export interface Package {
+  id: number; name: string; archived: boolean; tests: string[]; targets: string[]; created_at: string; updated_at: string;
+  last: Pick<Execution, "id" | "started_at" | "state" | "results"> | null;
+}
+
+/** A target a package may use (GET /api/package-targets). */
+export interface PkgTarget { id: string; type: string }

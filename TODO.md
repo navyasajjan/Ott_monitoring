@@ -40,7 +40,9 @@
 
 ## Dashboard (D-24)
 - [x] Look + navigation as the product mock; Test Cases page with honest status (2026-11-30)
-- [ ] **User:** approve docs/product-plan.md Phase 1 (test registry in the backend, packages, real package runs, history) + its 4 open decisions
+- [x] Phase 1: test registry, packages, real package runs, history (2026-11-30, D-51)
+- [ ] **User:** first package run on aha (e.g. Daily smoke, 1 target) from the dashboard, then review
+- [ ] Phase 2 plan: action library + test builder (docs/product-plan.md)
 - [x] Read-only dashboard: 9 pages, real runs/ data, Pause/Resume, labels, tests
 - [x] Platform-only view, no typed-in values (D-25)
 - [ ] User reviews the look against the reference; PR `feat/dashboard`

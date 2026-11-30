@@ -1,4 +1,4 @@
-import type { Result, Source, SweepResult } from "../api/types";
+import type { Result, Source, SweepResult, TestResult, TestStatus } from "../api/types";
 
 /** Only these count toward failures, incidents and health (D-29). */
 export const counts = (r: { source: Source }) => r.source === "platform" || r.source === "sweep";
@@ -38,7 +38,6 @@ export const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 
 /** Pages in the mock that are not built yet: what they will do and in which phase (docs/product-plan.md). */
 export const PLANNED: Record<string, [number, string]> = {
-  packages: [1, "Reusable groups of tests. Run a whole package, some tests, or one test; one playback per target."],
   actions: [2, "Our checks as typed building blocks (start, buffering, black, subtitles, ads ...) for the test builder."],
   journeys: [5, "End-to-end viewer journeys (login, find a movie, play, switch audio) with step-by-step results."],
   collections: [4, "Saved groups of content targets, used by sweeps and monitoring plans."],
@@ -72,3 +71,17 @@ export const TYPE_NAME: Record<string, string> = { movie: "Movie", tvEpisode: "E
 export const PAGE = 50;
 
 export const RUN_NOW_HELP = (t: string) => `Run now comes in the next step. For now: python check.py --target ${t} --no-alert`;
+
+export const TEST_STATUS: Record<TestStatus, [string, string, string]> = {
+  built: ["b-ok", "i-check", "Built"], shadow: ["b-info", "i-eye", "Shadow (no alert)"], partial: ["b-warn", "i-minus", "Partly built"],
+  none: ["b-idle", "i-clock", "Not built"], blocked: ["b-bad", "i-lock", "Not possible"],
+};
+
+/** A test's result in a run: FAIL = its code was raised; CLEAR = not raised (not proof of a pass). */
+export const TEST_RESULT: Record<TestResult, [string, string, string]> = {
+  FAIL: ["b-bad", "i-x", "Failed"], CLEAR: ["b-ok", "i-check", "No problem found"], NOT_RUN: ["b-idle", "i-minus", "Not run"],
+};
+
+/** Workspace pickers. shortcut: fixed lists until Phase 3 (platforms) / Phase 7 (devices) store them. */
+export const PLATFORMS: [string, boolean, string][] = [["Aha", true, "aha staging (cleared, D-23)"], ["ManoramaMAX", false, "blocked by Akamai (D-46)"]];
+export const DEVICES: [string, boolean][] = [["Web", true], ["Android TV", false], ["Samsung TV", false], ["LG TV", false], ["Android", false], ["iOS", false]];

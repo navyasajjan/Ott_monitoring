@@ -1,0 +1,170 @@
+"""Test registry, test packages and package runs (Phase 1, D-51). A package run is check.py on the package's
+targets through the one dashboard job slot: one stream at a time, no retry on a platform, refused while paused."""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
+
+from monitor import config, registry, store
+from monitor.dashboard.routes.jobs import launch
+from monitor.dashboard.services import jobs
+from monitor.dashboard.services.readers import _json, _started, audit, run_record, status
+
+router = APIRouter()
+MAX_TARGETS = 200  # one batch at most, then a human review (CLAUDE.md Safety 5)
+
+
+class Package(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    tests: list[str] = Field(min_length=1)
+    targets: list[str] = Field(min_length=1, max_length=MAX_TARGETS)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("name is empty")
+        return v.strip()
+
+    @field_validator("tests")
+    @classmethod
+    def _tests(cls, v: list[str]) -> list[str]:
+        known = registry.by_id()
+        bad = [t for t in v if t not in known or known[t]["status"] not in registry.RUNNABLE]
+        if bad:
+            raise ValueError(f"unknown or not built: {bad}")
+        return list(dict.fromkeys(v))
+
+    @field_validator("targets")
+    @classmethod
+    def _targets(cls, v: list[str]) -> list[str]:
+        names = {t["name"] for t in config.load_targets()}  # only targets.yaml names reach the command line
+        if bad := [t for t in v if t not in names]:
+            raise ValueError(f"not in targets.yaml: {bad}")
+        return list(dict.fromkeys(v))
+
+
+class Archive(BaseModel):
+    archived: bool
+
+
+class Run(BaseModel):
+    tests: list[str] | None = None
+    targets: list[str] | None = None
+
+
+def _package(pid: int) -> dict[str, Any]:
+    p = store.get(pid)
+    if not p:
+        raise HTTPException(404, "no such package")
+    return p
+
+
+@router.get("/api/tests")
+def api_tests() -> list[dict[str, Any]]:
+    return registry.TESTS
+
+
+@router.get("/api/package-targets")
+def api_package_targets() -> list[dict[str, str]]:
+    """Every target a package may use (targets.yaml names only: no URLs, no login paths)."""
+    return [{"id": t["name"], "type": "control" if t.get("control") else "live" if t.get("live") else
+             "platform page" if t.get("kind") == "page" else f"{t.get('source', 'test')} stream"} for t in config.load_targets()]
+
+
+@router.get("/api/packages")
+def api_packages() -> list[dict[str, Any]]:
+    last: dict[int, dict[str, Any]] = {}
+    for e, nxt in _with_next(store.executions()):  # newest first: keep the first per package
+        if e["package_id"] not in last:
+            d = _detail(e, nxt)
+            last[e["package_id"]] = {k: d[k] for k in ("id", "started_at", "state", "results")}
+    return [{**p, "last": last.get(p["id"])} for p in store.all_packages()]
+
+@router.post("/api/packages")
+def api_package_create(body: Package, request: Request) -> dict[str, Any]:
+    pid = store.create(body.name, body.tests, body.targets)
+    audit("package-create", request, package=pid, name=body.name)
+    return _package(pid)
+
+
+@router.put("/api/packages/{pid}")
+def api_package_edit(pid: int, body: Package, request: Request) -> dict[str, Any]:
+    _package(pid)
+    store.update(pid, name=body.name, tests=body.tests, targets=body.targets)
+    audit("package-edit", request, package=pid, name=body.name)
+    return _package(pid)
+
+
+@router.post("/api/packages/{pid}/duplicate")
+def api_package_duplicate(pid: int, request: Request) -> dict[str, Any]:
+    p = _package(pid)
+    new = store.create(f"{p['name']} (copy)"[:80], p["tests"], p["targets"])
+    audit("package-duplicate", request, package=new, source=pid)
+    return _package(new)
+
+
+@router.post("/api/packages/{pid}/archive")
+def api_package_archive(pid: int, body: Archive, request: Request) -> dict[str, Any]:
+    _package(pid)
+    store.update(pid, archived=body.archived)
+    audit("package-archive" if body.archived else "package-restore", request, package=pid)
+    return _package(pid)
+
+
+@router.post("/api/packages/{pid}/run")
+def api_package_run(pid: int, body: Run, request: Request) -> dict[str, Any]:
+    """Run all of a package, or some of its tests / targets. Refused while paused or while anything runs."""
+    p = _package(pid)
+    if p["archived"]:
+        raise HTTPException(409, "package is archived")
+    tests, targets = body.tests or p["tests"], body.targets or p["targets"]
+    if set(tests) - set(p["tests"]) or set(targets) - set(p["targets"]):
+        raise HTTPException(422, "only tests and targets that are in the package")
+    started = launch(jobs.package_command(targets), "package", len(targets), request, package=pid)
+    jobs.JOB["execution"] = store.add_execution(pid, tests, targets, started)
+    return status()
+
+
+@router.get("/api/executions")
+def api_executions(package: int | None = None) -> list[dict[str, Any]]:
+    return [_detail(e, nxt) for e, nxt in _with_next(store.executions(package))]
+
+
+def _with_next(rows: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str | None]]:
+    """Each execution with the start of the one after it (rows are newest first): its runs fall in between."""
+    everything = sorted(store.executions(), key=lambda e: e["id"])
+    after = {a["id"]: b["started_at"] for a, b in zip(everything, everything[1:])}
+    return [(e, after.get(e["id"])) for e in rows]
+
+
+def _runs(e: dict[str, Any], until: str | None) -> list[dict[str, Any]]:
+    if not config.RUNS.exists():
+        return []
+    start = datetime.fromisoformat(e["started_at"])
+    end = datetime.fromisoformat(until) if until else None
+    out = []
+    for f in sorted(config.RUNS.iterdir()):
+        t = _started(f.name)
+        if f.is_dir() and t and t >= start and (end is None or t < end) and f.name[16:] in e["targets"]:
+            rec = run_record(f)
+            if rec:
+                out.append({**rec, "codes": sorted(registry.run_codes(_json(f / "result.json", {})))})
+    return out
+
+
+def _detail(e: dict[str, Any], until: str | None) -> dict[str, Any]:
+    runs = _runs(e, until)
+    tests = registry.by_id()
+    per_test = {tid: dict(Counter(registry.test_result(tests[tid], set(r["codes"])) for r in runs)) for tid in e["tests"] if tid in tests}
+    running = jobs.JOB.get("execution") == e["id"] and jobs.JOB["proc"].poll() is None
+    state = "running" if running else "finished" if len(runs) >= len(e["targets"]) else "incomplete"
+    results = Counter(r["result"] for r in runs)
+    return {**e, "state": state, "runs": [{k: r[k] for k in ("id", "target", "title", "result", "summary", "codes", "started_at")} for r in runs],
+            "results": dict(results), "tests": per_test}
+

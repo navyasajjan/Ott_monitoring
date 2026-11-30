@@ -35,7 +35,7 @@ It is a **window into the monitor, not the monitor itself**. All checking, decid
 - **Monitor health:** Is the monitor itself running, logged in and within limits?
 
 ## Principles
-- **Read-only by default.** The only write actions are **Pause/Resume** (kill switch) and **Run now** (one target), both protected and both respecting the existing locks, budget and "one playback at a time" rule.
+- **Writes are few and audited** (D-51): Pause/Resume, Run a check, and test packages (create, edit, duplicate, archive, run). Every run respects the existing lock, budget and "one playback at a time" rule; nothing is written to the platform.
 - **Plain language first, details on click.** "Video froze for 6 s" before "BR-204 rVFC presentedFrames delta = 0".
 - **Evidence is one click away** from every FAIL.
 - **Never expose secrets:** no `.env`, `state.json`, cookies, tokens or OTPs anywhere in the UI, logs or downloads.

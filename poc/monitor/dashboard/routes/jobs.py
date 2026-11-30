@@ -26,6 +26,12 @@ class Start(BaseModel):
 @router.post("/api/run/start")
 def api_run_start(body: Start, request: Request) -> dict[str, Any]:
     """Start one run in the background. Refused while paused, while this or any other check runs (BR-002)."""
+    launch(jobs._command(body.kind, body.limit), body.kind, body.limit, request)
+    return status()
+
+
+def launch(cmd: list[str], kind: str, limit: int, request: Request, **extra: Any) -> str:
+    """The one dashboard job slot, shared by the Run panel and package runs. Returns the start time."""
     if jobs.JOB and jobs.JOB["proc"].poll() is None:
         raise HTTPException(409, "a run started from the dashboard is still going")
     st = status()
@@ -34,13 +40,14 @@ def api_run_start(body: Start, request: Request) -> dict[str, Any]:
     config.RUNS.mkdir(exist_ok=True)
     log = config.RUNS / "dashboard-run.log"
     with log.open("wb") as out:  # the child keeps its own copy of the handle
-        proc = subprocess.Popen(jobs._command(body.kind, body.limit), cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(cmd, cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"},
                                 start_new_session=os.name != "nt")
+    started = datetime.now().isoformat(timespec="seconds")
     jobs.JOB.clear()
-    jobs.JOB.update(proc=proc, kind=body.kind, limit=body.limit, log=log, started_at=datetime.now().isoformat(timespec="seconds"))
-    audit("run-start", request, kind=body.kind, limit=body.limit)
-    return status()
+    jobs.JOB.update(proc=proc, kind=kind, limit=limit, log=log, started_at=started, **extra)
+    audit("run-start", request, kind=kind, limit=limit, **extra)
+    return started
 
 
 @router.post("/api/run/stop")

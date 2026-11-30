@@ -4,7 +4,7 @@ import type { Status } from "./api/types";
 import { Icon } from "./components/Icon";
 import { PauseDialog } from "./components/PauseDialog";
 import { Toast } from "./components/Toast";
-import { NAV, NAV_GROUPS, PLANNED } from "./constants/labels";
+import { DEVICES, NAV, NAV_GROUPS, PLANNED, PLATFORMS } from "./constants/labels";
 import { useHash } from "./hooks/useHash";
 import { useOverview } from "./hooks/useOverview";
 import { useToast } from "./hooks/useToast";
@@ -13,6 +13,8 @@ import { HealthPage } from "./pages/HealthPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { PackageDetailPage } from "./pages/PackageDetailPage";
+import { PackagesPage } from "./pages/PackagesPage";
 import { PlannedPage } from "./pages/PlannedPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
@@ -38,8 +40,8 @@ export default function App() {
       .then((s) => { setStatus(s); toast(action === "pause" ? "Checks paused · logged to audit" : "Checks resumed"); })
       .catch(() => toast("Could not reach the monitor"));
 
-  const view = hash.startsWith("run/") ? "run" : NAV.some((n) => n[0] === hash) ? hash : "overview";
-  const navOn = view === "run" ? "runs" : view;
+  const view = hash.startsWith("run/") ? "run" : hash.startsWith("package/") ? "package" : NAV.some((n) => n[0] === hash) ? hash : "overview";
+  const navOn = view === "run" ? "runs" : view === "package" ? "packages" : view;
   const fresh = Math.round((now - lastUpdate) / 1000);
   const paused = status?.state === "paused";
   const openInc = ov?.incidents.filter((i) => i.open).length ?? 0;
@@ -66,8 +68,12 @@ export default function App() {
 
         <header className="top" data-spec="TopBar · sticky">
           <strong>Workspace</strong>
-          <span className="env" title="The only platform cleared for runs (D-23)">aha staging</span>
-          <span className="env" title="Only web Chrome exists today">Web · Chrome</span>
+          <select className="ws" aria-label="Platform" defaultValue="Aha" title="Only Aha (staging) is cleared for runs">
+            {PLATFORMS.map(([n, on, why]) => <option key={n} value={n} disabled={!on}>{on ? n : `${n} (${why})`}</option>)}
+          </select>
+          <select className="ws" aria-label="Device" defaultValue="Web" title="Only web Chrome exists today">
+            {DEVICES.map(([n, on]) => <option key={n} value={n} disabled={!on}>{on ? n : `${n} (not supported yet)`}</option>)}
+          </select>
           <span className="env" title="Where this dashboard reads from">POC · runs/</span>
           {status && (paused ? (
             <span className="badge b-idle"><Icon id="i-pause" /><span>Paused · {status.paused_since ? clock(status.paused_since) : ""}</span></span>
@@ -105,6 +111,8 @@ export default function App() {
               {view === "health" && <HealthPage ov={ov} status={status} now={now} />}
               {view === "targets" && <TargetsPage targets={ov.targets} />}
               {view === "tests" && <TestCasesPage />}
+              {view === "packages" && <PackagesPage status={status} toast={toast} setStatus={setStatus} />}
+              {view === "package" && <PackageDetailPage id={Number(hash.slice(8))} status={status} toast={toast} setStatus={setStatus} />}
               {PLANNED[view] && <PlannedPage title={NAV.find((n) => n[0] === view)![1]} phase={PLANNED[view][0]} what={PLANNED[view][1]} />}
             </>
           )}

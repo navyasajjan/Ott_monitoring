@@ -22,7 +22,7 @@ export function RunPanel({ status, toast, setStatus }: { status: Status | null; 
       .catch((e: Error) => toast(`Not started: ${e.message}`))
       .finally(() => setBusy(false));
   };
-  const what = job ? (job.kind === "live" ? "Live TV check" : `Catalogue sweep · ${job.done ?? 0} of ${job.limit} titles`) : "";
+  const what = job ? (job.kind === "package" ? `Package run · ${job.limit} target${job.limit === 1 ? "" : "s"}` : job.kind === "live" ? "Live TV check" : `Catalogue sweep · ${job.done ?? 0} of ${job.limit} titles`) : "";
   return (
     <div className="glass card" style={{ marginBottom: 14 }} data-spec="RunPanel · POST /api/run/start|stop">
       <h2>Run a check<span className="sub">one at a time · same commands as the terminal</span></h2>
