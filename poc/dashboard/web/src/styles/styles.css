@@ -86,6 +86,7 @@ main{min-width:0}
 .btn-ghost{background:transparent;box-shadow:none;border-color:transparent}
 .btn-ghost:hover{background:rgba(255,255,255,.7)}
 .btn-sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
 .icon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .icon-lg{width:20px;height:20px}
 
