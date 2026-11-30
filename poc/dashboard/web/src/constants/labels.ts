@@ -22,11 +22,45 @@ export type TileState = "ok" | "warn" | "down" | "blocked" | "idle";
 
 export const REASON_ICON: Record<string, string> = { FROZEN: "i-snow", BLACK: "i-eye", SESSION_EXPIRED: "i-lock", NO_START: "i-play" };
 
-export const NAV: [string, string, string][] = [
-  ["overview", "i-grid", "Overview"], ["live", "i-live", "Live now"], ["runs", "i-list", "Runs"],
-  ["incidents", "i-alert", "Incidents"], ["catalogue", "i-book", "Catalogue"], ["health", "i-pulse", "Health"],
-  ["targets", "i-target", "Targets"],
+/** Sidebar groups, same order as the design mock (docs/Dashboard.md section 3). [hash id, label] */
+export const NAV_GROUPS: [string, [string, string][]][] = [
+  ["Overview", [["overview", "Command Center"], ["health", "Platform Health"]]],
+  ["Test Studio", [["packages", "Test Packages"], ["tests", "Test Cases"], ["actions", "Action Library"]]],
+  ["Journeys", [["journeys", "Journey Library"]]],
+  ["Content Monitoring", [["catalogue", "Catalogue"], ["targets", "Targets"], ["collections", "Collections"], ["coverage", "Coverage"]]],
+  ["Execution Center", [["plans", "Monitoring Plans"], ["live", "Active Runs"], ["runs", "Run History"], ["recordings", "Recordings"]]],
+  ["Incidents", [["incidents", "All Incidents"], ["cp", "CP Verification"], ["devices-compare", "Device Comparison"], ["regression", "Regression Testing"]]],
+  ["Intelligence", [["ai", "AI Investigation"], ["analytics", "Analytics"], ["reports", "Reports"]]],
+  ["Administration", [["platforms", "OTT Platforms"], ["partners", "Content Partners"], ["accounts", "Test Accounts"], ["devices", "Devices"],
+    ["environments", "Environments"], ["escalation", "Escalation Rules"], ["workers", "Workers & Queues"], ["faults", "Fault Simulation Lab"], ["audit", "Audit Logs"]]],
 ];
+export const NAV = NAV_GROUPS.flatMap(([, items]) => items);
+
+/** Pages in the mock that are not built yet: what they will do and in which phase (docs/product-plan.md). */
+export const PLANNED: Record<string, [number, string]> = {
+  packages: [1, "Reusable groups of tests. Run a whole package, some tests, or one test; one playback per target."],
+  actions: [2, "Our checks as typed building blocks (start, buffering, black, subtitles, ads ...) for the test builder."],
+  journeys: [5, "End-to-end viewer journeys (login, find a movie, play, switch audio) with step-by-step results."],
+  collections: [4, "Saved groups of content targets, used by sweeps and monitoring plans."],
+  coverage: [4, "Tested, untested, failed and unavailable content per type."],
+  plans: [4, "Platform + package + content + schedule. Concurrency stays 1 and no automatic retry on a platform (BR-001)."],
+  recordings: [5, "All clips and screenshots in one place. Until then, evidence is on each run's detail page."],
+  cp: [6, "Compare a failure on our app with the content partner's own app; result is a suspected cause, never a confirmed one."],
+  "devices-compare": [7, "Same check on several devices. Only web Chrome exists today."],
+  regression: [6, "Re-run the checks behind a fixed incident and reopen it if it fails again."],
+  ai: [7, "Suggested causes from the evidence. Pass/fail stays with the rules."],
+  analytics: [6, "Trends from real runs only."],
+  reports: [6, "Daily and weekly reports from real runs."],
+  platforms: [3, "Onboard a platform step by step. It stays Draft (no runs) until the platform team's written OK is recorded (rule 3)."],
+  partners: [6, "Content partners and who to contact."],
+  accounts: [3, "Which test account each platform uses and when its login expires. Passwords and OTPs never appear here (rule 8)."],
+  devices: [7, "Device adapters. Today: web Chrome only."],
+  environments: [3, "Staging / production per platform, each with its own approval."],
+  escalation: [6, "Who gets which alert. Slack first; email, Teams and WhatsApp need their own OK."],
+  workers: [7, "Check machines and the queue. Today: one machine, one playback at a time."],
+  faults: [2, "Run fault tests from here. Until then: python inject.py (test and lab streams only, rule 6)."],
+  audit: [1, "Who changed what and who started which run. Pause/Resume is already logged."],
+};
 
 export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
   PASS: ["b-ok", "i-check", "Pass"], FAIL: ["b-bad", "i-x", "Fail"],

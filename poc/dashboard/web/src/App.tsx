@@ -4,7 +4,7 @@ import type { Status } from "./api/types";
 import { Icon } from "./components/Icon";
 import { PauseDialog } from "./components/PauseDialog";
 import { Toast } from "./components/Toast";
-import { NAV } from "./constants/labels";
+import { NAV, NAV_GROUPS, PLANNED } from "./constants/labels";
 import { useHash } from "./hooks/useHash";
 import { useOverview } from "./hooks/useOverview";
 import { useToast } from "./hooks/useToast";
@@ -13,9 +13,11 @@ import { HealthPage } from "./pages/HealthPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { PlannedPage } from "./pages/PlannedPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { TargetsPage } from "./pages/TargetsPage";
+import { TestCasesPage } from "./pages/TestCasesPage";
 import { clock } from "./utils/format";
 
 export default function App() {
@@ -46,8 +48,26 @@ export default function App() {
   return (
     <>
       <div className="app">
-        <header className="top glass" data-spec="TopBar · .glass · sticky">
-          <div className="brand"><span className="brand-mark"><Icon id="i-play" /></span>Stream Monitor</div>
+        <nav className="side" aria-label="Main" data-spec="SideNav · grouped as the design mock · hash routes">
+          <div className="brand"><span className="brand-mark"><Icon id="i-play" /></span><div>OTT Monitor<small>Quality operations</small></div></div>
+          {NAV_GROUPS.map(([group, items]) => (
+            <div key={group} className="nav-group">
+              <div className="nav-label">{group}</div>
+              {items.map(([id, label]) => (
+                <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
+                  {label}
+                  {PLANNED[id] && <span className="soon" title="Not built yet">soon</span>}
+                  {id === "incidents" && openInc > 0 && <span className="count">{openInc}</span>}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+
+        <header className="top" data-spec="TopBar · sticky">
+          <strong>Workspace</strong>
+          <span className="env" title="The only platform cleared for runs (D-23)">aha staging</span>
+          <span className="env" title="Only web Chrome exists today">Web · Chrome</span>
           <span className="env" title="Where this dashboard reads from">POC · runs/</span>
           {status && (paused ? (
             <span className="badge b-idle"><Icon id="i-pause" /><span>Paused · {status.paused_since ? clock(status.paused_since) : ""}</span></span>
@@ -65,17 +85,6 @@ export default function App() {
             <Icon id={paused ? "i-play" : "i-pause"} /><span>{paused ? "Resume" : "Pause"}</span>
           </button>
         </header>
-
-        <nav className="side glass" aria-label="Main" data-spec="SideNav · hash routes">
-          {NAV.map(([id, ic, label]) => (
-            <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
-              <Icon id={ic} cls="icon icon-lg" />{label}
-              {id === "incidents" && openInc > 0 && <span className="count">{openInc}</span>}
-            </a>
-          ))}
-          <hr />
-          <div className="hint">All runs · counts: platform + sweep only</div>
-        </nav>
 
         <main id="main">
           {!ov ? (
@@ -95,6 +104,8 @@ export default function App() {
               {view === "catalogue" && <CataloguePage />}
               {view === "health" && <HealthPage ov={ov} status={status} now={now} />}
               {view === "targets" && <TargetsPage targets={ov.targets} />}
+              {view === "tests" && <TestCasesPage />}
+              {PLANNED[view] && <PlannedPage title={NAV.find((n) => n[0] === view)![1]} phase={PLANNED[view][0]} what={PLANNED[view][1]} />}
             </>
           )}
         </main>
