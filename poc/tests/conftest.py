@@ -38,7 +38,7 @@ os.environ["DATABASE_URL"] = URL or "postgresql://nobody@127.0.0.1:1/none"
 @pytest.fixture(autouse=True)
 def _empty_tables() -> None:
     if URL:
-        db.connect().execute("TRUNCATE packages, executions, runs, jobs, worker, flows, flow_versions, flow_runs, step_results, exec_logs, pipelines, pipeline_runs RESTART IDENTITY CASCADE")
+        db.connect().execute("TRUNCATE packages, executions, runs, jobs, worker, flows, flow_versions, flow_runs, step_results, exec_logs, pipelines, pipeline_runs, monitor_runs, monitors, test_accounts, environments RESTART IDENTITY CASCADE")
 
 
 @pytest.fixture()

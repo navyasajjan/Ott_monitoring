@@ -34,6 +34,8 @@ uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://1
 python worker.py                                          # runs the dashboard's queued runs, one at a time (B2); keep it running next to the dashboard
 python flow.py --run ID                                   # one queued test-flow run (the worker starts this; same lock, pause and no-retry rules)
 python pipeline.py --run ID                               # one queued pipeline run (the worker starts this; stages one after another)
+python backup.py                                          # full database backup -> runs/backups/ (also: --restore FILE --yes, --rollback-005 --yes)
+python convert.py                                         # dry run: packages and pipelines -> monitors (D-62); --apply backs up first, adds rows only
 python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
@@ -121,6 +123,8 @@ poc/
     flow/validate.py           test definition schema + validator (never runs anything)
     flowstore.py               projects, flows + versions, flow runs, step results, logs, pipelines + runs (Postgres)
     pipeline.py                pipeline checks (cycles, unknown items), run order, blocking after a failure (P3)
+    convert.py                 plan v2 M1: packages, pipelines and their history copied into monitors, once (D-62)
+    backup.py                  database backup / restore / 005 rollback, via the Postgres container (D-62)
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
     evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
     state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
@@ -136,7 +140,7 @@ poc/
     dashboard/                 FastAPI backend: app.py, routes/ (runs, control, jobs, packages), services/ (readers over runs/, runindex.py = finished runs in Postgres, the queued/running job); writes: Pause, labels, queue/stop/cancel runs (D-24, D-29, D-48, D-55)
   dashboard/api.py             launcher for `uvicorn dashboard.api:app`
   dashboard/web/src/           React + TypeScript (Vite) UI, same look as the reference mockup: App.tsx (shell), pages/ (one per screen), components/, hooks/, api/ (client + types), utils/, constants/, styles/
-  migrations/                  numbered SQL files, applied once each on first connect (D-52)
+  migrations/                  numbered SQL files, applied once each on first connect (D-52); rollback/ holds the undo files
   docker-compose.yml           Postgres 17 for the monitor, 127.0.0.1 only, password from .env
   Dockerfile, entrypoint.sh    Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example                 Slack + session settings (the real .env is never committed)
@@ -195,6 +199,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-01:** Plan v2 M1 (D-62): new tables for organizations, environments, test accounts (no secrets: a session file name only), monitors and monitor runs; projects get an organization and a minimum interval (15 min). The 10 packages, 1 pipeline and their 6 runs were copied into 12 monitors (plus the 15-min aha check as a stopped scheduled monitor); old tables unchanged. `python backup.py` (backup, restore, rollback) and `python convert.py` (dry run / apply). Backups in runs/backups/. Nothing changes on screen yet. 312 tests pass.
 - **2026-12-01:** New palette (D-61): only Canvas, Mist, Cornflower, Pear and Black, solid fills (no gradients), rounded pill buttons and badges, Inter font. Pass = Cornflower, warning = Pear, failure = Black, each still with its icon and word.
 - **2026-12-01:** Dashboard refresh (D-60): new colours (white pages, blue #4D6080 sidebar, cream #E9D9CA highlights, orange #F4721E buttons with dark text for contrast), look taken from the OTT Studio mock (breadcrumbs, project switcher in the sidebar, nav icons, stat cards, dark log panel). Fewer pages: Monitor health is now a row of cards on the Overview, Targets is a table in Project Settings, the unused "planned page" is gone (18 pages -> 15). Device picker kept. The word "POC" is gone from the UI; the top bar shows the project's environment. Real data only; 306 tests pass.
 - **2026-12-01:** P3 (D-59): **Automated Pipeline**: stages of published flows and packages linked by "after", stop or carry on after a failure, a diagram drawn from the saved definition, run through the queue one stream at a time, progress per stage, a stage after a stopped failure is Blocked. Real run on test streams: launch passed, the failure stage failed, its follower was blocked, the independent branch still ran and passed. 306 tests pass.

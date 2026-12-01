@@ -11,7 +11,14 @@
 - [x] P3: Automated Pipeline (D-59)
 - [x] Dashboard refresh: palette, OTT Studio look, Health + Targets folded in (D-60)
 - [x] Palette 2: Canvas / Mist / Cornflower / Pear / Black, solid only (D-61)
-- [ ] P4: onboarding wizard + config versions + reuse flows across projects
+- [x] Plan v2 approved (D-62); M1: tables, backup / rollback, packages + pipelines converted into monitors
+- [ ] M2: monitor runner (items in order, stop / carry on, test selection controls what runs) + scheduler in worker.py (Live TV and VOD intervals, min interval, pause / resume / stop per monitor); then remove the cron line (needs your OK on the VM)
+- [ ] M3: new Overview (monitors, setup panel, run once / schedule / continuous, live strip)
+- [ ] M4: 8-item navigation; Test Cases vs Detection rules; old #package / #pipeline links open the converted monitor; remove package / pipeline code
+- [ ] M5: Logins & Test Accounts page
+- [ ] M6: App Discovery (read-only), editable Project Settings
+- [ ] Drop old tables packages, executions, pipelines, pipeline_runs: only after migration + regression tests pass and you approve
+- [ ] ~~P4: onboarding wizard~~ folded into plan v2 (M5, M6)
 - [ ] Start the 48 h clean run (Docker/VM) alongside P1 (D-54)
 - [ ] Docker: the image runs check.py only; add `worker.py` when the dashboard moves to the VM
 - [x] WSL2 + Docker Desktop running; B1 on Postgres verified (244 tests, Overview 27–78 ms, API identical before/after)
