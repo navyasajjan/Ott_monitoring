@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 from typing import Any
@@ -31,8 +32,20 @@ def needs_login(target: dict[str, Any]) -> bool:
     return target.get("auth", "none" if target.get("kind") in TEST_KINDS else "required") == "required"
 
 
+_cache: dict[tuple[Path, float, float], list[dict[str, Any]]] = {}
+
+
 def load_targets(path: Path = ROOT / "targets.yaml") -> list[dict[str, Any]]:
-    """Read targets.yaml and apply defaults. Control targets come first."""
+    """targets.yaml with defaults applied, control targets first. Parsed again only when targets.yaml or
+    app_map.yaml changes (a dashboard poll asks 4 times, ~16 ms each); callers get their own copy."""
+    key = (path, path.stat().st_mtime, (ROOT / "app_map.yaml").stat().st_mtime)
+    if key not in _cache:
+        _cache.clear()
+        _cache[key] = _read_targets(path)
+    return copy.deepcopy(_cache[key])
+
+
+def _read_targets(path: Path) -> list[dict[str, Any]]:
     import yaml
 
     cfg = yaml.safe_load(path.read_text(encoding="utf-8"))

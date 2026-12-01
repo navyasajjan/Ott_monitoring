@@ -1,89 +1,94 @@
-"""Packages and package runs (Phase 1, D-51), in runs/monitor.db (SQLite, standard library, git-ignored).
+"""Packages and package runs (Phase 1, D-51), in Postgres (D-52, monitor.db). The first use copies the
+packages and executions of the old SQLite file runs/monitor.db once; the file is left in place.
 Run evidence stays in the run folders; an execution only records what was asked and when."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime
 from typing import Any
 
-from monitor import config, registry
+import psycopg
+from psycopg.types.json import Jsonb
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS packages (id INTEGER PRIMARY KEY, name TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
-    tests TEXT NOT NULL, targets TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS executions (id INTEGER PRIMARY KEY, package_id INTEGER NOT NULL REFERENCES packages(id),
-    started_at TEXT NOT NULL, tests TEXT NOT NULL, targets TEXT NOT NULL);
-"""
+from monitor import config, db, registry
 
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _db() -> sqlite3.Connection:
-    config.RUNS.mkdir(exist_ok=True)
-    con = sqlite3.connect(config.RUNS / "monitor.db")
-    con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
+def _db() -> psycopg.Connection:
+    con = db.connect()
     if not con.execute("SELECT 1 FROM packages LIMIT 1").fetchone():
-        _seed(con)
+        with con.transaction():
+            con.execute("LOCK TABLE packages IN EXCLUSIVE MODE")  # two processes starting together seed once
+            if not con.execute("SELECT 1 FROM packages LIMIT 1").fetchone():
+                _import_sqlite(con) or _seed(con)
     return con
 
 
-def _seed(con: sqlite3.Connection) -> None:
+def _import_sqlite(con: psycopg.Connection) -> bool:
+    """Copy packages and executions from the D-51 SQLite file, ids kept. False if there is nothing to copy."""
+    old = config.RUNS / "monitor.db"
+    if not old.exists():
+        return False
+    with closing(sqlite3.connect(old)) as lite:
+        lite.row_factory = sqlite3.Row
+        try:
+            packages = [dict(r) for r in lite.execute("SELECT * FROM packages ORDER BY id")]
+            execs = [dict(r) for r in lite.execute("SELECT * FROM executions ORDER BY id")]
+        except sqlite3.DatabaseError:
+            return False
+    if not packages:
+        return False
+    for r in packages:
+        con.execute("INSERT INTO packages (id, name, archived, tests, targets, created_at, updated_at) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s)",
+                    (r["id"], r["name"], bool(r["archived"]), r["tests"], r["targets"], r["created_at"], r["updated_at"]))
+    for r in execs:
+        con.execute("INSERT INTO executions (id, package_id, started_at, tests, targets) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb)",
+                    (r["id"], r["package_id"], r["started_at"], r["tests"], r["targets"]))
+    for t in ("packages", "executions"):  # new rows continue after the copied ids
+        con.execute(f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), (SELECT COALESCE(MAX(id), 0) + 1 FROM {t}), false)")
+    return True
+
+
+def _seed(con: psycopg.Connection) -> None:
     """Ready-made packages, once: aha if it is a target, else the public test streams (no platform load)."""
     targets = config.load_targets()
     platform = [t["name"] for t in targets if t.get("kind") == "page"]
     streams = [t["name"] for t in targets if t.get("source") == "test" and not t.get("control")] or [t["name"] for t in targets[:1]]
     for name, items in registry.DEFAULTS:
-        con.execute("INSERT INTO packages (name, tests, targets, created_at, updated_at) VALUES (?,?,?,?,?)",
-                    (name, json.dumps(registry.expand(items)), json.dumps(platform or streams), _now(), _now()))
-    con.commit()
-
-
-def _row(r: sqlite3.Row) -> dict[str, Any]:
-    d = dict(r)
-    d["tests"], d["targets"] = json.loads(d["tests"]), json.loads(d["targets"])
-    if "archived" in d:
-        d["archived"] = bool(d["archived"])
-    return d
+        con.execute("INSERT INTO packages (name, tests, targets, created_at, updated_at) VALUES (%s,%s,%s,%s,%s)",
+                    (name, Jsonb(registry.expand(items)), Jsonb(platform or streams), _now(), _now()))
 
 
 def all_packages() -> list[dict[str, Any]]:
-    with closing(_db()) as con:
-        return [_row(r) for r in con.execute("SELECT * FROM packages ORDER BY archived, id")]
+    return _db().execute("SELECT * FROM packages ORDER BY archived, id").fetchall()
 
 
 def get(pid: int) -> dict[str, Any] | None:
-    with closing(_db()) as con:
-        r = con.execute("SELECT * FROM packages WHERE id=?", (pid,)).fetchone()
-        return _row(r) if r else None
+    return _db().execute("SELECT * FROM packages WHERE id=%s", (pid,)).fetchone()
 
 
 def create(name: str, tests: list[str], targets: list[str]) -> int:
-    with closing(_db()) as con, con:
-        return int(con.execute("INSERT INTO packages (name, tests, targets, created_at, updated_at) VALUES (?,?,?,?,?)",
-                               (name, json.dumps(tests), json.dumps(targets), _now(), _now())).lastrowid)
+    return _db().execute("INSERT INTO packages (name, tests, targets, created_at, updated_at) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+                         (name, Jsonb(tests), Jsonb(targets), _now(), _now())).fetchone()["id"]
 
 
 def update(pid: int, **fields: Any) -> None:
-    cols = {k: json.dumps(v) if k in ("tests", "targets") else int(v) if k == "archived" else v for k, v in fields.items()}
-    with closing(_db()) as con, con:
-        con.execute(f"UPDATE packages SET {', '.join(f'{k}=?' for k in cols)}, updated_at=? WHERE id=?",  # keys are ours, not the caller's
-                    (*cols.values(), _now(), pid))
+    cols = {k: Jsonb(v) if k in ("tests", "targets") else bool(v) if k == "archived" else v for k, v in fields.items()}
+    _db().execute(f"UPDATE packages SET {', '.join(f'{k}=%s' for k in cols)}, updated_at=%s WHERE id=%s",  # keys are ours, not the caller's
+                  (*cols.values(), _now(), pid))
 
 
 def add_execution(pid: int, tests: list[str], targets: list[str], started_at: str) -> int:
-    with closing(_db()) as con, con:
-        return int(con.execute("INSERT INTO executions (package_id, started_at, tests, targets) VALUES (?,?,?,?)",
-                               (pid, started_at, json.dumps(tests), json.dumps(targets))).lastrowid)
+    return _db().execute("INSERT INTO executions (package_id, started_at, tests, targets) VALUES (%s,%s,%s,%s) RETURNING id",
+                         (pid, started_at, Jsonb(tests), Jsonb(targets))).fetchone()["id"]
 
 
 def executions(pid: int | None = None) -> list[dict[str, Any]]:
     """Newest first."""
-    with closing(_db()) as con:
-        q = "SELECT * FROM executions" + (" WHERE package_id=?" if pid is not None else "") + " ORDER BY id DESC"
-        return [_row(r) for r in con.execute(q, (pid,) if pid is not None else ())]
+    q = "SELECT * FROM executions" + (" WHERE package_id=%s" if pid is not None else "") + " ORDER BY id DESC"
+    return _db().execute(q, (pid,) if pid is not None else ()).fetchall()

@@ -7,7 +7,7 @@ Run:  uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   (from poc/, after
 The verdict, reasons and summary come from the run's files and rules.summary(); nothing is re-decided here.
 Writes: the kill switch (runs/PAUSE), result labels (runs/labels.jsonl), and start/stop of one run at a time
 (the same check.py / sweep.py commands as the terminal, D-48); all logged to runs/audit.jsonl.
-Never reads .env or any login state file. Optional HTTP basic auth: DASHBOARD_USER / DASHBOARD_PASSWORD.
+Reads only DATABASE_URL from .env (Postgres, D-52), never a login state file. Optional HTTP basic auth: DASHBOARD_USER / DASHBOARD_PASSWORD.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from psycopg import OperationalError
 
 from monitor import config
 from monitor.dashboard.routes import control, jobs, packages, runs
@@ -40,6 +41,11 @@ async def basic_auth(request: Request, call_next: Any) -> Response:
         if not secrets.compare_digest(request.headers.get("authorization", ""), want):
             return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="monitor"'})
     return await call_next(request)
+
+
+@app.exception_handler(OperationalError)
+async def db_down(request: Request, exc: Exception) -> Response:
+    return JSONResponse({"detail": "Database not running: start Docker Desktop, then `docker compose up -d` in poc/"}, status_code=503)
 
 
 @app.exception_handler(404)

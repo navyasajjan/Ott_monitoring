@@ -1,6 +1,10 @@
 # TODO
 
 ## Now
+- [x] WSL2 + Docker Desktop running; B1 on Postgres verified (244 tests, Overview 27–78 ms, API identical before/after)
+- [ ] Open the PR for `feat/backend-b1-postgres` (needs `gh auth login`) → user reviews and merges
+- [ ] Build the Docker image and run `inject.py` in Docker now that WSL2 works (mute_audio, v0.2)
+- [ ] Backend B2 (worker + queue), B3 (users + audit), B4 (incidents + labels) per docs/backend-plan.md, each after review of the one before
 - [ ] Commit the docs restructure (D-39, D-40) as its own commit after the Phase 0 commit lands on `feat/prd15-phase0`; push; PR
 - [ ] **User:** install WSL2 (`wsl --install --no-distribution` in admin PowerShell) → restart → open Docker Desktop once
 - [ ] Build the Docker image and run `inject.py` in Docker (proves mute_audio + DRM frames on Linux) → tag v0.2

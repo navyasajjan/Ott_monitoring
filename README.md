@@ -26,11 +26,12 @@ DRM needs two Chrome settings that `monitor/playback/browser.py` sets: Playwrigh
 
 ## Commands
 
-Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg).
+Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg). Database (D-52): Docker Desktop (needs WSL2) + `POSTGRES_PASSWORD` and `DATABASE_URL` in `.env` (see `.env.example`).
 
 ```bash
+docker compose up -d                                      # Postgres (packages, run index); once per boot, Docker Desktop running
 uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080; start it before every test run
-python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg), ~35 s, works on Windows
+python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
 python inject.py                                          # fault table: every row must say CAUGHT
@@ -114,6 +115,7 @@ poc/
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
     evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
     state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
+    db.py, store.py            Postgres connection + migrations (D-52); test packages and package runs
     runner.py, sweep.py        check every target; catalogue sweep (every movie/episode/trailer/short once, resumable via runs/sweep/results.jsonl, D-28, D-32, D-33)
     cli/                       command-line options behind the three launchers
     faults/                    streams.py (local ffmpeg lab streams), cases.py (fault hooks + FAULTS + allowlist), scoring.py (PRD-07 numbers), runner.py; fault injection + eval: 12 fault rows + 3 hard negatives (dark_scene, static_scene, silence_gap: must PASS) + 5 subtitle rows on a local subtitle lab (subs_none must PASS; codes read from stats.checks), local ffmpeg lab streams, clean baselines; writes fault.json per run; only on `source: lab/test` targets (D-35)
@@ -121,9 +123,11 @@ poc/
   app_map.yaml                 aha selectors + text patterns + player facts; code and targets.yaml never hard-code them
   targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
   tests/                       pytest: decide() + stall notes, ffmpeg log parser, eval scoring, inject allowlist, player_api, sweep, dashboard API (no browser needed)
-    dashboard/                 FastAPI backend: app.py, routes/ (runs, control, jobs), services/ (readers over runs/, the dashboard-started run); writes: Pause, labels, start/stop one run (D-24, D-29, D-48)
+    dashboard/                 FastAPI backend: app.py, routes/ (runs, control, jobs, packages), services/ (readers over runs/, runindex.py = finished runs in Postgres, the dashboard-started run); writes: Pause, labels, start/stop one run (D-24, D-29, D-48)
   dashboard/api.py             launcher for `uvicorn dashboard.api:app`
   dashboard/web/src/           React + TypeScript (Vite) UI, same look as the reference mockup: App.tsx (shell), pages/ (one per screen), components/, hooks/, api/ (client + types), utils/, constants/, styles/
+  migrations/                  numbered SQL files, applied once each on first connect (D-52)
+  docker-compose.yml           Postgres 17 for the monitor, 127.0.0.1 only, password from .env
   Dockerfile, entrypoint.sh    Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
   .env.example                 Slack + session settings (the real .env is never committed)
   runs/                        (generated) evidence per run: log.txt (≤ 200 lines, no tokens, D-31), result/samples/shot/clip; .lock, PAUSE
@@ -181,6 +185,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-01:** Backend B1 (D-52): Postgres 17 in Docker (`docker compose up -d`, driver `psycopg`). Packages and package runs move from SQLite `runs/monitor.db` (copied once, ids kept). New run index: each finished run folder becomes one row once it has settled (5 min), so Overview reads one table instead of every folder; folders stay the evidence, deleted folders leave the index, and without Postgres the dashboard reads the folders as before. One database connection per server thread; targets.yaml / app_map.yaml parsed again only when they change. **Overview 1.40 s → 27–78 ms** (first poll after start copies the 608 old runs once, ~18 s). Before/after API compare on real data: 592 runs, packages, executions, sweep identical. Engine, rules and `inject.py` unchanged. Tests use their own `monitor_test` database. 244 tests pass.
 - **2026-11-30:** Product Phase 1 (D-51): test registry (`monitor/registry.py`, 47 tests, honest status + result codes, `GET /api/tests`); **Test Packages** (`runs/monitor.db`, SQLite): create, edit, duplicate, archive, run all / selected tests / selected targets, run history with each test's result; 7 ready-made packages. A package run is `check.py --target ... --no-alert` through the dashboard's one job slot. Workspace pickers (Aha; ManoramaMAX and TV/phone devices disabled). First real package run: Apple test stream PASS, 6 tests no problem found. 235 tests pass.
 - **2026-11-30:** Dashboard theme: navy sidebar (#0B1F3A), navy accent, IBM Plex Sans / Mono, flat 8 px cards, square badges, no hover lift or gradients; sentence-case table headers. Look only.
 - **2026-11-30:** Dashboard look and navigation follow the product mock ([docs/Dashboard.md](docs/Dashboard.md), plan in [docs/product-plan.md](docs/product-plan.md)): dark grouped sidebar (Overview, Test Studio, Journeys, Content Monitoring, Execution Center, Incidents, Intelligence, Administration), purple accent, workspace bar. Existing pages kept with the same links. New **Test Cases** page: the mock's 47 tests with their honest status (19 built, 5 shadow, 9 partly built, 14 not built or not possible). Pages not built yet are marked "soon" and say which phase builds them; they show no numbers. Frontend only, 218 tests pass.

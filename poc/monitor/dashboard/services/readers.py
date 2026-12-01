@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from monitor import config, evidence, sweep
+from monitor.dashboard.services import runindex
 from monitor.dashboard.services.jobs import job_info
 from monitor.detection import rules
 
@@ -78,53 +79,68 @@ def _json_line(line: str) -> dict[str, Any] | None:
 COUNTED = ("platform", "sweep")  # test-stream and fault-lab runs are shown, never counted (D-29)
 
 
-def source(folder: Path, platform: set[str]) -> str:
+def source(name: str, has_fault: bool, platform: set[str]) -> str:
     """platform (aha/Manorama targets) / sweep (catalogue item) / fault (inject.py) / test (public test stream)."""
-    name = folder.name[16:]
     if name.startswith("sweep-"):
         return "sweep"
-    if name == "lab-live" or (folder / "fault.json").exists():
+    if name == "lab-live" or has_fault:
         return "fault"
     return "platform" if name in platform else "test"
+
+
+def run_facts(folder: Path) -> dict[str, Any] | None:
+    """What a run folder's files say (the run index row, D-52). None while the run is in progress (no result.json)."""
+    res = _json(folder / "result.json")
+    started = _started(folder.name)
+    if not res or not started:
+        return None
+    samples = _json(folder / "samples.json", [])
+    has_fault = (folder / "fault.json").exists()
+    return {"id": folder.name, "target": folder.name[16:], "started_at": started, "ok": bool(res.get("ok")),
+            "reasons": res.get("reasons", []), "stats": res.get("stats", {}),
+            "duration_s": round(samples[-1]["ts"], 1) if samples and "ts" in samples[-1] else None,
+            "files": sorted(f.name for f in folder.iterdir() if f.name in EVIDENCE),
+            "has_fault": has_fault, "fault": _json(folder / "fault.json") if has_fault else None}
 
 
 def run_record(folder: Path, labels: dict[str, str] | None = None, platform: set[str] | None = None,
                swept: dict[str, dict[str, Any]] | None = None, titles: dict[str, str] | None = None) -> dict[str, Any] | None:
     """One run folder -> one record. None while the run is still in progress (no result.json yet)."""
-    res = _json(folder / "result.json")
-    started = _started(folder.name)
-    if not res or not started:
-        return None
-    ok, reasons, stats = bool(res.get("ok")), res.get("reasons", []), res.get("stats", {})
-    samples = _json(folder / "samples.json", [])
-    name = folder.name[16:]
-    src = source(folder, platform if platform is not None else {t["id"] for t in targets()})
+    facts = run_facts(folder)
+    return build_record(facts, labels, platform, swept, titles) if facts else None
+
+
+def build_record(facts: dict[str, Any], labels: dict[str, str] | None = None, platform: set[str] | None = None,
+                 swept: dict[str, dict[str, Any]] | None = None, titles: dict[str, str] | None = None) -> dict[str, Any]:
+    """Run facts (from the folder or the run index) -> the record the pages show."""
+    ok, reasons, stats, name = facts["ok"], facts["reasons"], facts["stats"], facts["target"]
+    src = source(name, facts["has_fault"], platform if platform is not None else {t["id"] for t in targets()})
     result, summary, title = result_word(ok, reasons, stats), plain(ok, reasons, stats), (titles or {}).get(name, name)
     if src == "sweep":
         row = (swept if swept is not None else sweep.load_done(config.RUNS / "sweep" / "results.jsonl")).get(name[6:], {})
         title = row.get("title", title)
         if row.get("result") == "NOT_AVAILABLE":  # the platform said "not released yet": not a failure
             result, summary = "NOT_AVAILABLE", "Not released yet (platform message), nothing to play"
-        elif result == "BLOCKED" and row.get("run") == folder.name and row.get("result") in ("FAIL", "ERROR"):
+        elif result == "BLOCKED" and row.get("run") == facts["id"] and row.get("result") in ("FAIL", "ERROR"):
             # login was checked: this title's stream (FAIL), or can't tell (sweep ERROR = our side, retried)
             result = "FAIL" if row["result"] == "FAIL" else "MONITOR_ERROR"
             summary = str(row.get("reason", summary)).capitalize()
     elif src == "fault":
-        fault = _json(folder / "fault.json")
+        fault = facts["fault"]
         if isinstance(fault, dict):
             title = f"Fault: {str(fault.get('case', '?')).replace('_', ' ')}"
             summary = f"Fault test, expected {fault.get('expect') or 'PASS'} · {summary}"
         else:  # lab run from before inject.py wrote fault.json: the case is unknown, don't guess it
             title, summary = "Fault: live lab", f"Fault test (case not recorded) · {summary}"
     return {
-        "id": folder.name, "target": name, "started_at": started.isoformat(), "source": src, "title": title,
+        "id": facts["id"], "target": name, "started_at": facts["started_at"].isoformat(), "source": src, "title": title,
         "result": result, "ok": ok, "reasons": reasons, "stats": stats,
         "summary": summary,
         "lines": [rules.summary(rules.Verdict(False, [r], {k: v for k, v in stats.items() if k != "net_errors"}))
                   for r in reasons],
-        "duration_s": round(samples[-1]["ts"], 1) if samples and "ts" in samples[-1] else None,
-        "files": sorted(f.name for f in folder.iterdir() if f.name in EVIDENCE),
-        "label": (labels or {}).get(folder.name),
+        "duration_s": facts["duration_s"],
+        "files": facts["files"],
+        "label": (labels or {}).get(facts["id"]),
     }
 
 
@@ -140,14 +156,13 @@ def run_log(folder: Path, samples: list[dict[str, Any]]) -> list[str]:
 
 def all_runs() -> list[dict[str, Any]]:
     """Every finished run (platform, catalogue sweep, test stream, fault lab), newest first. D-29.
-    shortcut: re-reads every run folder on each poll; fine for a few thousand runs, add a cache past that."""
+    Finished runs come from the run index in Postgres (D-52); runs that just ended are read from their files."""
     if not config.RUNS.exists():
         return []
     labels, swept = _labels(), sweep.load_done(config.RUNS / "sweep" / "results.jsonl")
     platform = {t["id"] for t in targets()}
     titles = {t["name"]: t["title"] for t in config.load_targets() if t.get("title")}
-    folders = sorted((p for p in config.RUNS.iterdir() if p.is_dir() and _started(p.name)), reverse=True)
-    return [r for r in (run_record(p, labels, platform, swept, titles) for p in folders) if r]
+    return [build_record(f, labels, platform, swept, titles) for f in runindex.all_facts()]
 
 
 def counted(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -220,7 +235,7 @@ def status() -> dict[str, Any]:
             if name.startswith("sweep-") and not title:  # not in results yet: look it up in the catalogue
                 cat = _json(config.RUNS / "catalog-myplex.json", []) or []
                 title = next((x.get("title") for x in cat if str(x.get("id")) == name[6:]), None)
-            current = {"id": p.name, "target": name, "source": source(p, platform), "title": title or name,
+            current = {"id": p.name, "target": name, "source": source(name, (p / "fault.json").exists(), platform), "title": title or name,
                        "started_at": _started(p.name).isoformat(),  # type: ignore[union-attr]
                        "elapsed_s": round(time.time() - p.stat().st_ctime), "log": run_log(p, [])[-15:]}
     paused = (config.RUNS / "PAUSE").exists()

@@ -1,0 +1,47 @@
+"""Tests use their own Postgres database, monitor_test, on the server named by DATABASE_URL (D-52); the
+monitor's real database is never touched. Every table is emptied before each test. Tests that need the
+database ask for the `pg` fixture and are skipped, with the reason, when Postgres is not running."""
+
+from __future__ import annotations
+
+import os
+from urllib.parse import urlsplit, urlunsplit
+
+import psycopg
+import pytest
+
+from monitor import db
+
+TEST_DB = "monitor_test"
+
+
+def _test_url() -> str | None:
+    try:
+        real = db.url()
+    except RuntimeError:
+        return None
+    parts = urlsplit(real)
+    try:
+        with psycopg.connect(real, autocommit=True, connect_timeout=3) as con:
+            if not con.execute("SELECT 1 FROM pg_database WHERE datname=%s", (TEST_DB,)).fetchone():
+                con.execute(f"CREATE DATABASE {TEST_DB}")
+    except psycopg.OperationalError:
+        return None
+    return urlunsplit(parts._replace(path="/" + TEST_DB))
+
+
+URL = _test_url()
+# Postgres down or not set up: point at a closed port so nothing can reach the real database by mistake.
+os.environ["DATABASE_URL"] = URL or "postgresql://nobody@127.0.0.1:1/none"
+
+
+@pytest.fixture(autouse=True)
+def _empty_tables() -> None:
+    if URL:
+        db.connect().execute("TRUNCATE packages, executions, runs RESTART IDENTITY CASCADE")
+
+
+@pytest.fixture()
+def pg() -> None:
+    if not URL:
+        pytest.skip("Postgres not running (start Docker Desktop, then `docker compose up -d` in poc/)")

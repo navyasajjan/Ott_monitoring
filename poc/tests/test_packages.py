@@ -22,7 +22,7 @@ TARGETS = [{"name": "chan", "kind": "page", "url": "https://x/live"}, {"name": "
 
 
 @pytest.fixture()
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     runs = tmp_path / "runs"
     runs.mkdir()
     monkeypatch.setattr(config, "RUNS", runs)
@@ -139,11 +139,11 @@ def test_execution_links_its_runs_and_test_results(client: TestClient, monkeypat
     assert ex["tests"] == {"black-screen": {"FAIL": 1, "CLEAR": 1}, "freeze-detection": {"CLEAR": 2}}
 
 
-def test_store_survives_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_store_survives_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None) -> None:
     monkeypatch.setattr(config, "RUNS", tmp_path)
     monkeypatch.setattr(config, "load_targets", lambda: TARGETS)
     pid = store.create("Keep", ["black-screen"], ["test"])
-    assert store.get(pid)["name"] == "Keep"  # a new connection reads the same file
+    assert store.get(pid)["name"] == "Keep"  # a new connection reads the same row
 
 
 def test_package_targets_are_names_only(client: TestClient) -> None:
