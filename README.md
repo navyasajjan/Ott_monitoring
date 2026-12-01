@@ -114,6 +114,7 @@ poc/
     detection/rules.py         thresholds + decide() + stall notes + plain-English summary (pure; thresholds live here)
     detection/media.py         ffmpeg black / dark / still / silence measuring
     playback/browser.py        one check in real Chrome: open -> play -> sample 1 s -> record -> decide
+    flow/engine.py             flow steps (P1, D-56): action registry + step runner (in order, first failure blocks the rest, no retry); browser.py's PLAY_TARGET is the built-in flow
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
     evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
     state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
@@ -149,7 +150,7 @@ The four POC pass criteria are in [docs/PRD.md](docs/PRD.md#poc-pass-criteria).
 
 ### Fault results (re-run `inject.py` after every build step)
 
-Latest full run: **2026-11-24, after the dashboard source labels (inject.py writes fault.json), Windows, exit 0: all 14 rows CAUGHT** (mute_audio skipped, needs Docker). Same results as 2026-11-23.
+Latest full run: **2026-12-01, after the engine became flow steps (D-56), Windows, exit 0: all 25 rows CAUGHT** (the 14 below + 5 subtitle + 5 ad lab rows + clean; mute_audio skipped, needs Docker). First run of the 5 ad lab cases: all as expected (pre-roll pod and mid-roll PASS; AD_STUCK, CONTENT_NOT_RESUMED, CONTENT_WRONG_POSITION caught in shadow checks).
 
 | Fault (expected result: `fault-test` skill) | Got |
 |---|---|
@@ -188,6 +189,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-01:** P1 step 1 (D-56): the check engine now runs as flow steps (`monitor/flow/engine.py`). check.py's playback is the built-in flow of 6 actions (open app, close popups, start playback, watch, shadow checks, screenshot), same code and order; every result.json gets `stats.steps` (one row per step). No verdict change: `inject.py` 25/25 CAUGHT, 261 tests pass.
 - **2026-12-01:** Backend B2 (D-55): Postgres job queue + `python worker.py`. The Run panel and package runs now queue: a second run waits instead of being refused, waiting runs can be cancelled, Stop goes through the worker, and a dashboard restart loses nothing. Same commands, still one stream at a time, no automatic re-run. Pipeline plan for the ui.md brief approved (D-54, docs/pipeline-plan.md). 256 tests pass.
 - **2026-12-01:** Backend B1 (D-52): Postgres 17 in Docker (`docker compose up -d`, driver `psycopg`). Packages and package runs move from SQLite `runs/monitor.db` (copied once, ids kept). New run index: each finished run folder becomes one row once it has settled (5 min), so Overview reads one table instead of every folder; folders stay the evidence, deleted folders leave the index, and without Postgres the dashboard reads the folders as before. One database connection per server thread; targets.yaml / app_map.yaml parsed again only when they change. **Overview 1.40 s → 27–78 ms** (first poll after start copies the 608 old runs once, ~18 s). Before/after API compare on real data: 592 runs, packages, executions, sweep identical. Engine, rules and `inject.py` unchanged. Tests use their own `monitor_test` database. 244 tests pass.
 - **2026-11-30:** Product Phase 1 (D-51): test registry (`monitor/registry.py`, 47 tests, honest status + result codes, `GET /api/tests`); **Test Packages** (`runs/monitor.db`, SQLite): create, edit, duplicate, archive, run all / selected tests / selected targets, run history with each test's result; 7 ready-made packages. A package run is `check.py --target ... --no-alert` through the dashboard's one job slot. Workspace pickers (Aha; ManoramaMAX and TV/phone devices disabled). First real package run: Apple test stream PASS, 6 tests no problem found. 235 tests pass.
