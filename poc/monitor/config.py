@@ -39,10 +39,12 @@ def load_targets(path: Path = ROOT / "targets.yaml") -> list[dict[str, Any]]:
     """targets.yaml with defaults applied, control targets first. Parsed again only when targets.yaml or
     app_map.yaml changes (a dashboard poll asks 4 times, ~16 ms each); callers get their own copy."""
     key = (path, path.stat().st_mtime, (ROOT / "app_map.yaml").stat().st_mtime)
-    if key not in _cache:
+    targets = _cache.get(key)
+    if targets is None:  # local copy: another dashboard thread may clear the cache meanwhile
+        targets = _read_targets(path)
         _cache.clear()
-        _cache[key] = _read_targets(path)
-    return copy.deepcopy(_cache[key])
+        _cache[key] = targets
+    return copy.deepcopy(targets)
 
 
 def _read_targets(path: Path) -> list[dict[str, Any]]:

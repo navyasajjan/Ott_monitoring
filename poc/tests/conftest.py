@@ -18,14 +18,14 @@ TEST_DB = "monitor_test"
 def _test_url() -> str | None:
     try:
         real = db.url()
-    except RuntimeError:
+    except psycopg.OperationalError:
         return None
     parts = urlsplit(real)
     try:
         with psycopg.connect(real, autocommit=True, connect_timeout=3) as con:
             if not con.execute("SELECT 1 FROM pg_database WHERE datname=%s", (TEST_DB,)).fetchone():
                 con.execute(f"CREATE DATABASE {TEST_DB}")
-    except psycopg.OperationalError:
+    except psycopg.Error:  # down, or no right to create the test database: database tests are skipped
         return None
     return urlunsplit(parts._replace(path="/" + TEST_DB))
 

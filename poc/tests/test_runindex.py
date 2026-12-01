@@ -96,6 +96,24 @@ def test_dashboard_works_without_postgres(runs: Path, monkeypatch: pytest.Monkey
     assert readers.all_runs() == from_files()
 
 
+def test_dashboard_works_when_postgres_stops_after_connecting(runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    make_run("20261123-100000_chan")
+
+    class Stale:
+        def execute(self, *a: object) -> None:
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+    monkeypatch.setattr(db, "connect", lambda: Stale())
+    assert readers.all_runs() == from_files()
+
+
+def test_dashboard_works_without_database_url(runs: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    make_run("20261123-100000_chan")
+    monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.setattr(config, "ROOT", tmp_path)  # no .env here
+    assert readers.all_runs() == from_files()
+
+
 def test_labels_and_new_targets_apply_to_stored_runs(runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     make_run("20261123-100000_other")
     readers.all_runs()

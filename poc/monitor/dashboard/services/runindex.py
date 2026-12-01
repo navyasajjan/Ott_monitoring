@@ -18,6 +18,9 @@ from monitor import config, db
 from monitor.dashboard.services import readers
 
 SETTLE_S = 300  # files still change after result.json (clip moved or deleted, fault.json, lab clean-up)
+# shortcut: a row is not updated if its folder changes after SETTLE_S, and the index assumes one runs/ folder
+# per database (rows of folders this process can't see are dropped); add a folder mtime / runs-root column
+# when a later clean-up job or a 2nd dashboard with its own runs/ appears.
 
 COLS = ("id", "target", "started_at", "ok", "reasons", "stats", "duration_s", "files", "has_fault", "fault")
 
@@ -29,12 +32,12 @@ def all_facts() -> list[dict[str, Any]]:
     folders = {e.name: Path(e.path) for e in os.scandir(config.RUNS) if e.is_dir() and readers._started(e.name)}
     try:
         con = db.connect()
-    except psycopg.OperationalError as e:
-        log.warning("run index: Postgres not reachable (%s); reading run folders", str(e).strip().splitlines()[0])
+        indexed = {r["id"]: r for r in con.execute("SELECT * FROM runs")}
+        if gone := [i for i in indexed if i not in folders]:
+            con.execute("DELETE FROM runs WHERE id = ANY(%s)", (gone,))
+    except psycopg.OperationalError as e:  # not set up, not started, or stopped since the last poll
+        log.warning("run index: Postgres not reachable (%s); reading run folders", (str(e).strip().splitlines() or ["?"])[0])
         return [f for f in (readers.run_facts(folders[n]) for n in sorted(folders, reverse=True)) if f]
-    indexed = {r["id"]: r for r in con.execute("SELECT * FROM runs")}
-    if gone := [i for i in indexed if i not in folders]:
-        con.execute("DELETE FROM runs WHERE id = ANY(%s)", (gone,))
     out, now = [], time.time()
     for name in sorted(folders, reverse=True):
         if name in indexed:

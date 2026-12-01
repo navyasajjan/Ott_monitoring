@@ -27,7 +27,7 @@ def url() -> str:
 
     u = dotenv_values(config.ROOT / ".env").get("DATABASE_URL")
     if not u:
-        raise RuntimeError("DATABASE_URL is not set (poc/.env); see README 'Database'")
+        raise psycopg.OperationalError("DATABASE_URL is not set (poc/.env, see .env.example)")  # same as "database down" for callers
     return u
 
 
@@ -49,8 +49,8 @@ def connect() -> psycopg.Connection:
 def migrate(con: psycopg.Connection, folder: Path = MIGRATIONS) -> list[str]:
     """Apply every migrations/NNN_*.sql not applied yet, each in its own transaction. Returns the names applied."""
     with con.transaction():
-        con.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         con.execute("SELECT pg_advisory_xact_lock(5252)")  # API and worker starting together apply each file once
+        con.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         done = {r["name"] for r in con.execute("SELECT name FROM schema_migrations")}
         applied = []
         for f in sorted(folder.glob("[0-9][0-9][0-9]_*.sql")):
