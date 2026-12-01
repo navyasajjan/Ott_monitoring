@@ -33,7 +33,7 @@ export function PipelineDiagram({ stages, depth, states, names }: {
         const p = pos[s.id], st = states?.[s.id];
         return (
           <g key={s.id} transform={`translate(${p.x},${p.y})`}>
-            <rect width={W} height={p.h} rx="6" fill="#fff" stroke={st ? COLOR[st] : "var(--line)"} strokeWidth={st ? 2 : 1} />
+            <rect width={W} height={p.h} rx="6" fill="#FBFBF8" stroke={st ? COLOR[st] : "var(--line)"} strokeWidth={st ? 2 : 1} />
             <text x="10" y="18" fontSize="12.5" fontWeight="600" fill="var(--ink)">{s.name.slice(0, 24)}</text>
             <text x="10" y="34" fontSize="10.5" fill={st ? COLOR[st] : "var(--ink-3)"}>{st ?? s.id}{s.on_fail === "continue" ? " · carries on if it fails" : ""}</text>
             {s.items.map((it, i) => (

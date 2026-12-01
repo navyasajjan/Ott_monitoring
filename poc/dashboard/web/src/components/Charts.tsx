@@ -11,9 +11,9 @@ export function AxisChart({ data, max, color, label, span, shade, aria }: {
   return (
     <svg className="chart" viewBox="0 0 400 120" preserveAspectRatio="none" aria-label={aria} style={{ marginTop: 6 }}>
       <g transform={`translate(${P},6)`}>
-        {[0, 1, 2].map((k) => <line key={k} x1="0" x2={W - P} y1={(ih * k) / 2} y2={(ih * k) / 2} stroke="rgba(30,41,59,.08)" />)}
+        {[0, 1, 2].map((k) => <line key={k} x1="0" x2={W - P} y1={(ih * k) / 2} y2={(ih * k) / 2} stroke="#DBE3E9" />)}
         {shade && span > 0 && (
-          <rect x={(shade[0] / span) * (W - P)} y="0" width={((shade[1] - shade[0]) / span) * (W - P)} height={ih} fill="rgba(185,28,28,.08)" />
+          <rect x={(shade[0] / span) * (W - P)} y="0" width={((shade[1] - shade[0]) / span) * (W - P)} height={ih} fill="#E1E5AC" />
         )}
         {line(data, W - P, ih, max || 1, color)}
       </g>

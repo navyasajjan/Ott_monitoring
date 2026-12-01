@@ -89,9 +89,9 @@ export function RunDetailPage({ id, ov, toast, reload }: { id: string; ov: Overv
         </div>
         <div className="glass card" data-spec="Charts · samples.json">
           <h2>Playback over {Math.round(span)} seconds<span className="sub">{shade ? "freeze shaded" : `${samples.length} samples`}</span></h2>
-          <AxisChart data={samples.map((s) => s.t)} max={Math.max(1, ...samples.map((s) => s.t))} color="#0F766E" label="Playback clock" span={span} shade={shade} aria="Playback clock over time" />
-          <AxisChart data={fps} max={Math.max(30, ...fps)} color="#1E293B" label="Frames shown / s" span={span} shade={shade} aria="Frames shown per second over time" />
-          <div className="legend"><span style={{ ["--c" as string]: "#0F766E" }}>Playback clock (s)</span><span style={{ ["--c" as string]: "#1E293B" }}>Frames shown / s</span><span style={{ ["--c" as string]: "rgba(185,28,28,.35)" }}>No new frames</span></div>
+          <AxisChart data={samples.map((s) => s.t)} max={Math.max(1, ...samples.map((s) => s.t))} color="#6AA6DA" label="Playback clock" span={span} shade={shade} aria="Playback clock over time" />
+          <AxisChart data={fps} max={Math.max(30, ...fps)} color="#000000" label="Frames shown / s" span={span} shade={shade} aria="Frames shown per second over time" />
+          <div className="legend"><span style={{ ["--c" as string]: "#6AA6DA" }}>Playback clock (s)</span><span style={{ ["--c" as string]: "#000000" }}>Frames shown / s</span><span style={{ ["--c" as string]: "#E1E5AC" }}>No new frames</span></div>
         </div>
       </div>
 
@@ -105,7 +105,7 @@ export function RunDetailPage({ id, ov, toast, reload }: { id: string; ov: Overv
           <div className="glass card" data-spec="Evidence · GET /evidence/{run}/{file}">
             <h2>Evidence</h2>
             {clip ? (
-              <video src={`/evidence/${run.id}/${clip}`} controls muted preload="metadata" style={{ width: "100%", borderRadius: 8, background: "#0B1220", display: "block" }} />
+              <video src={`/evidence/${run.id}/${clip}`} controls muted preload="metadata" style={{ width: "100%", borderRadius: 8, background: "#000000", display: "block" }} />
             ) : run.files.includes("shot.png") ? (
               <div className="thumb" style={{ aspectRatio: "16/9" }}><img src={`/evidence/${run.id}/shot.png`} alt="Screenshot at the end of the run" style={{ width: "100%", height: "100%", objectFit: "cover" }} /><span>shot.png</span></div>
             ) : <p className="small muted">No picture saved for this run.</p>}

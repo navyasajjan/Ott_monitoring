@@ -47,7 +47,7 @@ export function LivePage({ ov, status, toast, setStatus }: { ov: Overview; statu
                 <img src={`/evidence/${last.id}/shot.png`} alt="Last screenshot of the player" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
               ) : (
                 <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-label="No screenshot yet">
-                  <rect width="320" height="180" fill="#16324A" />
+                  <rect width="320" height="180" fill="#000000" />
                 </svg>
               )}
               <span className="tag">{cur ? "screenshot after the run" : `screenshot · ${last ? ago(last.started_at) : ""}`}</span>
@@ -55,9 +55,9 @@ export function LivePage({ ov, status, toast, setStatus }: { ov: Overview; statu
             <p className="small muted" style={{ margin: "8px 0 0" }}>May look black on DRM content. Playback is judged by the frame counter, not this image.</p>
             <div className="progress" aria-hidden="true"><i style={{ width: `${Math.min(100, ((cur ? cur.elapsed_s : data?.duration_s ?? 0) / win) * 100)}%` }} /></div>
             <div className="grid g3" style={{ marginTop: 12 }}>
-              <div className="metric glass-strong" data-spec="video.currentTime"><div className="top"><span className="small muted">Playback clock</span><span className="v">{samples.length ? `${samples[samples.length - 1].t.toFixed(1)} s` : "—"}</span></div><Spark data={samples.map((s) => s.t)} max={Math.max(1, ...samples.map((s) => s.t))} color="#0F766E" /></div>
-              <div className="metric glass-strong" data-spec="rVFC presentedFrames Δ/s"><div className="top"><span className="small muted">Frames shown / s</span><span className="v">{fps.length ? Math.round(fps[fps.length - 1]) : "—"}</span></div><Spark data={fps} max={Math.max(30, ...fps)} color="#1E293B" /></div>
-              <div className="metric glass-strong" data-spec="video.readyState 0–4"><div className="top"><span className="small muted">Player ready (0–4)</span><span className="v">{samples.length ? samples[samples.length - 1].rs : "—"}</span></div><Spark data={samples.map((s) => s.rs)} max={4} color="#0F766E" /></div>
+              <div className="metric glass-strong" data-spec="video.currentTime"><div className="top"><span className="small muted">Playback clock</span><span className="v">{samples.length ? `${samples[samples.length - 1].t.toFixed(1)} s` : "—"}</span></div><Spark data={samples.map((s) => s.t)} max={Math.max(1, ...samples.map((s) => s.t))} color="#6AA6DA" /></div>
+              <div className="metric glass-strong" data-spec="rVFC presentedFrames Δ/s"><div className="top"><span className="small muted">Frames shown / s</span><span className="v">{fps.length ? Math.round(fps[fps.length - 1]) : "—"}</span></div><Spark data={fps} max={Math.max(30, ...fps)} color="#000000" /></div>
+              <div className="metric glass-strong" data-spec="video.readyState 0–4"><div className="top"><span className="small muted">Player ready (0–4)</span><span className="v">{samples.length ? samples[samples.length - 1].rs : "—"}</span></div><Spark data={samples.map((s) => s.rs)} max={4} color="#6AA6DA" /></div>
             </div>
           </div>
           <div className="glass card" data-spec="StepTimeline · rebuilt from result.json + samples.json">
