@@ -8,7 +8,7 @@ export function PlannedPage({ title, phase, what }: { title: string; phase: numb
       <div className="glass card">
         <h2>What this page will do <Badge c="b-idle" i="i-clock">Phase {phase}</Badge></h2>
         <p style={{ margin: 0 }}>{what}</p>
-        <p className="small muted" style={{ margin: "10px 0 0" }}>Plan: <span className="mono">docs/product-plan.md</span></p>
+        <p className="small muted" style={{ margin: "10px 0 0" }}>Plan: <span className="mono">docs/pipeline-plan.md</span></p>
       </div>
     </section>
   );

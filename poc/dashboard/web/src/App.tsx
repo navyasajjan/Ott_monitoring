@@ -4,7 +4,7 @@ import type { Status } from "./api/types";
 import { Icon } from "./components/Icon";
 import { PauseDialog } from "./components/PauseDialog";
 import { Toast } from "./components/Toast";
-import { DEVICES, NAV, NAV_GROUPS, PLANNED } from "./constants/labels";
+import { DEVICES, NAV_MAIN, NAV_OF, PLANNED } from "./constants/labels";
 import { useHash } from "./hooks/useHash";
 import { useOverview } from "./hooks/useOverview";
 import { useProjectChoice, useProjects } from "./hooks/useProjects";
@@ -24,6 +24,7 @@ import { PlannedPage } from "./pages/PlannedPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { TargetsPage } from "./pages/TargetsPage";
 import { TestCasesPage } from "./pages/TestCasesPage";
 import { clock } from "./utils/format";
@@ -50,8 +51,15 @@ export default function App() {
 
   const flowEdit = hash.match(/^flow\/(new|\d+\/edit)$/);
   const view = hash.startsWith("run/") ? "run" : hash.startsWith("package/") ? "package" : flowEdit ? "flow-edit"
-    : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV.some((n) => n[0] === hash) ? hash : "projects";
-  const navOn = view === "run" ? "runs" : view === "package" ? "packages" : view.startsWith("flow") ? "tests" : view;
+    : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV_OF[hash] ? hash : "projects";
+  const navOn = view === "run" ? "runs" : view === "package" ? "packages" : view.startsWith("flow") ? "tests" : NAV_OF[view];
+  const subs = NAV_MAIN.find(([id]) => id === navOn)?.[2] ?? [];
+  const current = projects?.find((p) => p.id === project);
+  // A run's project: its target's; catalogue sweep runs are aha's, lab runs the test streams'.
+  // shortcut: sweep/lab prefixes fixed here, until targets carry the project in the run index
+  const inProject = (target: string) => (target.startsWith("sweep-") ? "aha" : target.startsWith("lab-") ? "test-streams"
+    : projects?.find((p) => p.targets.includes(target))?.id) === project;
+  const pov = ov && projects ? { ...ov, runs: ov.runs.filter((r) => inProject(r.target)), incidents: ov.incidents.filter((i) => inProject(i.target)) } : ov;
   const fresh = Math.round((now - lastUpdate) / 1000);
   const paused = status?.state === "paused";
   const openInc = ov?.incidents.filter((i) => i.open).length ?? 0;
@@ -62,18 +70,17 @@ export default function App() {
       <div className="app">
         <nav className="side" aria-label="Main" data-spec="SideNav · grouped as the design mock · hash routes">
           <div className="brand"><span className="brand-mark"><Icon id="i-play" /></span><div>OTT Monitor<small>Quality operations</small></div></div>
-          {NAV_GROUPS.map(([group, items]) => (
-            <div key={group} className="nav-group">
-              <div className="nav-label">{group}</div>
-              {items.map(([id, label]) => (
-                <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
-                  {label}
-                  {PLANNED[id] && <span className="soon" title="Not built yet">soon</span>}
-                  {id === "incidents" && openInc > 0 && <span className="count">{openInc}</span>}
-                </a>
-              ))}
-            </div>
-          ))}
+          <a href="#projects" aria-current={navOn === "projects" ? "page" : undefined}>All projects</a>
+          <div className="nav-group">
+            <div className="nav-label">{current?.name ?? project}</div>
+            {NAV_MAIN.map(([id, label], i) => (
+              <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
+                <span className="muted small" aria-hidden="true">{i + 1}</span> {label}
+                {PLANNED[id] && <span className="soon" title="Not built yet">soon</span>}
+                {id === "incidents" && openInc > 0 && <span className="count">{openInc}</span>}
+              </a>
+            ))}
+          </div>
         </nav>
 
         <header className="top" data-spec="TopBar · sticky">
@@ -113,14 +120,21 @@ export default function App() {
             </section>
           ) : (
             <>
+              {subs.length > 1 && (
+                <div className="tabs" role="tablist" aria-label="Sub-pages">
+                  {subs.map(([id, label]) => <a key={id} role="tab" aria-selected={view === id} className={`btn btn-sm${view === id ? " on" : ""}`} href={`#${id}`}>{label}</a>)}
+                </div>
+              )}
+              {view === "overview" && project !== "aha" && <p className="notice">The Command Center shows platform monitoring (aha). This project's runs are in Run History.</p>}
               {view === "overview" && <OverviewPage ov={ov} now={now} onTile={openTarget} toast={toast} />}
               {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} />}
-              {view === "runs" && <RunsPage ov={ov} filter={runFilter} setFilter={setRunFilter} />}
+              {view === "runs" && pov && <RunsPage ov={pov} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
-              {view === "incidents" && <IncidentsPage ov={ov} />}
+              {view === "incidents" && pov && <IncidentsPage ov={pov} />}
               {view === "catalogue" && <CataloguePage />}
               {view === "health" && <HealthPage ov={ov} status={status} now={now} />}
               {view === "targets" && <TargetsPage targets={ov.targets} />}
+              {view === "settings" && <SettingsPage project={current} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}
               {view === "tests" && <TestCasesPage project={project} />}
               {view === "actions" && <ActionsPage />}
@@ -129,7 +143,7 @@ export default function App() {
               {view === "flowrun" && <FlowRunPage id={Number(hash.slice(8))} />}
               {view === "packages" && <PackagesPage status={status} toast={toast} setStatus={setStatus} />}
               {view === "package" && <PackageDetailPage id={Number(hash.slice(8))} status={status} toast={toast} setStatus={setStatus} />}
-              {PLANNED[view] && <PlannedPage title={NAV.find((n) => n[0] === view)![1]} phase={PLANNED[view][0]} what={PLANNED[view][1]} />}
+              {PLANNED[view] && <PlannedPage title={NAV_MAIN.find((n) => n[0] === view)![1]} phase={PLANNED[view][0]} what={PLANNED[view][1]} />}
             </>
           )}
         </main>

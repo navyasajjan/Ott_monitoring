@@ -7,7 +7,8 @@
 - [ ] First aha flow (e.g. Movies page shows cards, no error) as a trial run: needs your OK (one platform page load, no playback)
 - [ ] aha `elements:` marked unverified in app_map.yaml (row_title) to confirm on the first aha flow
 - [ ] Flow logs are stored when a run ends; live log lines while it runs come later
-- [ ] P2: 7-item project navigation (D-54)
+- [x] P2: 7-item project navigation (D-58)
+- [ ] P3: Automated Pipeline (stages, after, on-fail, cancel, progress)
 - [ ] Start the 48 h clean run (Docker/VM) alongside P1 (D-54)
 - [ ] Docker: the image runs check.py only; add `worker.py` when the dashboard moves to the VM
 - [x] WSL2 + Docker Desktop running; B1 on Postgres verified (244 tests, Overview 27–78 ms, API identical before/after)
