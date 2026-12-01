@@ -212,3 +212,24 @@ export interface FlowRunDetail extends FlowRunRow {
 export interface LogLine { ts: string; category: string; message: string }
 
 export interface AppMapNames { kind: string; nav: Record<string, string>; elements: Record<string, string> }
+
+// ---------------------------------------------------------------- P3: pipelines
+
+export interface PipelineItem { kind: "flow" | "package"; id: number; version?: number }
+export interface PipelineStage { id: string; name: string; items: PipelineItem[]; after: string[]; on_fail: "stop" | "continue" }
+export interface PipelineDef { name: string; stages: PipelineStage[] }
+export type StageState = "QUEUED" | "RUNNING" | "PASSED" | "FAILED" | "BLOCKED" | "CANCELLED";
+export interface StageProgress {
+  state: StageState; note?: string;
+  items: { kind: string; id: number; name: string; result: "passed" | "failed" | "error"; flow_run?: number; note?: string }[];
+}
+export interface PipelineRunRow {
+  id: number; state: "queued" | "running" | "passed" | "failed" | "cancelled" | "error"; stages: Record<string, StageProgress>;
+  created_at: string; started_at: string | null; ended_at: string | null;
+}
+export interface Pipeline {
+  id: number; project: string; name: string; definition: PipelineDef; archived: boolean; created_at: string; updated_at: string;
+  issues: Issue[]; depth: Record<string, number>; runs: PipelineRunRow[];
+}
+export interface PipelineRow extends Omit<Pipeline, "issues" | "depth" | "runs"> { last: PipelineRunRow | null }
+export interface PipelineRunDetail extends PipelineRunRow { name: string; project: string; pipeline_id: number; definition: PipelineDef; depth: Record<string, number> }

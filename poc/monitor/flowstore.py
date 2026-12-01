@@ -191,3 +191,61 @@ CATEGORIES = ["Execution", *[c for c, _ in _CATS]]
 def category(msg: str) -> str:
     m = msg.lower().strip()
     return next((c for c, rx in _CATS if re.search(rx, m)), "Execution")
+
+
+# ---------------------------------------------------------------- pipelines (P3)
+
+def create_pipeline(project_id: str, definition: dict[str, Any]) -> int:
+    return db.connect().execute(
+        "INSERT INTO pipelines (project, name, definition, created_at, updated_at) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+        (project_id, str(definition.get("name", ""))[:80], Jsonb(definition), _now(), _now())).fetchone()["id"]
+
+
+def save_pipeline(pid: int, definition: dict[str, Any]) -> None:
+    db.connect().execute("UPDATE pipelines SET name=%s, definition=%s, updated_at=%s WHERE id=%s",
+                         (str(definition.get("name", ""))[:80], Jsonb(definition), _now(), pid))
+
+
+def archive_pipeline(pid: int, archived: bool) -> None:
+    db.connect().execute("UPDATE pipelines SET archived=%s, updated_at=%s WHERE id=%s", (archived, _now(), pid))
+
+
+def pipeline(pid: int) -> dict[str, Any] | None:
+    return db.connect().execute("SELECT * FROM pipelines WHERE id=%s", (pid,)).fetchone()
+
+
+def pipelines(project_id: str | None = None) -> list[dict[str, Any]]:
+    q = "SELECT * FROM pipelines" + (" WHERE project=%s" if project_id else "") + " ORDER BY archived, id"
+    return db.connect().execute(q, (project_id,) if project_id else ()).fetchall()
+
+
+def add_pipeline_run(pid: int, definition: dict[str, Any]) -> int:
+    return db.connect().execute("INSERT INTO pipeline_runs (pipeline_id, definition, created_at) VALUES (%s,%s,%s) RETURNING id",
+                                (pid, Jsonb(definition), _now())).fetchone()["id"]
+
+
+def link_pipeline_job(rid: int, job_id: int) -> None:
+    db.connect().execute("UPDATE pipeline_runs SET job_id=%s WHERE id=%s", (job_id, rid))
+
+
+def pipeline_run(rid: int) -> dict[str, Any] | None:
+    return db.connect().execute(
+        "SELECT r.*, p.name, p.project, j.state AS job_state FROM pipeline_runs r JOIN pipelines p ON p.id=r.pipeline_id "
+        "LEFT JOIN jobs j ON j.id=r.job_id WHERE r.id=%s", (rid,)).fetchone()
+
+
+def pipeline_runs(pid: int, limit: int = 30) -> list[dict[str, Any]]:
+    return db.connect().execute(
+        "SELECT r.id, r.state, r.stages, r.created_at, r.started_at, r.ended_at, r.job_id, j.state AS job_state "
+        "FROM pipeline_runs r LEFT JOIN jobs j ON j.id=r.job_id WHERE r.pipeline_id=%s ORDER BY r.id DESC LIMIT %s",
+        (pid, limit)).fetchall()
+
+
+def update_pipeline_run(rid: int, **cols: Any) -> None:
+    sets = {k: Jsonb(v) if k == "stages" else v for k, v in cols.items()}
+    db.connect().execute(f"UPDATE pipeline_runs SET {', '.join(f'{k}=%s' for k in sets)} WHERE id=%s",  # keys are ours
+                         (*sets.values(), rid))
+
+
+def now() -> str:
+    return _now()

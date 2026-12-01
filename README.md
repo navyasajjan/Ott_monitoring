@@ -33,6 +33,7 @@ docker compose up -d                                      # Postgres (packages, 
 uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080; start it before every test run
 python worker.py                                          # runs the dashboard's queued runs, one at a time (B2); keep it running next to the dashboard
 python flow.py --run ID                                   # one queued test-flow run (the worker starts this; same lock, pause and no-retry rules)
+python pipeline.py --run ID                               # one queued pipeline run (the worker starts this; stages one after another)
 python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
@@ -118,7 +119,8 @@ poc/
     flow/engine.py             flow steps (P1, D-56, D-57): action registry + step runner (in order, when, on_fail, time limit, expected vs actual, first failure blocks the rest, no retry); browser.py's PLAY_TARGET is the built-in flow
     flow/actions.py            the Action Library for user flows (pages, elements, checks, login check, controls, subtitles); names from app_map.yaml only
     flow/validate.py           test definition schema + validator (never runs anything)
-    flowstore.py               projects, flows + versions, flow runs, step results, logs (Postgres)
+    flowstore.py               projects, flows + versions, flow runs, step results, logs, pipelines + runs (Postgres)
+    pipeline.py                pipeline checks (cycles, unknown items), run order, blocking after a failure (P3)
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
     evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
     state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
@@ -193,6 +195,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-01:** P3 (D-59): **Automated Pipeline**: stages of published flows and packages linked by "after", stop or carry on after a failure, a diagram drawn from the saved definition, run through the queue one stream at a time, progress per stage, a stage after a stopped failure is Blocked. Real run on test streams: launch passed, the failure stage failed, its follower was blocked, the independent branch still ran and passed. 306 tests pass.
 - **2026-12-01:** P2 (D-58): the sidebar is now All projects + 7 items inside the chosen project (Overview, Test Packages, Test Cases, Automated Pipeline, Run History, Issues & Logs, Project Settings); older pages are tabs under them; Run History and Issues show only the chosen project's runs; new read-only Project Settings page.
 - **2026-12-01:** P1 done (D-57): test flows made in the dashboard. **Projects** landing page (aha, Test streams, ManoramaMAX blocked), **Action Library** (16 actions), **Flow Builder** (steps, parameters from app-map names, checks, on-fail, run-only-if, time limits, reorder), validate -> trial run -> publish -> run or add to a package. Each run shows every step's expected vs actual, the step that failed, blocked steps, a screenshot of the failure and a log with categories, search and download. Flows run through the same engine as check.py (`flow.py`, started by the worker). Real runs on test streams: a passing flow (start 4.3 s, pause/resume/seek), a failing one (step 2 over its 3 s limit, 2 steps blocked, screenshot), and a package mixing a built-in check with a flow. 291 tests pass.
 - **2026-12-01:** P1 step 1 (D-56): the check engine now runs as flow steps (`monitor/flow/engine.py`). check.py's playback is the built-in flow of 6 actions (open app, close popups, start playback, watch, shadow checks, screenshot), same code and order; every result.json gets `stats.steps` (one row per step). No verdict change: `inject.py` 25/25 CAUGHT, 261 tests pass.

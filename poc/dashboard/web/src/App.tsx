@@ -20,6 +20,7 @@ import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PackageDetailPage } from "./pages/PackageDetailPage";
 import { PackagesPage } from "./pages/PackagesPage";
+import { PipelinePage, PipelineRunPage, PipelinesPage } from "./pages/PipelinesPage";
 import { PlannedPage } from "./pages/PlannedPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
@@ -51,8 +52,9 @@ export default function App() {
 
   const flowEdit = hash.match(/^flow\/(new|\d+\/edit)$/);
   const view = hash.startsWith("run/") ? "run" : hash.startsWith("package/") ? "package" : flowEdit ? "flow-edit"
-    : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV_OF[hash] ? hash : "projects";
-  const navOn = view === "run" ? "runs" : view === "package" ? "packages" : view.startsWith("flow") ? "tests" : NAV_OF[view];
+    : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : hash.startsWith("pipelinerun/") ? "pipelinerun"
+    : hash.startsWith("pipeline/") ? "pipeline" : NAV_OF[hash] ? hash : "projects";
+  const navOn = view === "run" ? "runs" : view === "package" ? "packages" : view.startsWith("flow") ? "tests" : view.startsWith("pipeline") ? "pipelines" : NAV_OF[view];
   const subs = NAV_MAIN.find(([id]) => id === navOn)?.[2] ?? [];
   const current = projects?.find((p) => p.id === project);
   // A run's project: its target's; catalogue sweep runs are aha's, lab runs the test streams'.
@@ -135,6 +137,9 @@ export default function App() {
               {view === "health" && <HealthPage ov={ov} status={status} now={now} />}
               {view === "targets" && <TargetsPage targets={ov.targets} />}
               {view === "settings" && <SettingsPage project={current} />}
+              {view === "pipelines" && <PipelinesPage project={project} />}
+              {view === "pipeline" && <PipelinePage key={hash} id={hash === "pipeline/new" ? null : Number(hash.slice(9))} project={project} toast={toast} />}
+              {view === "pipelinerun" && <PipelineRunPage id={Number(hash.slice(12))} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}
               {view === "tests" && <TestCasesPage project={project} />}
               {view === "actions" && <ActionsPage />}

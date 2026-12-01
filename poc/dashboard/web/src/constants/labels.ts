@@ -37,9 +37,7 @@ export const NAV_MAIN: [string, string, [string, string][]][] = [
 export const NAV_OF: Record<string, string> = Object.fromEntries([["projects", "projects"], ...NAV_MAIN.flatMap(([id, , subs]) =>
   (subs.length ? subs : [[id, ""]]).map(([sub]) => [sub, id]))]);
 /** Pages that are not built yet: what they will do and in which phase (docs/pipeline-plan.md). */
-export const PLANNED: Record<string, [number, string]> = {
-  pipelines: [3, "Connect tests and packages into one saved, runnable pipeline: stages, order, stop or carry on after a failure. Runs one stream at a time."],
-};
+export const PLANNED: Record<string, [number, string]> = {};
 
 export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
   PASS: ["b-ok", "i-check", "Pass"], FAIL: ["b-bad", "i-x", "Fail"],

@@ -39,6 +39,8 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
         if flows:
             cmds.append([sys.executable, "flow.py", *[x for i in flows for x in ("--run", str(i))]])
         return cmds
+    if kind == "pipeline":
+        return [[sys.executable, "pipeline.py", "--run", str(int(args["pipeline_run"]))]]
     raise ValueError(f"unknown job kind {kind!r}")
 
 
