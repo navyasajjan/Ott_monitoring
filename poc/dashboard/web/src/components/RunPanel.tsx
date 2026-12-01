@@ -53,7 +53,7 @@ export function RunPanel({ status, toast, setStatus }: { status: Status | null; 
       </div>
       {job && !job.worker_running && (
         <p className="notice" role="alert" style={{ marginTop: 8 }}>
-          The worker is not running, so queued runs will wait. Start it in a terminal: <span className="mono">python worker.py</span> (in poc/).
+          The worker is not running, so queued runs will wait. Start it in a terminal: <span className="mono">python worker.py</span>.
         </p>
       )}
       <p className="small muted" style={{ margin: "8px 0 0" }}>

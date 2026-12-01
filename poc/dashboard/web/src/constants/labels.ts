@@ -25,19 +25,17 @@ export const REASON_ICON: Record<string, string> = { FROZEN: "i-snow", BLACK: "i
 /** Main navigation (ui.md §2, D-54): the Projects landing, then 7 items that work inside the chosen project.
  * [hash id, label, sub-pages shown as tabs]. Pages of the old mock that are not built are left out (plan §4). */
 export const NAV_MAIN: [string, string, [string, string][]][] = [
-  ["overview", "Overview", [["overview", "Command Center"], ["health", "Platform Health"], ["live", "Active Runs"]]],
+  ["overview", "Overview", [["overview", "Command Center"], ["live", "Active Runs"]]],
   ["packages", "Test Packages", []],
   ["tests", "Test Cases", [["tests", "Test Cases"], ["actions", "Action Library"]]],
   ["pipelines", "Automated Pipeline", []],
   ["runs", "Run History", [["runs", "Runs"], ["catalogue", "Catalogue sweep"]]],
   ["incidents", "Issues & Logs", []],
-  ["settings", "Project Settings", [["settings", "Project"], ["targets", "Targets"]]],
+  ["settings", "Project Settings", []],
 ];
 /** Every routable page id and its main item. */
 export const NAV_OF: Record<string, string> = Object.fromEntries([["projects", "projects"], ...NAV_MAIN.flatMap(([id, , subs]) =>
   (subs.length ? subs : [[id, ""]]).map(([sub]) => [sub, id]))]);
-/** Pages that are not built yet: what they will do and in which phase (docs/pipeline-plan.md). */
-export const PLANNED: Record<string, [number, string]> = {};
 
 export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
   PASS: ["b-ok", "i-check", "Pass"], FAIL: ["b-bad", "i-x", "Fail"],

@@ -1,4 +1,4 @@
-import type { Incident, Overview, Run, Target } from "../api/types";
+import type { Incident, Overview, Run, Status, Target } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
 import { RUN_NOW_HELP, STATE, TileState, counts } from "../constants/labels";
@@ -13,7 +13,7 @@ export function tileState(t: Target, runs: Run[], incidents: Incident[]): TileSt
   return last.result === "PASS" ? "ok" : "warn";
 }
 
-export function OverviewPage({ ov, now, onTile, toast }: { ov: Overview; now: number; onTile: (id: string) => void; toast: (m: string) => void }) {
+export function OverviewPage({ ov, status, now, onTile, toast }: { ov: Overview; status: Status | null; now: number; onTile: (id: string) => void; toast: (m: string) => void }) {
   const today = new Date(now).toISOString().slice(0, 10);
   const counted = ov.runs.filter(counts);  // test-stream and fault-lab runs are never counted (D-29)
   const realRuns = counted.filter((r) => ov.targets.some((t) => t.id === r.target));
@@ -23,6 +23,12 @@ export function OverviewPage({ ov, now, onTile, toast }: { ov: Overview; now: nu
   const falsePer100 = labelled.length ? (100 * counted.filter((r) => r.label === "false").length) / counted.length : 0;
   const first = open[0];
   const firstRun = first ? first.runs[first.runs.length - 1] : realRuns.find((r) => !r.ok)?.id;
+  // Monitor health (was its own page): is the bot running, logged in and inside its limits?
+  const h = ov.health;
+  const ageMin = h.last_run_at ? (now - new Date(h.last_run_at).getTime()) / 60000 : Infinity;
+  const paused = status?.state === "paused";
+  const loggedIn = h.logins.filter((l) => l.logged_in).length;
+  const needLogin = h.logins.find((l) => !l.logged_in);
 
   return (
     <section className="view on" aria-labelledby="h-ov">
@@ -51,6 +57,24 @@ export function OverviewPage({ ov, now, onTile, toast }: { ov: Overview; now: nu
           <div className="kpi glass-strong"><div className="v">{runsToday.filter((r) => r.result === "FAIL").length}</div><div className="l">Failed runs today</div></div>
           <div className="kpi glass-strong"><div className="v">{open.length}</div><div className="l">Open incidents</div></div>
           <div className="kpi glass-strong"><div className="v">{falsePer100.toFixed(1)}</div><div className="l">False alerts / 100 checks</div></div>
+        </div>
+      </div>
+      <div className="grid g4" style={{ marginBottom: 14 }} aria-label="Monitor health" data-spec="GET /api/overview → health">
+        <div className="stat"><div className="top">Last run<span className="chip"><Icon id="i-clock" /></span></div>
+          <div className="v num">{h.last_run_at ? clock(h.last_run_at) : "—"}</div>
+          {ageMin <= 30 ? <Badge c="b-ok" i="i-check">On schedule</Badge> : <Badge c="b-warn" i="i-minus">No run for {ageMin === Infinity ? "ever" : `${Math.round(ageMin)} min`}</Badge>}
+        </div>
+        <div className="stat"><div className="top">Monitor now<span className="chip"><Icon id="i-pulse" /></span></div>
+          <div className="v">{paused ? "Paused" : status?.state === "running" ? "Running" : "Idle"}</div>
+          <span className="small muted">{h.runs_last_hour} runs last hour · {h.monitor_errors} monitor errors</span>
+        </div>
+        <div className="stat"><div className="top">Login sessions<span className="chip"><Icon id="i-lock" /></span></div>
+          <div className="v">{h.logins.length ? `${loggedIn} of ${h.logins.length}` : "None needed"}</div>
+          <span className="small muted">{needLogin ? `python check.py --login ${needLogin.target}` : "All saved"}</span>
+        </div>
+        <div className="stat"><div className="top">Disk used<span className="chip"><Icon id="i-grid" /></span></div>
+          <div className="v num">{h.disk_used_pct}%</div>
+          <div className={`bar${h.disk_used_pct > 85 ? " low" : ""}`}><i style={{ width: `${h.disk_used_pct}%` }} /></div>
         </div>
       </div>
       <div className="tiles" data-spec="TargetTile[] · targets.yaml + last 12 runs">

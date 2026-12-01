@@ -4,7 +4,7 @@ import type { Status } from "./api/types";
 import { Icon } from "./components/Icon";
 import { PauseDialog } from "./components/PauseDialog";
 import { Toast } from "./components/Toast";
-import { DEVICES, NAV_MAIN, NAV_OF, PLANNED } from "./constants/labels";
+import { DEVICES, NAV_MAIN, NAV_OF } from "./constants/labels";
 import { useHash } from "./hooks/useHash";
 import { useOverview } from "./hooks/useOverview";
 import { useProjectChoice, useProjects } from "./hooks/useProjects";
@@ -14,21 +14,20 @@ import { CataloguePage } from "./pages/CataloguePage";
 import { FlowBuilderPage } from "./pages/FlowBuilderPage";
 import { FlowDetailPage } from "./pages/FlowDetailPage";
 import { FlowRunPage } from "./pages/FlowRunPage";
-import { HealthPage } from "./pages/HealthPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PackageDetailPage } from "./pages/PackageDetailPage";
 import { PackagesPage } from "./pages/PackagesPage";
 import { PipelinePage, PipelineRunPage, PipelinesPage } from "./pages/PipelinesPage";
-import { PlannedPage } from "./pages/PlannedPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { TargetsPage } from "./pages/TargetsPage";
 import { TestCasesPage } from "./pages/TestCasesPage";
 import { clock } from "./utils/format";
+
+const NAV_ICON: Record<string, string> = { overview: "i-pulse", packages: "i-grid", tests: "i-list", pipelines: "i-live", runs: "i-clock", incidents: "i-alert", settings: "i-target" };
 
 export default function App() {
   const hash = useHash();
@@ -71,30 +70,39 @@ export default function App() {
     <>
       <div className="app">
         <nav className="side" aria-label="Main" data-spec="SideNav · grouped as the design mock · hash routes">
-          <div className="brand"><span className="brand-mark"><Icon id="i-play" /></span><div>OTT Monitor<small>Quality operations</small></div></div>
-          <a href="#projects" aria-current={navOn === "projects" ? "page" : undefined}>All projects</a>
+          <div className="brand"><span className="brand-mark"><Icon id="i-play" /></span><div>OTT Monitor<small>Stream quality</small></div></div>
+          <div className="side-pick">
+            <label htmlFor="proj">Project</label>
+            <select id="proj" value={project} onChange={(e) => chooseProject(e.target.value)} title="Tests and runs work inside this project">
+              {(projects ?? [{ id: project, name: project, state: "active" }]).map((p) => (
+                <option key={p.id} value={p.id}>{p.state === "active" ? p.name : `${p.name} (${p.state})`}</option>))}
+            </select>
+            {current && <small>{current.environment} · {current.devices.join(", ")}</small>}
+          </div>
           <div className="nav-group">
-            <div className="nav-label">{current?.name ?? project}</div>
-            {NAV_MAIN.map(([id, label], i) => (
+            <a href="#projects" aria-current={navOn === "projects" ? "page" : undefined}><Icon id="i-grid" /> All projects</a>
+            <div className="nav-label">This project</div>
+            {NAV_MAIN.map(([id, label]) => (
               <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
-                <span className="muted small" aria-hidden="true">{i + 1}</span> {label}
-                {PLANNED[id] && <span className="soon" title="Not built yet">soon</span>}
+                <Icon id={NAV_ICON[id]} /> {label}
                 {id === "incidents" && openInc > 0 && <span className="count">{openInc}</span>}
               </a>
             ))}
           </div>
+          <div className="side-foot">{status?.state === "paused" ? "Checks paused" : "One stream at a time · no retries"}</div>
         </nav>
 
         <header className="top" data-spec="TopBar · sticky">
-          <strong>Project</strong>
-          <select className="ws" aria-label="Project" value={project} onChange={(e) => chooseProject(e.target.value)} title="Tests and runs work inside this project">
-            {(projects ?? [{ id: project, name: project, state: "active" }]).map((p) => (
-              <option key={p.id} value={p.id}>{p.state === "active" ? p.name : `${p.name} (${p.state})`}</option>))}
-          </select>
+          <nav className="crumbs" aria-label="Breadcrumb">
+            <a href="#projects">All projects</a>
+            {navOn !== "projects" && <><span className="sep">›</span><a href="#overview">{current?.name ?? project}</a>
+              <span className="sep">›</span><b>{NAV_MAIN.find(([id]) => id === navOn)?.[1]}</b></>}
+          </nav>
+          <div className="spacer" />
           <select className="ws" aria-label="Device" defaultValue="Web" title="Only web Chrome exists today">
             {DEVICES.map(([n, on]) => <option key={n} value={n} disabled={!on}>{on ? n : `${n} (not supported yet)`}</option>)}
           </select>
-          <span className="env" title="Where this dashboard reads from">POC · runs/</span>
+          {current && <span className="env" title="Environment of this project">{current.environment}</span>}
           {status && (paused ? (
             <span className="badge b-idle"><Icon id="i-pause" /><span>Paused · {status.paused_since ? clock(status.paused_since) : ""}</span></span>
           ) : status.state === "running" ? (
@@ -102,7 +110,6 @@ export default function App() {
           ) : (
             <span className="badge b-idle"><Icon id="i-clock" /><span>Idle</span></span>
           ))}
-          <div className="spacer" />
           <span className={`fresh${fresh > 30 || error ? " stale" : ""}`} data-spec="stale after 30 s">
             <Icon id="i-refresh" />
             <span>{error ? "Can't reach the API" : fresh < 2 ? "Updated just now" : `Updated ${fresh} s ago`}</span>
@@ -117,7 +124,7 @@ export default function App() {
             <section className="view on">
               <div className="glass card">
                 <h2>{error ? "Can't reach the monitor API" : "Loading…"}</h2>
-                {error && <p className="small muted" style={{ margin: 0 }}>Start it from poc/: <span className="mono">uvicorn dashboard.api:app --host 127.0.0.1 --port 8080</span></p>}
+                {error && <p className="small muted" style={{ margin: 0 }}>Start the API: <span className="mono">uvicorn dashboard.api:app --host 127.0.0.1 --port 8080</span></p>}
               </div>
             </section>
           ) : (
@@ -128,15 +135,13 @@ export default function App() {
                 </div>
               )}
               {view === "overview" && project !== "aha" && <p className="notice">The Command Center shows platform monitoring (aha). This project's runs are in Run History.</p>}
-              {view === "overview" && <OverviewPage ov={ov} now={now} onTile={openTarget} toast={toast} />}
+              {view === "overview" && <OverviewPage ov={ov} status={status} now={now} onTile={openTarget} toast={toast} />}
               {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} />}
               {view === "runs" && pov && <RunsPage ov={pov} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
               {view === "incidents" && pov && <IncidentsPage ov={pov} />}
               {view === "catalogue" && <CataloguePage />}
-              {view === "health" && <HealthPage ov={ov} status={status} now={now} />}
-              {view === "targets" && <TargetsPage targets={ov.targets} />}
-              {view === "settings" && <SettingsPage project={current} />}
+              {view === "settings" && <SettingsPage project={current} targets={ov.targets} />}
               {view === "pipelines" && <PipelinesPage project={project} />}
               {view === "pipeline" && <PipelinePage key={hash} id={hash === "pipeline/new" ? null : Number(hash.slice(9))} project={project} toast={toast} />}
               {view === "pipelinerun" && <PipelineRunPage id={Number(hash.slice(12))} />}
@@ -148,7 +153,6 @@ export default function App() {
               {view === "flowrun" && <FlowRunPage id={Number(hash.slice(8))} />}
               {view === "packages" && <PackagesPage status={status} toast={toast} setStatus={setStatus} />}
               {view === "package" && <PackageDetailPage id={Number(hash.slice(8))} status={status} toast={toast} setStatus={setStatus} />}
-              {PLANNED[view] && <PlannedPage title={NAV_MAIN.find((n) => n[0] === view)![1]} phase={PLANNED[view][0]} what={PLANNED[view][1]} />}
             </>
           )}
         </main>

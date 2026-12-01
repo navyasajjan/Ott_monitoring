@@ -9,6 +9,7 @@
 - [ ] Flow logs are stored when a run ends; live log lines while it runs come later
 - [x] P2: 7-item project navigation (D-58)
 - [x] P3: Automated Pipeline (D-59)
+- [x] Dashboard refresh: palette, OTT Studio look, Health + Targets folded in (D-60)
 - [ ] P4: onboarding wizard + config versions + reuse flows across projects
 - [ ] Start the 48 h clean run (Docker/VM) alongside P1 (D-54)
 - [ ] Docker: the image runs check.py only; add `worker.py` when the dashboard moves to the VM

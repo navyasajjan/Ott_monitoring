@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { getJSON } from "../api/client";
-import type { AppMapNames, Project } from "../api/types";
+import type { AppMapNames, Project, Target } from "../api/types";
 import { Badge } from "../components/Badge";
 
 /** Project Settings (ui.md §2 item 7): the project's facts, its targets and the page/element names its flows may use.
  * Read-only here: targets.yaml and app_map.yaml stay the homes (CLAUDE.md); editing for new projects comes with onboarding. */
-export function SettingsPage({ project }: { project: Project | undefined }) {
+export function SettingsPage({ project, targets }: { project: Project | undefined; targets: Target[] }) {
   const [names, setNames] = useState<AppMapNames | null>(null);
   const page = project?.targets[0];
   useEffect(() => { if (page) getJSON<AppMapNames>(`/api/app-map?target=${encodeURIComponent(page)}`).then(setNames).catch(() => setNames(null)); }, [page]);
@@ -38,6 +38,22 @@ export function SettingsPage({ project }: { project: Project | undefined }) {
             </table></div>
           )}
         </div>
+      </div>
+      <div className="glass card" style={{ marginTop: 14 }} data-spec="targets.yaml via check.load_targets()">
+        <h2>Targets<span className="sub">read-only · edit targets.yaml</span></h2>
+        <div className="table-wrap"><table>
+          <thead><tr><th>Id</th><th>Type</th><th>Env</th><th>Audio</th><th>Watch</th><th>Login</th><th>Page</th></tr></thead>
+          <tbody>
+            {targets.filter((t) => project.targets.includes(t.id)).map((t) => (
+              <tr key={t.id}>
+                <td className="mono">{t.id}</td><td>{t.type} <span className="type">{t.kind}</span></td><td>{t.env}</td>
+                <td>{t.audio ? "checked" : "off"}</td><td className="num">{t.window_s ?? "—"} s</td>
+                <td>{t.auth === "required" ? (t.logged_in ? <Badge c="b-ok" i="i-check">logged in</Badge> : <Badge c="b-idle" i="i-lock">login needed</Badge>) : "none"}</td>
+                <td className="mono" title={t.url} style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.url.replace(/^https?:\/\//, "")}</td>
+              </tr>))}
+          </tbody>
+        </table></div>
+        {!project.targets.length && <p className="small muted" style={{ margin: 0 }}>No targets in this project yet.</p>}
       </div>
     </section>
   );

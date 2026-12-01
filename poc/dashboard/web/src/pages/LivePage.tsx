@@ -37,7 +37,7 @@ export function LivePage({ ov, status, toast, setStatus }: { ov: Overview; statu
       </div>
       <RunPanel status={status} toast={toast} setStatus={setStatus} />
       {!cur && !last ? (
-        <div className="glass card"><h2>No runs yet</h2><p className="small muted" style={{ margin: 0 }}>Start one from poc/: <span className="mono">python check.py --target control-apple-bipbop --no-alert</span></p></div>
+        <div className="glass card"><h2>No runs yet</h2><p className="small muted" style={{ margin: 0 }}>Start one: <span className="mono">python check.py --target control-apple-bipbop --no-alert</span></p></div>
       ) : (
         <div className="live-grid">
           <div className="glass card" data-spec="LiveFrame · shot.png of the run">
