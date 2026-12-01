@@ -272,7 +272,7 @@ def work() -> threading.Thread:
 
 
 def test_commands_are_the_same_as_the_terminal() -> None:
-    live, sw = worker.command("live", {}), worker.command("sweep", {"limit": 37})
+    (live,), (sw,) = worker.command("live", {}), worker.command("sweep", {"limit": 37})
     assert live[1:] == ["check.py", "--target", sweep.TARGET, "--no-alert"]
     assert sw[1:] == ["sweep.py", "--limit", "37"]
 

@@ -24,7 +24,7 @@ export const REASON_ICON: Record<string, string> = { FROZEN: "i-snow", BLACK: "i
 
 /** Sidebar groups, same order as the design mock (docs/Dashboard.md section 3). [hash id, label] */
 export const NAV_GROUPS: [string, [string, string][]][] = [
-  ["Overview", [["overview", "Command Center"], ["health", "Platform Health"]]],
+  ["Overview", [["projects", "Projects"], ["overview", "Command Center"], ["health", "Platform Health"]]],
   ["Test Studio", [["packages", "Test Packages"], ["tests", "Test Cases"], ["actions", "Action Library"]]],
   ["Journeys", [["journeys", "Journey Library"]]],
   ["Content Monitoring", [["catalogue", "Catalogue"], ["targets", "Targets"], ["collections", "Collections"], ["coverage", "Coverage"]]],
@@ -38,7 +38,6 @@ export const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 
 /** Pages in the mock that are not built yet: what they will do and in which phase (docs/product-plan.md). */
 export const PLANNED: Record<string, [number, string]> = {
-  actions: [2, "Our checks as typed building blocks (start, buffering, black, subtitles, ads ...) for the test builder."],
   journeys: [5, "End-to-end viewer journeys (login, find a movie, play, switch audio) with step-by-step results."],
   collections: [4, "Saved groups of content targets, used by sweeps and monitoring plans."],
   coverage: [4, "Tested, untested, failed and unavailable content per type."],
@@ -80,8 +79,21 @@ export const TEST_STATUS: Record<TestStatus, [string, string, string]> = {
 /** A test's result in a run: FAIL = its code was raised; CLEAR = not raised (not proof of a pass). */
 export const TEST_RESULT: Record<TestResult, [string, string, string]> = {
   FAIL: ["b-bad", "i-x", "Failed"], CLEAR: ["b-ok", "i-check", "No problem found"], NOT_RUN: ["b-idle", "i-minus", "Not run"],
+  PASS: ["b-ok", "i-check", "Passed"],
 };
 
-/** Workspace pickers. shortcut: fixed lists until Phase 3 (platforms) / Phase 7 (devices) store them. */
-export const PLATFORMS: [string, boolean, string][] = [["Aha", true, "aha staging (cleared, D-23)"], ["ManoramaMAX", false, "blocked by Akamai (D-46)"]];
+/** Step and flow-run states (ui.md §10): a step after a failure is Blocked, never Failed. */
+export const STEP_STATUS: Record<string, [string, string, string]> = {
+  PASSED: ["b-ok", "i-check", "Passed"], FAILED: ["b-bad", "i-x", "Failed"], BLOCKED: ["b-idle", "i-lock", "Blocked"],
+  SKIPPED: ["b-idle", "i-minus", "Skipped"], NOT_TESTED: ["b-warn", "i-alert", "Not tested"],
+};
+export const RUN_STATE: Record<string, [string, string, string]> = {
+  queued: ["b-idle", "i-clock", "Queued"], running: ["b-info", "i-play", "Running"], passed: ["b-ok", "i-check", "Passed"],
+  failed: ["b-bad", "i-x", "Failed"], error: ["b-warn", "i-alert", "Could not run"], cancelled: ["b-idle", "i-x", "Cancelled"],
+};
+export const VERSION_STATE: Record<string, [string, string, string]> = {
+  draft: ["b-idle", "i-minus", "Draft"], validated: ["b-info", "i-check", "Validated"], published: ["b-ok", "i-check", "Published"],
+};
+
+/** Device picker. shortcut: a fixed list until Phase 7 stores devices. */
 export const DEVICES: [string, boolean][] = [["Web", true], ["Android TV", false], ["Samsung TV", false], ["LG TV", false], ["Android", false], ["iOS", false]];

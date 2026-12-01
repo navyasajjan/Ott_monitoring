@@ -104,7 +104,12 @@ def test_bad_packages_refused(client: TestClient, body: dict) -> None:
 
 def test_package_command_is_the_terminal_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "load_targets", lambda: [{"name": "a"}, {"name": "b"}])
-    assert worker.command("package", {"targets": ["a", "b"]})[1:] == ["check.py", "--target", "a", "--target", "b", "--no-alert"]
+    (cmd,) = worker.command("package", {"targets": ["a", "b"]})
+    assert cmd[1:] == ["check.py", "--target", "a", "--target", "b", "--no-alert"]
+    check, flows = worker.command("package", {"targets": ["a"], "flow_runs": [7, 8]})  # flows run after the checks
+    assert flows[1:] == ["flow.py", "--run", "7", "--run", "8"]
+    (only,) = worker.command("flow", {"flow_runs": [3]})
+    assert only[1:] == ["flow.py", "--run", "3"]
     with pytest.raises(ValueError):  # the worker checks the names again: only targets.yaml names reach the command line
         worker.command("package", {"targets": ["a", "evil; rm -rf /"]})
 

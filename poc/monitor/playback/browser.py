@@ -13,7 +13,9 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any, Literal, TYPE_CHECKING
+
+from pydantic import BaseModel, Field
 
 from monitor import config
 from monitor.checks import ads, availability, content, controls, subtitles
@@ -105,23 +107,28 @@ RECT_JS = """() => {
 FaultHook = Callable[["Page", str], Awaitable[None]]
 
 
-async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | None = None) -> tuple[Verdict, Path]:
+async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | None = None,
+                     flow: list[dict[str, Any]] | None = None, lines: list[str] | None = None) -> tuple[Verdict, Path]:
     """Open one target, watch it for window_s, and decide. Evidence goes to runs/<time>_<name>/, with
-    log.txt: one line per step, kept up to date while the check runs (the dashboard shows it)."""
+    log.txt: one line per step, kept up to date while the check runs (the dashboard shows it).
+    `flow`: a user-made flow's validated steps instead of the built-in PLAY_TARGET; its steps decide the
+    result (a failed step is a FAIL, not a monitor error). `lines` receives every log line (log.txt is capped)."""
     out = config.RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
     log: list[str] = []
 
     def say(msg: str) -> None:
         log.append(f"{time.strftime('%H:%M:%S')}  {scrub(msg)}")
+        if lines is not None:
+            lines.append(log[-1])
         write_log(out / "log.txt", log)
 
     say(f"check {target['name']} ({target['kind']}{', live' if target.get('live') else ''}), "
-        f"watching {target['window_s']} s")
+        + (f"flow of {len(flow)} steps" if flow is not None else f"watching {target['window_s']} s"))
     shadow: list[dict[str, Any]] = []  # PRD-15 check results: recorded, never change the verdict (BR-1503)
     steps: list[dict[str, Any]] = []  # one row per flow step (P1): which step ran, failed or was blocked
     try:
-        v = await _watch(pw, target, fault, out, say, shadow, steps)
+        v = await _watch(pw, target, fault, out, say, shadow, steps, flow)
     except BaseException as e:  # a crash still leaves a log and a result, so the dashboard can show it
         for line in (f"monitor error: {type(e).__name__}: {e}".splitlines() or [""])[:8]:
             say(line)
@@ -157,6 +164,29 @@ class Play:
     rec: asyncio.Task[str] | None = None
     rec_start: float = 0.0
     raw: dict[str, Any] = field(default_factory=dict)
+    flow: bool = False  # a user-made flow (steps decide the result) rather than the built-in check
+    step_id: str = ""  # set by the engine before each step
+
+    async def on_step_failed(self, sid: str) -> list[str] | None:
+        """Flows only: a screenshot of the moment a step failed (ui.md §4: evidence)."""
+        if not self.flow or self.page is None:
+            return None
+        name = f"fail-{sid}.png"
+        await self.page.screenshot(path=str(self.out / name))
+        self.say(f"step {sid} failed: screenshot {name}")
+        return [name]
+
+
+SAMPLE_CODES = ["NO_START", "PLAYER_ERROR", "BUFFERING", "FROZEN", "LIVE_STALLED", "LIVE_ENDED", "SESSION_EXPIRED",
+                "BLACK", "AUDIO_SILENT"]  # what watch_playback can find; a flow may leave some out
+
+
+class WatchParams(BaseModel):
+    model_config = {"extra": "forbid"}
+    window_s: int | None = Field(None, ge=5, le=300, description="Seconds to watch (empty: the target's window_s)")
+    fail_on: list[Literal["NO_START", "PLAYER_ERROR", "BUFFERING", "FROZEN", "LIVE_STALLED", "LIVE_ENDED",
+                          "SESSION_EXPIRED", "BLACK", "AUDIO_SILENT"]] = Field(
+        default_factory=lambda: list(SAMPLE_CODES), description="Problems that fail this step")
 
 
 # The built-in flow: what every check.py / sweep / inject.py check runs, in this order.
@@ -165,9 +195,10 @@ PLAY_TARGET = [{"action": a} for a in ("open_app", "dismiss_popups", "start_play
 
 
 async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
-                 say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]]) -> Verdict:
-    """check_once's work: open one browser session, run the Play target flow, then judge."""
-    p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps)
+                 say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]],
+                 flow: list[dict[str, Any]] | None = None) -> Verdict:
+    """check_once's work: open one browser session, run the Play target flow (or a user flow), then judge."""
+    p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps, flow=flow is not None)
     state = state_path(target)
 
     browser = await pw.chromium.launch(
@@ -215,15 +246,20 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     try:
         if fault:
             await fault(page, "setup")
-        if err := await engine.run_steps(p, PLAY_TARGET, steps, lambda: round(time.monotonic() - p.t0, 2)):
+        err = await engine.run_steps(p, flow or PLAY_TARGET, steps, lambda: round(time.monotonic() - p.t0, 2))
+        if err and not p.flow:  # the built-in check: a failed step is a monitor error, as before
             raise err
+        if p.flow and p.samples and not p.raw:  # the screenshot step was blocked or left out: still crop the clip
+            with contextlib.suppress(Exception):
+                p.raw = await page.evaluate(RECT_JS)
+            p.raw = p.raw or {"x": 0, "y": 0, "w": VIEW_W, "h": VIEW_H, "ox": 0, "oy": 0}  # whole page
     finally:
         await ctx.close()
         await browser.close()
-    return await _judge(p)
+    return await _finish_flow(p, flow) if p.flow else await _judge(p)
 
 
-@engine.action("open_app")
+@engine.action("open_app", title="Open the app", group="App and pages", gives=("page",), public=True)
 async def open_app(p: Play, params: dict[str, Any]) -> None:
     """The local test player for a test stream, else the target's page (with its saved login)."""
     target, page, say = p.target, p.page, p.say
@@ -240,8 +276,10 @@ async def open_app(p: Play, params: dict[str, Any]) -> None:
         say("page loaded")
 
 
-@engine.action("dismiss_popups")
+@engine.action("dismiss_popups", title="Close pop-ups", group="App and pages", kinds=("page",), needs=("page",),
+               public=True)
 async def dismiss_popups(p: Play, params: dict[str, Any]) -> None:
+    """Close the target's known pop-ups (dismiss_selectors) if they show."""
     if p.target["kind"] in TEST_KINDS:
         return
     for sel in p.target.get("dismiss_selectors", []):
@@ -250,7 +288,8 @@ async def dismiss_popups(p: Play, params: dict[str, Any]) -> None:
             p.say(f"closed popup {sel}")
 
 
-@engine.action("start_playback")
+@engine.action("start_playback", title="Press Play", group="Playback", needs=("page",), public=True,
+               note="Clicks the play button (play_button in the app map); test streams start by themselves.")
 async def start_playback(p: Play, params: dict[str, Any]) -> None:
     """Click the target's play button, if it has one; no button within PLAY_WAIT_S -> say why, then fail."""
     if p.target["kind"] in TEST_KINDS or not p.target.get("play_selector"):
@@ -266,10 +305,13 @@ async def start_playback(p: Play, params: dict[str, Any]) -> None:
     p.say("play button clicked")
 
 
-@engine.action("watch_playback")
-async def watch_playback(p: Play, params: dict[str, Any]) -> None:
+@engine.action("watch_playback", title="Watch playback and check it", group="Playback", params=WatchParams,
+               needs=("page",), gives=("playing",), asserts=True, public=True, evidence=("samples", "clip"),
+               note="Plays for the window and checks start, buffering, frozen, black, silence, live edge, login.")
+async def watch_playback(p: Play, params: dict[str, Any]) -> dict[str, str] | None:
     """Record, and sample the player once a second for window_s (longer while an ad plays)."""
     target, page, say, out = p.target, p.page, p.say, p.out
+    window = int(params.get("window_s") or target["window_s"])
     say("recording screen + audio (ffmpeg)" if p.capture else "recording video only (Playwright, no audio check)")
     # shortcut: the Linux clip covers window_s only, so film after a long ad gets no black/silence check;
     # record longer once ads are seen on the platform (Windows' Playwright video covers the whole watch)
@@ -277,14 +319,14 @@ async def watch_playback(p: Play, params: dict[str, Any]) -> None:
         p.rec = asyncio.create_task(run(
             "ffmpeg", "-y", "-hide_banner", "-f", "x11grab", "-video_size", f"{VIEW_W}x{VIEW_H}",
             "-framerate", "15", "-i", os.environ["DISPLAY"], "-f", "pulse", "-i",
-            os.getenv("PULSE_SOURCE", "default"), "-t", str(target["window_s"]),
+            os.getenv("PULSE_SOURCE", "default"), "-t", str(window),
             "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(out / "clip.mp4")))
     p.rec_start = time.monotonic() - p.t0
 
     fired = False
     samples = p.samples
     ad_sel = APP.get("ad_playing") or []
-    while len(samples) < ads.watch_until(samples, int(target["window_s"])):  # longer while an ad plays
+    while len(samples) < ads.watch_until(samples, window):  # longer while an ad plays
         s = await page.evaluate(SAMPLE_JS, ad_sel) or {}
         s["ts"] = round(time.monotonic() - p.t0, 2)
         samples.append(s)
@@ -299,9 +341,29 @@ async def watch_playback(p: Play, params: dict[str, Any]) -> None:
 
     if ad := ads.ads_result(samples, bool(target.get("ad_free"))):
         p.shadow.append(ad)
+    if (fail_on := params.get("fail_on")) is not None:  # flows: judge what the samples show now
+        return _assert_playback(p, list(fail_on))
+    return None
 
 
-@engine.action("shadow_checks")
+def _assert_playback(p: Play, fail_on: list[str]) -> dict[str, str]:
+    """The 1 s sample rules (start, buffering, frozen, live edge, player error, login) on this watch.
+    Black and silence need the clip, so they are judged after the browser closes (_finish_flow)."""
+    v = decide(p.samples, 0, None, live=p.target["live"], expect_audio=p.target["expect_audio"],
+               skip_s=p.target.get("skip_s", 0), auth_errors=_auth_errors(p))
+    bad = [r for r in v.reasons if r.split(":")[0] in fail_on]
+    expected = "no " + ", ".join(fail_on) if fail_on else "nothing checked"
+    if bad:
+        raise engine.StepFailed(f"playback problem: {', '.join(bad)}", expected, summary(v))
+    start = v.stats.get("start_s")
+    return {"expected": expected, "actual": f"played (start {start} s)" if start is not None else "played"}
+
+
+def _auth_errors(p: Play) -> int:
+    return sum(e.split()[0] in ("401", "403") for e in p.net_errors) if needs_login(p.target) else 0
+
+
+@engine.action("shadow_checks", needs=("page",))
 async def shadow_checks(p: Play, params: dict[str, Any]) -> None:
     """PRD-15 checks in shadow mode: recorded, never change the verdict (BR-1503)."""
     try:
@@ -313,11 +375,48 @@ async def shadow_checks(p: Play, params: dict[str, Any]) -> None:
         p.say(f"check {r['check_type']}: {r['status']}{' ' + r['code'] if r['code'] else ''} - {r['reason']}")
 
 
-@engine.action("screenshot")
-async def screenshot(p: Play, params: dict[str, Any]) -> None:
+@engine.action("screenshot", title="Take a screenshot", group="Evidence", needs=("page",), public=True,
+               evidence=("screenshot",))
+async def screenshot(p: Play, params: dict[str, Any]) -> dict[str, str] | None:
+    """Save what the page shows now."""
     await p.page.screenshot(path=str(p.out / "shot.png"))
-    p.say("screenshot saved, browser closing")
     p.raw = await p.page.evaluate(RECT_JS)
+    if p.flow:  # several screenshots in one flow: each step keeps its own file
+        name = f"shot-{p.step_id}.png"
+        shutil.copyfile(p.out / "shot.png", p.out / name)
+        p.say(f"screenshot {name}")
+        return {"expected": "screenshot", "actual": name}
+    p.say("screenshot saved, browser closing")
+    return None
+
+
+async def _finish_flow(p: Play, flow: list[dict[str, Any]]) -> Verdict:
+    """A user flow's result: its steps. If it watched playback, the clip checks (black, silence) run as for a
+    check and count against that watch step's fail_on. result.json is written again with the steps."""
+    watch = next((s for s in flow if s["action"] == "watch_playback"), None)
+    if p.samples:
+        v = await _judge(p)
+        fail_on = set((watch or {}).get("params", {}).get("fail_on") or [])
+        late = [r for r in v.reasons if r.split(":")[0] in fail_on]
+        rec = next((r for r in p.steps if watch and r["id"] == watch.get("id")), None)
+        if late and rec and rec.get("status") == "PASSED":  # found only now, in the clip
+            rec.update(status="FAILED", error=f"playback problem: {', '.join(late)}", actual=summary(v))
+        v.reasons = late
+    else:  # no playback: only the Playwright video, kept as evidence when something failed
+        v = Verdict(True, [], {})
+    failed = [r for r in p.steps if r.get("status") == "FAILED"]
+    v.reasons = list(dict.fromkeys(v.reasons + [f"STEP_FAILED:{r['id']}" for r in failed]))
+    v.ok = not failed
+    v.stats["steps"] = p.steps
+    if p.shadow:
+        v.stats["checks"] = p.shadow
+    if not p.samples:
+        video = next((p.out / "pwvideo").glob("*.webm"), None) if (p.out / "pwvideo").exists() else None
+        if video and not v.ok:
+            shutil.move(str(video), p.out / "clip.webm")
+        shutil.rmtree(p.out / "pwvideo", ignore_errors=True)
+    (p.out / "result.json").write_text(json.dumps(asdict(v), indent=1), encoding="utf-8")
+    return v
 
 
 async def _judge(p: Play) -> Verdict:
@@ -341,13 +440,13 @@ async def _judge(p: Play) -> Verdict:
     say(f"playback started at {started:.1f} s" if any((s.get("t") or 0) > 0 for s in samples)
         else "playback never started")
     black, silence, still, dark = await detect(clip, rect, skip, has_audio)
-    def secs(x: Any) -> str:
+    def secs(x: Any) -> str:  # noqa: E306
         return f"{x:.1f} s" if isinstance(x, (int, float)) else "not checked"
     say(f"picture/sound checks (ffmpeg): black {secs(black)}, silence {secs(silence)}, "
         f"still picture {secs(still)}, dark {secs(dark)}")
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
                skip_s=target.get("skip_s", 0), freeze_s=still, dark_s=dark,
-               auth_errors=sum(e.split()[0] in ("401", "403") for e in net_errors) if needs_login(target) else 0)
+               auth_errors=_auth_errors(p))
     stalls = stall_notes(samples, p.segs)
     for n in stalls:
         say(stall_line(n))

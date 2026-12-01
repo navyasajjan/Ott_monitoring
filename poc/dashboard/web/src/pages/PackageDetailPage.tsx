@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { getJSON, sendJSON } from "../api/client";
-import type { Execution, Package, Status, TestResult } from "../api/types";
+import type { Execution, FlowRow, Package, Status, TestResult } from "../api/types";
 import { Badge, ResultBadge } from "../components/Badge";
 import { Icon } from "../components/Icon";
 import { PackageEditor } from "../components/PackageEditor";
-import { TEST_RESULT, TEST_STATUS } from "../constants/labels";
+import { RUN_STATE, TEST_RESULT, TEST_STATUS } from "../constants/labels";
 import { usePackageTargets, useTests } from "../hooks/useTests";
 import { dayTime } from "../utils/format";
 
@@ -21,6 +21,8 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
   const [selTests, setSelTests] = useState<Set<string>>(new Set());
   const [selTargets, setSelTargets] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState(false);
+  const [flows, setFlows] = useState<Record<string, FlowRow>>({});
+  useEffect(() => { getJSON<FlowRow[]>("/api/flows").then((f) => setFlows(Object.fromEntries(f.map((x) => [`flow:${x.id}`, x])))).catch(() => setFlows({})); }, [id]);
   const load = () => {
     getJSON<Package[]>("/api/packages").then((all) => setPkg(all.find((p) => p.id === id) ?? null)).catch(() => setPkg(null));
     getJSON<Execution[]>(`/api/executions?package=${id}`).then(setExecs).catch(() => setExecs([]));
@@ -37,7 +39,7 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
     sendJSON<Status>("POST", `/api/packages/${id}/run`, body).then((s) => { setStatus(s); toast(msg); load(); }).catch((e: Error) => toast(`Not queued: ${e.message}`));
   const lastResult = (tid: string): TestResult | null => {
     const c = last?.tests[tid];
-    return !c ? null : c.FAIL ? "FAIL" : c.CLEAR ? "CLEAR" : "NOT_RUN";
+    return !c ? null : c.FAIL ? "FAIL" : c.PASS ? "PASS" : c.CLEAR ? "CLEAR" : "NOT_RUN";
   };
 
   return (
@@ -57,7 +59,13 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
           <h2>Tests<span className="sub">result in the last run</span></h2>
           <div className="table-wrap"><table>
             <thead><tr><th aria-label="Select" /><th>Test</th><th>Status</th><th>Last run</th></tr></thead>
-            <tbody>{pkg.tests.map((tid) => { const t = byId[tid]; const r = lastResult(tid); return t && (
+            <tbody>{pkg.tests.map((tid) => { const t = byId[tid]; const f = flows[tid]; const r = lastResult(tid); return f ? (
+              <tr key={tid}>
+                <td><input type="checkbox" aria-label={`Select ${f.name}`} checked={selTests.has(tid)} onChange={() => flip(selTests, tid, setSelTests)} /></td>
+                <td><a href={`#flow/${f.id}`}>{f.name}</a><div className="small muted">Test flow · v{f.published ?? "?"} on {f.definition.target}</div></td>
+                <td><Badge c="b-info" i="i-play">Test flow</Badge></td>
+                <td>{r ? <Badge c={TEST_RESULT[r][0]} i={TEST_RESULT[r][1]}>{TEST_RESULT[r][2]}</Badge> : <span className="muted">—</span>}</td>
+              </tr>) : t && (
               <tr key={tid}>
                 <td><input type="checkbox" aria-label={`Select ${t.name}`} checked={selTests.has(tid)} onChange={() => flip(selTests, tid, setSelTests)} /></td>
                 <td>{t.name}<div className="small muted">{t.category}</div></td>
@@ -94,9 +102,11 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
                 <td className="num">{dayTime(e.started_at)}</td>
                 <td><Badge c={STATE[e.state][0]} i={STATE[e.state][1]}>{STATE[e.state][2]}</Badge></td>
                 <td className="small">{e.runs.length} of {e.targets.length} target{e.targets.length === 1 ? "" : "s"} · {Object.keys(e.tests).length} tests</td>
-                <td><div className="run-list">{e.runs.length ? e.runs.map((r) => (
+                <td><div className="run-list">{e.runs.map((r) => (
                   <a key={r.id} href={`#run/${r.id}`} title={r.summary}><ResultBadge r={r.result} /> <span className="mono small">{r.target}</span></a>
-                )) : <span className="muted small">no check finished yet</span>}</div></td>
+                ))}{(e.flows ?? []).map((fr) => (
+                  <a key={`f${fr.id}`} href={`#flowrun/${fr.id}`} title={`${fr.name} v${fr.version}`}><Badge c={RUN_STATE[fr.state][0]} i={RUN_STATE[fr.state][1]}>{RUN_STATE[fr.state][2]}</Badge> <span className="small">{fr.name}</span></a>
+                ))}{!e.runs.length && !(e.flows ?? []).length && <span className="muted small">no check finished yet</span>}</div></td>
               </tr>))}</tbody>
           </table></div>
         )}

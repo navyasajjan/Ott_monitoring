@@ -3,9 +3,11 @@
 ## Now
 - [x] Pipeline plan approved (D-54); B2 worker + queue built (D-55)
 - [x] P1 step 1: engine as flow steps, built-in Play target flow, `stats.steps` (D-56); inject.py 25/25
-- [ ] P1 step 2: test definition schema + validator + Action Library entries (params, needs, platforms) + `GET /api/actions`
-- [ ] P1 step 3: flows run by the worker (trial run), step_results + exec_logs tables, Run detail Steps table
-- [ ] P1 step 4: project landing (aha), Flow Builder, Test detail, flow in a package, run package
+- [x] P1 steps 2-4: schema + validator, Action Library, flows run by the worker, step results + logs, Projects, Flow Builder, flow pages, flows in packages (D-57)
+- [ ] First aha flow (e.g. Movies page shows cards, no error) as a trial run: needs your OK (one platform page load, no playback)
+- [ ] aha `elements:` marked unverified in app_map.yaml (row_title) to confirm on the first aha flow
+- [ ] Flow logs are stored when a run ends; live log lines while it runs come later
+- [ ] P2: 7-item project navigation (D-54)
 - [ ] Start the 48 h clean run (Docker/VM) alongside P1 (D-54)
 - [ ] Docker: the image runs check.py only; add `worker.py` when the dashboard moves to the VM
 - [x] WSL2 + Docker Desktop running; B1 on Postgres verified (244 tests, Overview 27–78 ms, API identical before/after)

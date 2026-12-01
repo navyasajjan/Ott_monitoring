@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import Any
 
@@ -83,10 +84,13 @@ def api_label(run_id: str, body: Label, request: Request) -> dict[str, str]:
     return {"run_id": run_id, "label": body.label}
 
 
+FLOW_SHOT = re.compile(r"(shot|fail)-[a-z][a-z0-9_]{0,19}\.png")  # a flow step's screenshot (step ids are this shape)
+
+
 @router.get("/evidence/{run_id}/{name}")
 def evidence(run_id: str, name: str) -> FileResponse:
     """Only the known evidence files inside a run folder; anything else (.env, state, lock, ../) is 404."""
-    if name not in EVIDENCE:
+    if name not in EVIDENCE and not FLOW_SHOT.fullmatch(name):
         raise HTTPException(404)
     path = _run_folder(run_id) / name
     if not path.is_file():

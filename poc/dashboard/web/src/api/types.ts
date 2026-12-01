@@ -127,12 +127,13 @@ export type TestStatus = "built" | "shadow" | "partial" | "none" | "blocked";
 /** One entry of the test registry (monitor/registry.py). */
 export interface TestDef { id: string; name: string; category: string; status: TestStatus; codes: string[]; measure: string; note: string }
 
-export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN";
+export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS";  // PASS: a flow whose steps all held
 
 export interface Execution {
   id: number; package_id: number; started_at: string; tests: Record<string, Partial<Record<TestResult, number>>>;
   targets: string[]; state: "queued" | "running" | "finished" | "incomplete" | "cancelled" | "failed"; results: Partial<Record<Result, number>>;
   runs: { id: string; target: string; title: string; result: Result; summary: string; codes: string[]; started_at: string }[];
+  flows?: { id: number; flow_id: number; name: string; version: number; state: FlowRunState; run_id: string | null; target: string }[];
 }
 
 export interface Package {
@@ -142,3 +143,72 @@ export interface Package {
 
 /** A target a package may use (GET /api/package-targets). */
 export interface PkgTarget { id: string; type: string }
+
+// ---------------------------------------------------------------- P1: projects, Action Library, test flows
+
+export interface Project {
+  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string;
+  targets: string[]; flows: number; published: number; last_run: string | null; runs_24h: number; failures_24h: number;
+}
+
+/** One parameter of an action, from its JSON schema (Pydantic). `ref` names an app-map list (nav / elements). */
+export interface ParamSchema {
+  type?: string; title?: string; description?: string; default?: unknown; minimum?: number; maximum?: number;
+  ref?: "nav" | "elements"; items?: { enum?: string[]; type?: string }; anyOf?: { type?: string; ref?: string }[];
+}
+
+export interface ActionSpec {
+  id: string; title: string; group: string; note: string; kinds: string[]; needs: string[]; gives: string[];
+  asserts: boolean; evidence: string[];
+  params: { properties?: Record<string, ParamSchema>; required?: string[] };
+}
+
+export interface FlowStep {
+  id: string; action: string; params?: Record<string, unknown>; timeout_s?: number | null;
+  when?: string | null; on_fail?: "stop" | "continue";
+}
+
+export interface FlowDefinition {
+  name: string; objective?: string; requirements?: string[]; preconditions?: string; expected?: string;
+  tags?: string[]; target: string; steps: FlowStep[];
+}
+
+export interface Issue { step: string | null; field: string; message: string }
+
+export type FlowRunState = "queued" | "running" | "passed" | "failed" | "error" | "cancelled";
+
+export interface FlowRunRow {
+  id: number; flow_id: number; version: number; trial: boolean; state: FlowRunState; run_id: string | null;
+  reasons: string[] | null; created_at: string; started_at: string | null; ended_at: string | null; name: string; target: string;
+}
+
+export interface FlowVersion {
+  flow_id: number; version: number; definition: FlowDefinition; state: "draft" | "validated" | "published";
+  issues: Issue[]; created_at: string;
+}
+
+export interface Flow {
+  id: number; project: string; name: string; archived: boolean; created_at: string; updated_at: string;
+  versions: FlowVersion[]; runs: FlowRunRow[];
+}
+
+/** A row of GET /api/flows: the latest version plus the last run. */
+export interface FlowRow {
+  id: number; project: string; name: string; archived: boolean; version: number; state: FlowVersion["state"];
+  published: number | null; definition: FlowDefinition; last: FlowRunRow | null;
+}
+
+export type StepStatus = "PASSED" | "FAILED" | "BLOCKED" | "SKIPPED" | "NOT_TESTED";
+
+export interface StepResult {
+  n: number; step_id: string; action: string; status: StepStatus; start_s: number | null; end_s: number | null;
+  expected: string | null; actual: string | null; error: string | null; note: string | null; evidence: string[];
+}
+
+export interface FlowRunDetail extends FlowRunRow {
+  definition: FlowDefinition; project: string; steps: StepResult[]; categories: string[];
+}
+
+export interface LogLine { ts: string; category: string; message: string }
+
+export interface AppMapNames { kind: string; nav: Record<string, string>; elements: Record<string, string> }

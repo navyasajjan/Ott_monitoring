@@ -1,6 +1,6 @@
 # Pipeline plan: from test packages to an Automated Testing Pipeline
 
-Answer to the brief in [ui.md](ui.md) (section 16). **Status: approved 2026-12-01 with the 5 recommendations (D-54). B2 done (D-55); next P1.**
+Answer to the brief in [ui.md](ui.md) (section 16). **Status: approved 2026-12-01 with the 5 recommendations (D-54). B2 done (D-55); P1 done (D-56, D-57); next P2.**
 Written 2026-12-01. It builds on [product-plan.md](product-plan.md) (Phase 1 done, D-51) and [backend-plan.md](backend-plan.md) (B1 done, D-53; B2 planned).
 
 ## 1. Where we are today

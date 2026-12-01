@@ -64,3 +64,54 @@ def test_play_target_flow_is_registered_actions_in_the_old_order() -> None:
     assert [s["action"] for s in browser.PLAY_TARGET] == [
         "open_app", "dismiss_popups", "start_playback", "watch_playback", "shadow_checks", "screenshot"]
     assert all(s["action"] in engine.ACTIONS for s in browser.PLAY_TARGET)
+
+
+@pytest.fixture()
+def more(acts: list[str]) -> list[str]:
+    @engine.action("check")
+    async def check(ctx: Any, params: dict[str, Any]) -> dict[str, str]:
+        if params.get("bad"):
+            raise engine.StepFailed("3 cards shown", "at least 5", "3")
+        return {"expected": "at least 5", "actual": "7"}
+
+    @engine.action("unsure")
+    async def unsure(ctx: Any, params: dict[str, Any]) -> None:
+        raise engine.NotTested("no subtitle track")
+
+    @engine.action("slow")
+    async def slow(ctx: Any, params: dict[str, Any]) -> None:
+        await asyncio.sleep(5)
+    return acts
+
+
+def test_assertions_record_expected_and_actual(more: list[str]) -> None:
+    err, recs = run([{"id": "a", "action": "check"}, {"id": "b", "action": "check", "params": {"bad": True}}])
+    assert (recs[0]["expected"], recs[0]["actual"]) == ("at least 5", "7")
+    assert recs[1]["status"] == "FAILED" and (recs[1]["expected"], recs[1]["actual"]) == ("at least 5", "3")
+    assert isinstance(err, engine.StepFailed)
+
+
+def test_when_skips_and_continue_goes_on(more: list[str]) -> None:
+    err, recs = run([{"id": "a", "action": "check", "params": {"bad": True}, "on_fail": "continue"},
+                     {"id": "b", "action": "ok", "when": "a.passed"},
+                     {"id": "c", "action": "ok", "when": "a.failed"},
+                     {"id": "d", "action": "unsure"},
+                     {"id": "e", "action": "ok"}])
+    assert [r["status"] for r in recs] == ["FAILED", "SKIPPED", "PASSED", "NOT_TESTED", "PASSED"]
+    assert err is not None  # the flow still failed
+
+
+def test_a_step_time_limit(more: list[str]) -> None:
+    err, recs = run([{"id": "a", "action": "slow", "timeout_s": 1}, {"id": "b", "action": "ok"}])
+    assert recs[0]["status"] == "FAILED" and recs[0]["actual"] == "timed out" and recs[1]["status"] == "BLOCKED"
+
+
+def test_failure_evidence_hook_is_called(more: list[str]) -> None:
+    class Ctx:
+        step_id = ""
+
+        async def on_step_failed(self, sid: str) -> list[str]:
+            return [f"fail-{sid}.png"]
+    recs: list[dict[str, Any]] = []
+    asyncio.run(engine.run_steps(Ctx(), [{"id": "x", "action": "boom"}], recs, lambda: 0.0))
+    assert recs[0]["evidence"] == ["fail-x.png"]

@@ -32,6 +32,7 @@ Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn 
 docker compose up -d                                      # Postgres (packages, run index); once per boot, Docker Desktop running
 uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080; start it before every test run
 python worker.py                                          # runs the dashboard's queued runs, one at a time (B2); keep it running next to the dashboard
+python flow.py --run ID                                   # one queued test-flow run (the worker starts this; same lock, pause and no-retry rules)
 python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
@@ -114,7 +115,10 @@ poc/
     detection/rules.py         thresholds + decide() + stall notes + plain-English summary (pure; thresholds live here)
     detection/media.py         ffmpeg black / dark / still / silence measuring
     playback/browser.py        one check in real Chrome: open -> play -> sample 1 s -> record -> decide
-    flow/engine.py             flow steps (P1, D-56): action registry + step runner (in order, first failure blocks the rest, no retry); browser.py's PLAY_TARGET is the built-in flow
+    flow/engine.py             flow steps (P1, D-56, D-57): action registry + step runner (in order, when, on_fail, time limit, expected vs actual, first failure blocks the rest, no retry); browser.py's PLAY_TARGET is the built-in flow
+    flow/actions.py            the Action Library for user flows (pages, elements, checks, login check, controls, subtitles); names from app_map.yaml only
+    flow/validate.py           test definition schema + validator (never runs anything)
+    flowstore.py               projects, flows + versions, flow runs, step results, logs (Postgres)
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
     evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
     state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
@@ -189,6 +193,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-01:** P1 done (D-57): test flows made in the dashboard. **Projects** landing page (aha, Test streams, ManoramaMAX blocked), **Action Library** (16 actions), **Flow Builder** (steps, parameters from app-map names, checks, on-fail, run-only-if, time limits, reorder), validate -> trial run -> publish -> run or add to a package. Each run shows every step's expected vs actual, the step that failed, blocked steps, a screenshot of the failure and a log with categories, search and download. Flows run through the same engine as check.py (`flow.py`, started by the worker). Real runs on test streams: a passing flow (start 4.3 s, pause/resume/seek), a failing one (step 2 over its 3 s limit, 2 steps blocked, screenshot), and a package mixing a built-in check with a flow. 291 tests pass.
 - **2026-12-01:** P1 step 1 (D-56): the check engine now runs as flow steps (`monitor/flow/engine.py`). check.py's playback is the built-in flow of 6 actions (open app, close popups, start playback, watch, shadow checks, screenshot), same code and order; every result.json gets `stats.steps` (one row per step). No verdict change: `inject.py` 25/25 CAUGHT, 261 tests pass.
 - **2026-12-01:** Backend B2 (D-55): Postgres job queue + `python worker.py`. The Run panel and package runs now queue: a second run waits instead of being refused, waiting runs can be cancelled, Stop goes through the worker, and a dashboard restart loses nothing. Same commands, still one stream at a time, no automatic re-run. Pipeline plan for the ui.md brief approved (D-54, docs/pipeline-plan.md). 256 tests pass.
 - **2026-12-01:** Backend B1 (D-52): Postgres 17 in Docker (`docker compose up -d`, driver `psycopg`). Packages and package runs move from SQLite `runs/monitor.db` (copied once, ids kept). New run index: each finished run folder becomes one row once it has settled (5 min), so Overview reads one table instead of every folder; folders stay the evidence, deleted folders leave the index, and without Postgres the dashboard reads the folders as before. One database connection per server thread; targets.yaml / app_map.yaml parsed again only when they change. **Overview 1.40 s → 27–78 ms** (first poll after start copies the 608 old runs once, ~18 s). Before/after API compare on real data: 592 runs, packages, executions, sweep identical. Engine, rules and `inject.py` unchanged. Tests use their own `monitor_test` database. 244 tests pass.

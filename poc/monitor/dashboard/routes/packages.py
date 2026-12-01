@@ -8,10 +8,12 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from monitor import config, registry, store
+from monitor import config, flowstore, registry, store
 from monitor.dashboard.routes.jobs import enqueue
+from monitor.flow.validate import validate
+from monitor.playback.browser import APP
 from monitor.dashboard.services.readers import _json, _started, audit, run_record, status
 
 router = APIRouter()
@@ -21,7 +23,13 @@ MAX_TARGETS = 200  # one batch at most, then a human review (CLAUDE.md Safety 5)
 class Package(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     tests: list[str] = Field(min_length=1)
-    targets: list[str] = Field(min_length=1, max_length=MAX_TARGETS)
+    targets: list[str] = Field(default_factory=list, max_length=MAX_TARGETS)  # for registry tests; flows bring their own
+
+    @model_validator(mode="after")
+    def _need_targets(self) -> "Package":
+        if any(not _flow_id(t) for t in self.tests) and not self.targets:
+            raise ValueError("pick at least one target for the checks")
+        return self
 
     @field_validator("name")
     @classmethod
@@ -33,10 +41,12 @@ class Package(BaseModel):
     @field_validator("tests")
     @classmethod
     def _tests(cls, v: list[str]) -> list[str]:
+        """Registry tests that the engine has, and published flows ("flow:<id>", P1)."""
         known = registry.by_id()
-        bad = [t for t in v if t not in known or known[t]["status"] not in registry.RUNNABLE]
+        bad = [t for t in v if not (_flow_id(t) and flowstore.published(_flow_id(t)))  # type: ignore[arg-type]
+               and (t not in known or known[t]["status"] not in registry.RUNNABLE)]
         if bad:
-            raise ValueError(f"unknown or not built: {bad}")
+            raise ValueError(f"unknown, not built or not published: {bad}")
         return list(dict.fromkeys(v))
 
     @field_validator("targets")
@@ -55,6 +65,11 @@ class Archive(BaseModel):
 class Run(BaseModel):
     tests: list[str] | None = None
     targets: list[str] | None = None
+
+
+def _flow_id(item: str) -> int | None:
+    """"flow:12" -> 12; a registry test id -> None."""
+    return int(item[5:]) if item.startswith("flow:") and item[5:].isdigit() else None
 
 
 def _package(pid: int) -> dict[str, Any]:
@@ -125,8 +140,22 @@ def api_package_run(pid: int, body: Run, request: Request) -> dict[str, Any]:
     tests, targets = body.tests or p["tests"], body.targets or p["targets"]
     if set(tests) - set(p["tests"]) or set(targets) - set(p["targets"]):
         raise HTTPException(422, "only tests and targets that are in the package")
-    jid = enqueue("package", {"targets": targets}, request, package=pid)
-    store.add_execution(pid, tests, targets, jid)
+    flow_ids = [i for t in tests if (i := _flow_id(t))]
+    checks = [t for t in tests if not _flow_id(t)]  # registry tests: one check.py playback per target
+    runs = []
+    for fid in flow_ids:  # each flow runs its published version on its own target, after the checks
+        ver = flowstore.published(fid)
+        clean, issues = validate(ver["definition"]) if ver else (None, [{"message": "not published"}])
+        if issues or not clean:
+            raise HTTPException(422, f"flow {fid} cannot run: " + "; ".join(i["message"] for i in issues[:2]))
+        target = next(t for t in config.load_targets() if t["name"] == clean["target"])
+        runs.append(flowstore.add_run(fid, ver["version"], False, clean, flowstore.snapshot(target, APP)))  # type: ignore[index]
+    args: dict[str, Any] = {"targets": targets if checks else []}
+    if runs:
+        args["flow_runs"] = runs
+    jid = enqueue("package", args, request, package=pid)
+    flowstore.link_job(runs, jid)
+    store.add_execution(pid, tests, targets if checks else [], jid)
     return status()
 
 
@@ -159,8 +188,10 @@ def _runs(e: dict[str, Any], since: str | None, until: str | None) -> list[dict[
 
 
 def _detail(e: dict[str, Any], until: str | None) -> dict[str, Any]:
+    flow_runs = flowstore.runs(job_id=e["job_id"]) if e["job_id"] else []
     if e["job_id"]:  # B2: the runs are the ones started between the job's start and end
-        runs = _runs(e, e["job_started"], e["job_ended"])
+        mine = {r["run_id"] for r in flow_runs}
+        runs = [r for r in _runs(e, e["job_started"], e["job_ended"]) if r["id"] not in mine]  # flow folders are the flows' own
         state = {"queued": "queued", "running": "running", "cancelled": "cancelled", "failed": "failed"}.get(
             e["job_state"]) or ("finished" if len(runs) >= len(e["targets"]) else "incomplete")
     else:
@@ -168,8 +199,13 @@ def _detail(e: dict[str, Any], until: str | None) -> dict[str, Any]:
         state = "finished" if len(runs) >= len(e["targets"]) else "incomplete"
     tests = registry.by_id()
     per_test = {tid: dict(Counter(registry.test_result(tests[tid], set(r["codes"])) for r in runs)) for tid in e["tests"] if tid in tests}
+    for fr in flow_runs:  # a flow's result is its own steps: PASS / FAIL, or NOT_RUN if it could not run
+        word = {"passed": "PASS", "failed": "FAIL"}.get(fr["state"], "NOT_RUN")
+        c = per_test.setdefault(f"flow:{fr['flow_id']}", {})
+        c[word] = c.get(word, 0) + 1
     results = Counter(r["result"] for r in runs)
     keep = {k: v for k, v in e.items() if k not in ("job_state", "job_started", "job_ended")}
+    keep["flows"] = [{k: fr[k] for k in ("id", "flow_id", "name", "version", "state", "run_id", "target")} for fr in flow_runs]
     return {**keep, "state": state, "runs": [{k: r[k] for k in ("id", "target", "title", "result", "summary", "codes", "started_at")} for r in runs],
             "results": dict(results), "tests": per_test}
 

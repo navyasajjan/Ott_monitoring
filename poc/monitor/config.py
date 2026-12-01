@@ -32,6 +32,12 @@ def needs_login(target: dict[str, Any]) -> bool:
     return target.get("auth", "none" if target.get("kind") in TEST_KINDS else "required") == "required"
 
 
+def project_of(target: dict[str, Any]) -> str:
+    """The dashboard project a target belongs to (P1): its `project:`, else test-streams for public test and
+    lab streams, else its own name."""
+    return target.get("project") or ("test-streams" if target.get("source") in ("test", "lab") else target["name"])
+
+
 _cache: dict[tuple[Path, float, float], list[dict[str, Any]]] = {}
 
 

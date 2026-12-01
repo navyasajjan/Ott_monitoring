@@ -21,17 +21,24 @@ POLL_S = 2  # how often an idle worker looks for a new job
 LOCK_STALE_S = 1800  # same rule as state.acquire_lock and the dashboard status
 
 
-def command(kind: str, args: dict[str, Any]) -> list[str]:
-    """The exact terminal commands (README). Package targets are targets.yaml names only (checked again here)."""
+def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
+    """The exact terminal commands (README), run one after another. Package targets are targets.yaml names only
+    (checked again here); flows are flow run ids (flow.py validates each again before it runs)."""
     if kind == "live":
-        return [sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]
+        return [[sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]]
     if kind == "sweep":
-        return [sys.executable, "sweep.py", "--limit", str(int(args["limit"]))]
-    if kind == "package":
+        return [[sys.executable, "sweep.py", "--limit", str(int(args["limit"]))]]
+    if kind in ("package", "flow"):
         names = {t["name"] for t in config.load_targets()}
-        if not args["targets"] or set(args["targets"]) - names:
-            raise ValueError(f"not in targets.yaml: {sorted(set(args['targets']) - names)}")
-        return [sys.executable, "check.py", *[x for n in args["targets"] for x in ("--target", n)], "--no-alert"]
+        targets, flows = args.get("targets") or [], [int(i) for i in args.get("flow_runs") or []]
+        if set(targets) - names:
+            raise ValueError(f"not in targets.yaml: {sorted(set(targets) - names)}")
+        if not targets and not flows:
+            raise ValueError("nothing to run")
+        cmds = [[sys.executable, "check.py", *[x for n in targets for x in ("--target", n)], "--no-alert"]] if targets else []
+        if flows:
+            cmds.append([sys.executable, "flow.py", *[x for i in flows for x in ("--run", str(i))]])
+        return cmds
     raise ValueError(f"unknown job kind {kind!r}")
 
 
@@ -67,27 +74,32 @@ def run_next() -> bool:
     if not job:
         return False
     try:
-        cmd = command(job["kind"], job["args"])
+        cmds = command(job["kind"], job["args"])
+        if cmds and isinstance(cmds[0], str):  # one command given as a plain list (tests)
+            cmds = [cmds]  # type: ignore[list-item]
     except (KeyError, ValueError) as e:
         jobqueue.finish(job["id"], "failed", note=str(e)[:200])
         return True
     log = log_path(job["id"])
     log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("wb") as out:  # the child keeps its own copy of the handle
-        proc = subprocess.Popen(cmd, cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=os.name != "nt")
-    while proc.poll() is None:
-        time.sleep(1)
-        try:
-            jobqueue.beat()
-            stop = jobqueue.cancel_wanted(job["id"])
-        except DbError:  # database gone for a moment: let the check finish, it does not need the database
-            continue
-        if stop:
-            kill(proc)
-            jobqueue.finish(job["id"], "cancelled", proc.returncode, "stopped by hand")
-            return True
-    jobqueue.finish(job["id"], "done", proc.returncode)
+    code = 0
+    for cmd in cmds:
+        with log.open("ab") as out:  # the child keeps its own copy of the handle
+            proc = subprocess.Popen(cmd, cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                    env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=os.name != "nt")
+        while proc.poll() is None:
+            time.sleep(1)
+            try:
+                jobqueue.beat()
+                stop = jobqueue.cancel_wanted(job["id"])
+            except DbError:  # database gone for a moment: let the check finish, it does not need the database
+                continue
+            if stop:
+                kill(proc)
+                jobqueue.finish(job["id"], "cancelled", proc.returncode, "stopped by hand")
+                return True
+        code = code or proc.returncode
+    jobqueue.finish(job["id"], "done", code)
     return True
 
 
