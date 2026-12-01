@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -12,9 +13,9 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from monitor import config, sweep  # noqa: E402
+from monitor import config, sweep, worker  # noqa: E402
 from monitor.dashboard.app import app as dash_app  # noqa: E402
-from monitor.dashboard.services import jobs, readers  # noqa: E402
+from monitor.dashboard.services import readers  # noqa: E402
 
 SECRET = "sk-TOP-SECRET-123"
 
@@ -242,17 +243,16 @@ def test_sweep_refused_stream_shows_as_fail_not_blocked(client: TestClient) -> N
     assert all(err not in i.get("runs", []) for i in o["incidents"])
 
 
-# ---------------------------------------------------------------- start / stop runs from the dashboard (D-48)
+# ---------------------------------------------------------------- queue / stop runs from the dashboard (D-48, B2)
 
 SLEEPER = [sys.executable, "-c", "import time; print('item 1 PASS', flush=True); time.sleep(60)"]
 
 
 @pytest.fixture()
-def runner(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(jobs, "_command", lambda kind, limit: SLEEPER)
-    monkeypatch.setattr(jobs, "JOB", {})
+def runner(client: TestClient, monkeypatch: pytest.MonkeyPatch, pg: None):
+    monkeypatch.setattr(worker, "command", lambda kind, args: SLEEPER)
     yield client
-    client.post("/api/run/stop")  # never leave a child process behind
+    client.post("/api/run/stop")
 
 
 def wait_for(pred, secs: float = 10) -> bool:
@@ -264,31 +264,42 @@ def wait_for(pred, secs: float = 10) -> bool:
     return False
 
 
+def work() -> threading.Thread:
+    """One worker step in the background, as worker.py would do it."""
+    t = threading.Thread(target=worker.run_next, daemon=True)
+    t.start()
+    return t
+
+
 def test_commands_are_the_same_as_the_terminal() -> None:
-    live, sw = jobs._command("live", 200), jobs._command("sweep", 37)
+    live, sw = worker.command("live", {}), worker.command("sweep", {"limit": 37})
     assert live[1:] == ["check.py", "--target", sweep.TARGET, "--no-alert"]
     assert sw[1:] == ["sweep.py", "--limit", "37"]
 
 
 def test_start_shows_progress_and_stop_ends_it(runner: TestClient) -> None:
     r = runner.post("/api/run/start", json={"kind": "sweep", "limit": 5})
-    assert r.status_code == 200 and r.json()["job"]["running"] and r.json()["job"]["kind"] == "sweep"
-    assert runner.post("/api/run/start", json={"kind": "live"}).status_code == 409  # one at a time
+    assert r.status_code == 200 and r.json()["job"]["state"] == "queued" and r.json()["job"]["kind"] == "sweep"
+    assert runner.post("/api/run/start", json={"kind": "sweep", "limit": 9}).status_code == 409  # one sweep batch at a time
+    t = work()
     assert wait_for(lambda: "item 1 PASS" in runner.get("/api/status").json()["job"]["log"])
     (config.RUNS / ".lock").touch()  # what the real check.py/sweep.py hold while running
-    job = runner.post("/api/run/stop").json()["job"]
-    assert not job["running"] and not (config.RUNS / ".lock").exists()
+    assert runner.post("/api/run/stop").json()["job"]["stopping"]
+    t.join(20)
+    job = runner.get("/api/status").json()["job"]
+    assert job["state"] == "cancelled" and job["stopped"] and not (config.RUNS / ".lock").exists()
     actions = [json.loads(x)["action"] for x in (config.RUNS / "audit.jsonl").read_text().splitlines()]
-    assert actions == ["run-start", "run-stop"]
+    assert actions == ["run-queue", "run-stop"]
 
 
-def test_start_refused_while_paused_or_another_check_runs(runner: TestClient) -> None:
+def test_start_refused_while_paused_but_queued_while_another_check_runs(runner: TestClient) -> None:
     (config.RUNS / "PAUSE").touch()
     assert runner.post("/api/run/start", json={"kind": "live"}).status_code == 409
     (config.RUNS / "PAUSE").unlink()
     (config.RUNS / ".lock").touch()  # a cron or terminal run holds the lock
-    assert runner.post("/api/run/start", json={"kind": "live"}).status_code == 409
-    assert runner.get("/api/status").json()["job"] is None
+    assert runner.post("/api/run/start", json={"kind": "live"}).json()["job"]["state"] == "queued"
+    assert not worker.run_next()  # waits for the lock
+    assert runner.get("/api/status").json()["job"]["state"] == "queued"
 
 
 def test_bad_start_requests(runner: TestClient) -> None:
@@ -298,8 +309,14 @@ def test_bad_start_requests(runner: TestClient) -> None:
 
 
 def test_finished_run_reports_exit_code(runner: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jobs, "_command", lambda kind, limit: [sys.executable, "-c", "print('done 3 of 3')"])
+    monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "print('done 3 of 3')"])
     runner.post("/api/run/start", json={"kind": "sweep", "limit": 3})
-    assert wait_for(lambda: not runner.get("/api/status").json()["job"]["running"])
+    assert worker.run_next()
     job = runner.get("/api/status").json()["job"]
-    assert job["exit"] == 0 and job["log"][-1] == "done 3 of 3"
+    assert job["state"] == "done" and job["exit"] == 0 and job["log"][-1] == "done 3 of 3"
+
+
+def test_status_works_without_the_database(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    assert client.get("/api/status").json()["job"] is None
+    assert client.post("/api/run/start", json={"kind": "live"}).status_code == 503

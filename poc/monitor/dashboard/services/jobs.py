@@ -1,38 +1,43 @@
-"""The one run started from the dashboard (D-48): the same check.py / sweep.py commands as the terminal."""
+"""What the dashboard shows about queued and running jobs (backend B2). The worker runs them (monitor/worker.py)."""
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from typing import Any
 
-from monitor import config, sweep
+from psycopg import Error as DbError
+
+from monitor import config, db, jobqueue, sweep, worker
+
+WORKER_LATE_S = 30  # no check-in for this long: the worker is shown as not running
 
 
-JOB: dict[str, Any] = {}
-
-
-def _command(kind: str, limit: int) -> list[str]:
-    """The exact terminal commands (README), so the checking rules are check.py's and sweep.py's own."""
-    if kind == "live":
-        return [sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]
-    return [sys.executable, "sweep.py", "--limit", str(limit)]
-
-
-def package_command(names: list[str]) -> list[str]:
-    """A package run is check.py on the package's targets, one at a time, no Slack (D-51)."""
-    return [sys.executable, "check.py", *[x for n in names for x in ("--target", n)], "--no-alert"]
+def limit(job: dict[str, Any]) -> int:
+    a = job["args"]
+    return len(a["targets"]) if job["kind"] == "package" else int(a.get("limit", 1))
 
 
 def job_info() -> dict[str, Any] | None:
-    if not JOB:
+    """The running job, else the last one that started, else the next queued one; None if none or no database."""
+    try:
+        rows = jobqueue.recent()
+        seen = jobqueue.worker_seen_s()
+    except DbError:
         return None
-    proc: subprocess.Popen[bytes] = JOB["proc"]
-    code = proc.poll()
-    lines = JOB["log"].read_text(encoding="utf-8", errors="replace").splitlines() if JOB["log"].exists() else []
+    queued = sorted((j for j in rows if j["state"] == "queued"), key=lambda j: j["id"])
+    job = next((j for j in rows if j["state"] == "running"), None) or next((j for j in rows if j["started_at"]), None) \
+        or (queued[0] if queued else None)
+    if not job:
+        return None
+    log = worker.log_path(job["id"])
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines() if log.exists() else []
     done = None
-    if JOB["kind"] == "sweep":  # items written by this batch (sweep.py writes one line per item)
-        rows = sweep.load_done(config.RUNS / "sweep" / "results.jsonl").values()
-        done = sum(str(r.get("at", "")) >= JOB["started_at"] for r in rows)
-    return {"kind": JOB["kind"], "limit": JOB["limit"], "execution": JOB.get("execution"), "started_at": JOB["started_at"], "running": code is None,
-            "exit": code, "stopped": JOB.get("stopped", False), "done": done, "log": lines[-20:]}
+    if job["kind"] == "sweep" and job["started_at"]:  # items written by this batch (sweep.py writes one line per item)
+        rows_done = sweep.load_done(config.RUNS / "sweep" / "results.jsonl").values()
+        done = sum(str(r.get("at", "")) >= job["started_at"] for r in rows_done)
+    ex = db.connect().execute("SELECT id FROM executions WHERE job_id=%s", (job["id"],)).fetchone()
+    return {"id": job["id"], "kind": job["kind"], "limit": limit(job), "execution": ex["id"] if ex else None,
+            "state": job["state"], "started_at": job["started_at"], "running": job["state"] == "running",
+            "exit": job["exit_code"], "stopped": job["state"] == "cancelled", "stopping": job["cancel"],
+            "note": job["note"], "done": done, "log": lines[-20:],
+            "queued": [{"id": j["id"], "kind": j["kind"], "limit": limit(j), "created_at": j["created_at"]} for j in queued],
+            "worker_running": seen is not None and seen < WORKER_LATE_S}

@@ -80,20 +80,28 @@ export interface Status {
   paused_since: string | null;
   current: { id: string; target: string; source: Source; title: string; started_at: string; elapsed_s: number; log?: string[] } | null;
   now: string;
-  /** The run started from the dashboard (D-48), if any since the dashboard started. */
+  /** The dashboard's job (D-48, B2): the running one, else the last one that started, else the next queued one. */
   job: Job | null;
 }
 
 export interface Job {
+  id: number;
   kind: "live" | "sweep" | "package";
   limit: number;
   execution: number | null;
-  started_at: string;
+  state: "queued" | "running" | "done" | "cancelled" | "failed";
+  started_at: string | null;
   running: boolean;
   exit: number | null;
   stopped: boolean;
+  /** Stop was pressed; the worker is ending the run. */
+  stopping: boolean;
+  note: string | null;
   done: number | null;
   log: string[];
+  queued: { id: number; kind: Job["kind"]; limit: number; created_at: string }[];
+  /** The worker checked in within the last 30 s. */
+  worker_running: boolean;
 }
 
 export interface Health {
@@ -123,7 +131,7 @@ export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN";
 
 export interface Execution {
   id: number; package_id: number; started_at: string; tests: Record<string, Partial<Record<TestResult, number>>>;
-  targets: string[]; state: "running" | "finished" | "incomplete"; results: Partial<Record<Result, number>>;
+  targets: string[]; state: "queued" | "running" | "finished" | "incomplete" | "cancelled" | "failed"; results: Partial<Record<Result, number>>;
   runs: { id: string; target: string; title: string; result: Result; summary: string; codes: string[]; started_at: string }[];
 }
 

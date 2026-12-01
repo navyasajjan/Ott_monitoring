@@ -1,15 +1,23 @@
 import { useState } from "react";
-import type { Status } from "../api/types";
+import type { Job, Status } from "../api/types";
 import { Icon } from "./Icon";
 import { LogPanel } from "./LogPanel";
 import { clock } from "../utils/format";
+
+const name = (kind: Job["kind"], limit: number, done?: number | null) =>
+  kind === "package" ? `Package run · ${limit} target${limit === 1 ? "" : "s"}` : kind === "live" ? "Live TV check"
+    : done == null ? `Catalogue sweep · ${limit} titles` : `Catalogue sweep · ${done} of ${limit} titles`;
+
+const ENDED: Record<string, string> = {
+  cancelled: "stopped by hand", failed: "could not run", queued: "waiting",
+};
 
 export function RunPanel({ status, toast, setStatus }: { status: Status | null; toast: (m: string) => void; setStatus: (s: Status) => void }) {
   const [limit, setLimit] = useState(200);
   const [busy, setBusy] = useState(false);
   const job = status?.job ?? null;
   const running = !!job?.running;
-  const free = status?.state === "idle" && !running;
+  const free = status?.state !== "paused";
   const send = (url: string, body?: unknown, msg?: string) => {
     setBusy(true);
     fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -19,15 +27,16 @@ export function RunPanel({ status, toast, setStatus }: { status: Status | null; 
         setStatus(j as Status);
         if (msg) toast(msg);
       })
-      .catch((e: Error) => toast(`Not started: ${e.message}`))
+      .catch((e: Error) => toast(`Not done: ${e.message}`))
       .finally(() => setBusy(false));
   };
-  const what = job ? (job.kind === "package" ? `Package run · ${job.limit} target${job.limit === 1 ? "" : "s"}` : job.kind === "live" ? "Live TV check" : `Catalogue sweep · ${job.done ?? 0} of ${job.limit} titles`) : "";
+  const what = job ? name(job.kind, job.limit, job.done) : "";
+  const outcome = job ? ENDED[job.state] ?? (job.exit === 0 ? "finished, no failures" : "finished, some failures or errors (see Runs / Catalogue)") : "";
   return (
-    <div className="glass card" style={{ marginBottom: 14 }} data-spec="RunPanel · POST /api/run/start|stop">
-      <h2>Run a check<span className="sub">one at a time · same commands as the terminal</span></h2>
+    <div className="glass card" style={{ marginBottom: 14 }} data-spec="RunPanel · POST /api/run/start|stop, /api/jobs/{id}/cancel">
+      <h2>Run a check<span className="sub">queued · one at a time · same commands as the terminal</span></h2>
       <div className="row" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <button className="btn btn-primary" disabled={!free || busy} onClick={() => send("/api/run/start", { kind: "live" }, "Live TV check started · logged to audit")}>
+        <button className="btn btn-primary" disabled={!free || busy} onClick={() => send("/api/run/start", { kind: "live" }, "Live TV check queued · logged to audit")}>
           <Icon id="i-play" /><span>Check live TV</span>
         </button>
         <label className="small" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
@@ -35,20 +44,36 @@ export function RunPanel({ status, toast, setStatus }: { status: Status | null; 
           <input type="number" min={1} max={200} value={limit} aria-label="How many titles to sweep (1 to 200)"
             onChange={(e) => setLimit(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} style={{ width: 70 }} />
         </label>
-        <button className="btn" disabled={!free || busy} onClick={() => send("/api/run/start", { kind: "sweep", limit }, `Sweep of ${limit} titles started · logged to audit`)}>
+        <button className="btn" disabled={!free || busy} onClick={() => send("/api/run/start", { kind: "sweep", limit }, `Sweep of ${limit} titles queued · logged to audit`)}>
           <Icon id="i-book" /><span>Sweep next {limit} titles</span>
         </button>
-        <button className="btn" disabled={!running || busy} onClick={() => send("/api/run/stop", undefined, "Run stopped · logged to audit")}>
-          <Icon id="i-pause" /><span>Stop</span>
+        <button className="btn" disabled={!running || busy || job!.stopping} onClick={() => send("/api/run/stop", undefined, "Stopping the run · logged to audit")}>
+          <Icon id="i-pause" /><span>{job?.stopping ? "Stopping…" : "Stop"}</span>
         </button>
       </div>
+      {job && !job.worker_running && (
+        <p className="notice" role="alert" style={{ marginTop: 8 }}>
+          The worker is not running, so queued runs will wait. Start it in a terminal: <span className="mono">python worker.py</span> (in poc/).
+        </p>
+      )}
       <p className="small muted" style={{ margin: "8px 0 0" }}>
-        {running ? `Running: ${what}. Started ${clock(job!.started_at)}.`
-          : job ? `Last run: ${what} · ${job.stopped ? "stopped by hand" : job.exit === 0 ? "finished, no failures" : "finished, some failures or errors (see Runs / Catalogue)"}.`
-          : status?.state === "paused" ? "Paused: resume to start a run."
-          : status?.state === "running" ? "Another check is running (terminal or cron). Wait for it to finish."
+        {running ? `Running: ${what}. Started ${clock(job!.started_at!)}.`
+          : job?.state === "queued" ? `Waiting: ${what}.`
+          : job ? `Last run: ${what} · ${outcome}${job.note && job.state === "failed" ? ` (${job.note})` : ""}.`
+          : status?.state === "paused" ? "Paused: resume to queue a run."
           : "Sweeps stop after the batch; review the results before the next one. Login is done in a terminal: python check.py --login myplex-stag."}
+        {status?.state === "running" && !running ? " Another check is running (terminal or cron); queued runs start after it." : ""}
       </p>
+      {job && job.queued.length > 0 && (
+        <ul className="small" style={{ margin: "8px 0 0", paddingLeft: 18 }} aria-label="Waiting runs">
+          {job.queued.map((q) => (
+            <li key={q.id}>
+              {name(q.kind, q.limit)} · asked {clock(q.created_at)}{" "}
+              <button className="btn btn-sm" disabled={busy} onClick={() => send(`/api/jobs/${q.id}/cancel`, undefined, "Waiting run cancelled · logged to audit")}>Cancel</button>
+            </li>
+          ))}
+        </ul>
+      )}
       {job && job.log.length > 0 && <div style={{ marginTop: 10 }}><LogPanel lines={job.log} note="Output of the dashboard's run (last 20 lines)." /></div>}
     </div>
   );

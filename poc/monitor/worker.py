@@ -1,0 +1,106 @@
+"""The worker (backend B2): takes queued jobs one at a time and runs the same check.py / sweep.py commands
+as the terminal (D-48), so the checking rules stay check.py's and sweep.py's own. It waits while the kill
+switch (runs/PAUSE) is on or another check (cron, terminal) holds the lock. Stop ends the whole process tree.
+
+Run:  python worker.py   (from poc/, next to the dashboard)
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from typing import Any
+
+from psycopg import Error as DbError
+
+from monitor import config, jobqueue, sweep
+
+POLL_S = 2  # how often an idle worker looks for a new job
+LOCK_STALE_S = 1800  # same rule as state.acquire_lock and the dashboard status
+
+
+def command(kind: str, args: dict[str, Any]) -> list[str]:
+    """The exact terminal commands (README). Package targets are targets.yaml names only (checked again here)."""
+    if kind == "live":
+        return [sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]
+    if kind == "sweep":
+        return [sys.executable, "sweep.py", "--limit", str(int(args["limit"]))]
+    if kind == "package":
+        names = {t["name"] for t in config.load_targets()}
+        if not args["targets"] or set(args["targets"]) - names:
+            raise ValueError(f"not in targets.yaml: {sorted(set(args['targets']) - names)}")
+        return [sys.executable, "check.py", *[x for n in args["targets"] for x in ("--target", n)], "--no-alert"]
+    raise ValueError(f"unknown job kind {kind!r}")
+
+
+def log_path(jid: int) -> Any:
+    return config.RUNS / "jobs" / f"{jid}.log"
+
+
+def busy() -> str | None:
+    """Why no job may start now, or None."""
+    if (config.RUNS / "PAUSE").exists():
+        return "paused"
+    lock = config.RUNS / ".lock"  # not config.LOCK_FILE: tests point RUNS elsewhere
+    if lock.exists() and time.time() - lock.stat().st_mtime < LOCK_STALE_S:
+        return "another check holds the lock"
+    return None
+
+
+def kill(proc: subprocess.Popen[bytes]) -> None:
+    """The whole tree: check.py's Chrome too. Then free the lock it could not remove itself."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False)
+    else:
+        os.killpg(proc.pid, 15)
+    proc.wait(timeout=15)
+    (config.RUNS / ".lock").unlink(missing_ok=True)
+
+
+def run_next() -> bool:
+    """Run one queued job to its end. False if there was nothing to run (or not allowed now)."""
+    if busy():
+        return False
+    job = jobqueue.claim()
+    if not job:
+        return False
+    try:
+        cmd = command(job["kind"], job["args"])
+    except (KeyError, ValueError) as e:
+        jobqueue.finish(job["id"], "failed", note=str(e)[:200])
+        return True
+    log = log_path(job["id"])
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("wb") as out:  # the child keeps its own copy of the handle
+        proc = subprocess.Popen(cmd, cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=os.name != "nt")
+    while proc.poll() is None:
+        time.sleep(1)
+        try:
+            jobqueue.beat()
+            stop = jobqueue.cancel_wanted(job["id"])
+        except DbError:  # database gone for a moment: let the check finish, it does not need the database
+            continue
+        if stop:
+            kill(proc)
+            jobqueue.finish(job["id"], "cancelled", proc.returncode, "stopped by hand")
+            return True
+    jobqueue.finish(job["id"], "done", proc.returncode)
+    return True
+
+
+def main() -> None:
+    config.RUNS.mkdir(exist_ok=True)
+    if n := jobqueue.lost():
+        print(f"{n} job(s) were cut off by the last worker stop: marked failed, not re-run", flush=True)
+    print("worker ready: one job at a time", flush=True)
+    while True:
+        try:
+            jobqueue.beat()
+            if not run_next():
+                time.sleep(POLL_S)
+        except DbError as e:  # Postgres down: wait for it, don't crash
+            print(f"database not reachable ({type(e).__name__}); retrying in 10 s", flush=True)
+            time.sleep(10)

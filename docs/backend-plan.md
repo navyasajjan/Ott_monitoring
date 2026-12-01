@@ -1,6 +1,6 @@
 # Backend plan
 
-**Status: Postgres chosen (D-52). B1 done 2026-12-01 (D-53): Overview 1.40 s → 27–78 ms, same data. Next: B2 after review.** Written 2026-11-30. This is part of [product-plan.md](product-plan.md). It is the backend work that Phases 2–7 build on.
+**Status: Postgres chosen (D-52). B1 done 2026-12-01 (D-53): Overview 1.40 s → 27–78 ms, same data. B2 done 2026-12-01 (D-55): Postgres job queue + worker.py. Next: P1 of [pipeline-plan.md](pipeline-plan.md) (D-54).** Written 2026-11-30. This is part of [product-plan.md](product-plan.md). It is the backend work that Phases 2–7 build on.
 
 ## 1. What the backend is today
 

@@ -14,7 +14,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from monitor import config, db, store
+from monitor import config, db, jobqueue, store
 from monitor.dashboard.services import readers, runindex
 
 TARGETS = [{"name": "chan", "kind": "page", "url": "https://x/live"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}]
@@ -139,7 +139,7 @@ def test_old_sqlite_packages_are_copied_once_with_their_ids(runs: Path) -> None:
                                      "created_at": "2026-11-30T10:00:00", "updated_at": "2026-11-30T11:00:00"}]
     assert [e["id"] for e in store.executions(5)] == [3]
     assert store.create("New", [], ["chan"]) == 6  # ids continue after the copied ones
-    assert store.add_execution(5, [], ["chan"], "2026-12-01T00:00:00") == 4
+    assert store.add_execution(5, [], ["chan"], jobqueue.add("package", {"targets": ["chan"]}, "me")) == 4
     assert len(store.all_packages()) == 2  # copied once, not again
 
 

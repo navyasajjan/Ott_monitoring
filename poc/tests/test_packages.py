@@ -13,9 +13,8 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from monitor import config, registry, store  # noqa: E402
+from monitor import config, registry, store, worker  # noqa: E402
 from monitor.dashboard.app import app as dash_app  # noqa: E402
-from monitor.dashboard.services import jobs  # noqa: E402
 
 ENGINE = Path(config.ROOT / "monitor")
 TARGETS = [{"name": "chan", "kind": "page", "url": "https://x/live"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}]
@@ -27,8 +26,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     runs.mkdir()
     monkeypatch.setattr(config, "RUNS", runs)
     monkeypatch.setattr(config, "load_targets", lambda: TARGETS)
-    monkeypatch.setattr(jobs, "JOB", {})
-    monkeypatch.setattr(jobs, "package_command", lambda names: [sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "import time; time.sleep(60)"])
     c = TestClient(dash_app)
     yield c
     c.post("/api/run/stop")
@@ -104,18 +102,23 @@ def test_bad_packages_refused(client: TestClient, body: dict) -> None:
 
 # ---------------------------------------------------------------- package runs
 
-def test_package_command_is_the_terminal_command() -> None:
-    assert jobs.package_command(["a", "b"])[1:] == ["check.py", "--target", "a", "--target", "b", "--no-alert"]
+def test_package_command_is_the_terminal_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "load_targets", lambda: [{"name": "a"}, {"name": "b"}])
+    assert worker.command("package", {"targets": ["a", "b"]})[1:] == ["check.py", "--target", "a", "--target", "b", "--no-alert"]
+    with pytest.raises(ValueError):  # the worker checks the names again: only targets.yaml names reach the command line
+        worker.command("package", {"targets": ["a", "evil; rm -rf /"]})
 
 
-def test_run_package_uses_the_one_job_slot(client: TestClient) -> None:
+def test_package_runs_wait_in_the_queue(client: TestClient) -> None:
     p = client.post("/api/packages", json={"name": "R", "tests": ["black-screen"], "targets": ["chan", "test"]}).json()
     r = client.post(f"/api/packages/{p['id']}/run", json={"targets": ["test"]})
     assert r.status_code == 200 and r.json()["job"]["kind"] == "package"
-    assert client.post(f"/api/packages/{p['id']}/run", json={}).status_code == 409  # one at a time
-    assert client.post("/api/run/start", json={"kind": "live"}).status_code == 409
+    assert client.post(f"/api/packages/{p['id']}/run", json={"targets": ["test"]}).status_code == 409  # same run twice
+    assert client.post(f"/api/packages/{p['id']}/run", json={}).status_code == 200  # a different run waits its turn
+    assert client.post("/api/run/start", json={"kind": "live"}).status_code == 200
     ex = client.get(f"/api/executions?package={p['id']}").json()
-    assert len(ex) == 1 and ex[0]["targets"] == ["test"] and ex[0]["state"] == "running"
+    assert [e["state"] for e in ex] == ["queued", "queued"] and ex[1]["targets"] == ["test"]
+    assert len(client.get("/api/status").json()["job"]["queued"]) == 3
 
 
 def test_run_refused_when_paused_or_target_not_in_package(client: TestClient) -> None:
@@ -126,14 +129,16 @@ def test_run_refused_when_paused_or_target_not_in_package(client: TestClient) ->
 
 
 def test_execution_links_its_runs_and_test_results(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jobs, "package_command", lambda names: [sys.executable, "-c", "print('ok')"])
+    def fake_check(kind: str, args: dict) -> list[str]:  # makes the run folders check.py would make
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        make_run(f"{stamp}_chan", ["BLACK"])
+        make_run(f"{stamp}_test", [])
+        make_run(f"{stamp}_other", ["FROZEN"])  # not in this package: not part of the execution
+        return [sys.executable, "-c", "import time; time.sleep(1.1)"]  # ends in a later second than the runs started
+    monkeypatch.setattr(worker, "command", fake_check)
     p = client.post("/api/packages", json={"name": "R", "tests": ["black-screen", "freeze-detection"], "targets": ["chan", "test"]}).json()
     client.post(f"/api/packages/{p['id']}/run", json={})
-    time.sleep(1.1)  # run folders are named by the second
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    make_run(f"{stamp}_chan", ["BLACK"])
-    make_run(f"{stamp}_test", [])
-    make_run(f"{stamp}_other", ["FROZEN"])  # not in this package: not part of the execution
+    assert worker.run_next()
     ex = client.get(f"/api/executions?package={p['id']}").json()[0]
     assert sorted(r["target"] for r in ex["runs"]) == ["chan", "test"]
     assert ex["tests"] == {"black-screen": {"FAIL": 1, "CLEAR": 1}, "freeze-detection": {"CLEAR": 2}}

@@ -1,5 +1,5 @@
 """Test registry, test packages and package runs (Phase 1, D-51). A package run is check.py on the package's
-targets through the one dashboard job slot: one stream at a time, no retry on a platform, refused while paused."""
+targets through the job queue (B2): one stream at a time, no retry on a platform, refused while paused."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from monitor import config, registry, store
-from monitor.dashboard.routes.jobs import launch
-from monitor.dashboard.services import jobs
+from monitor.dashboard.routes.jobs import enqueue
 from monitor.dashboard.services.readers import _json, _started, audit, run_record, status
 
 router = APIRouter()
@@ -119,15 +118,15 @@ def api_package_archive(pid: int, body: Archive, request: Request) -> dict[str, 
 
 @router.post("/api/packages/{pid}/run")
 def api_package_run(pid: int, body: Run, request: Request) -> dict[str, Any]:
-    """Run all of a package, or some of its tests / targets. Refused while paused or while anything runs."""
+    """Queue a run of all of a package, or some of its tests / targets. Refused while paused."""
     p = _package(pid)
     if p["archived"]:
         raise HTTPException(409, "package is archived")
     tests, targets = body.tests or p["tests"], body.targets or p["targets"]
     if set(tests) - set(p["tests"]) or set(targets) - set(p["targets"]):
         raise HTTPException(422, "only tests and targets that are in the package")
-    started = launch(jobs.package_command(targets), "package", len(targets), request, package=pid)
-    jobs.JOB["execution"] = store.add_execution(pid, tests, targets, started)
+    jid = enqueue("package", {"targets": targets}, request, package=pid)
+    store.add_execution(pid, tests, targets, jid)
     return status()
 
 
@@ -137,16 +136,17 @@ def api_executions(package: int | None = None) -> list[dict[str, Any]]:
 
 
 def _with_next(rows: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str | None]]:
-    """Each execution with the start of the one after it (rows are newest first): its runs fall in between."""
-    everything = sorted(store.executions(), key=lambda e: e["id"])
+    """Each execution with the start of the one after it (rows are newest first): its runs fall in between.
+    Only for executions from before the queue (no job); queued ones are left out of the window."""
+    everything = sorted((e for e in store.executions() if not e["job_id"]), key=lambda e: e["id"])
     after = {a["id"]: b["started_at"] for a, b in zip(everything, everything[1:])}
     return [(e, after.get(e["id"])) for e in rows]
 
 
-def _runs(e: dict[str, Any], until: str | None) -> list[dict[str, Any]]:
-    if not config.RUNS.exists():
+def _runs(e: dict[str, Any], since: str | None, until: str | None) -> list[dict[str, Any]]:
+    if not config.RUNS.exists() or not since:
         return []
-    start = datetime.fromisoformat(e["started_at"])
+    start = datetime.fromisoformat(since)
     end = datetime.fromisoformat(until) if until else None
     out = []
     for f in sorted(config.RUNS.iterdir()):
@@ -159,12 +159,17 @@ def _runs(e: dict[str, Any], until: str | None) -> list[dict[str, Any]]:
 
 
 def _detail(e: dict[str, Any], until: str | None) -> dict[str, Any]:
-    runs = _runs(e, until)
+    if e["job_id"]:  # B2: the runs are the ones started between the job's start and end
+        runs = _runs(e, e["job_started"], e["job_ended"])
+        state = {"queued": "queued", "running": "running", "cancelled": "cancelled", "failed": "failed"}.get(
+            e["job_state"]) or ("finished" if len(runs) >= len(e["targets"]) else "incomplete")
+    else:
+        runs = _runs(e, e["started_at"], until)
+        state = "finished" if len(runs) >= len(e["targets"]) else "incomplete"
     tests = registry.by_id()
     per_test = {tid: dict(Counter(registry.test_result(tests[tid], set(r["codes"])) for r in runs)) for tid in e["tests"] if tid in tests}
-    running = jobs.JOB.get("execution") == e["id"] and jobs.JOB["proc"].poll() is None
-    state = "running" if running else "finished" if len(runs) >= len(e["targets"]) else "incomplete"
     results = Counter(r["result"] for r in runs)
-    return {**e, "state": state, "runs": [{k: r[k] for k in ("id", "target", "title", "result", "summary", "codes", "started_at")} for r in runs],
+    keep = {k: v for k, v in e.items() if k not in ("job_state", "job_started", "job_ended")}
+    return {**keep, "state": state, "runs": [{k: r[k] for k in ("id", "target", "title", "result", "summary", "codes", "started_at")} for r in runs],
             "results": dict(results), "tests": per_test}
 

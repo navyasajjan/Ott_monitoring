@@ -9,7 +9,8 @@ import { usePackageTargets, useTests } from "../hooks/useTests";
 import { dayTime } from "../utils/format";
 
 const STATE: Record<Execution["state"], [string, string, string]> = {
-  running: ["b-info", "i-play", "Running"], finished: ["b-ok", "i-check", "Finished"], incomplete: ["b-warn", "i-minus", "Incomplete (stopped or skipped)"],
+  queued: ["b-idle", "i-clock", "Waiting"], running: ["b-info", "i-play", "Running"],
+  cancelled: ["b-idle", "i-x", "Stopped"], failed: ["b-bad", "i-alert", "Failed to run"], finished: ["b-ok", "i-check", "Finished"], incomplete: ["b-warn", "i-minus", "Incomplete (stopped or skipped)"],
 };
 
 export function PackageDetailPage({ id, status, toast, setStatus }: { id: number; status: Status | null; toast: (m: string) => void; setStatus: (s: Status) => void }) {
@@ -28,12 +29,12 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
   if (pkg === undefined || !tests) return <section className="view on"><div className="glass card">Loading…</div></section>;
   if (pkg === null) return <section className="view on"><div className="glass card"><h2>Package not found</h2><a href="#packages">All packages</a></div></section>;
 
-  const free = status?.state === "idle" && !status?.job?.running;
+  const free = status?.state !== "paused";  // runs queue up behind each other (B2)
   const byId = Object.fromEntries(tests.map((t) => [t.id, t]));
   const last = execs[0];
   const flip = (s: Set<string>, v: string, set: (x: Set<string>) => void) => { const n = new Set(s); if (n.has(v)) n.delete(v); else n.add(v); set(n); };
   const run = (body: { tests?: string[]; targets?: string[] }, msg: string) =>
-    sendJSON<Status>("POST", `/api/packages/${id}/run`, body).then((s) => { setStatus(s); toast(msg); load(); }).catch((e: Error) => toast(`Not started: ${e.message}`));
+    sendJSON<Status>("POST", `/api/packages/${id}/run`, body).then((s) => { setStatus(s); toast(msg); load(); }).catch((e: Error) => toast(`Not queued: ${e.message}`));
   const lastResult = (tid: string): TestResult | null => {
     const c = last?.tests[tid];
     return !c ? null : c.FAIL ? "FAIL" : c.CLEAR ? "CLEAR" : "NOT_RUN";
@@ -46,10 +47,10 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
         <div><h1 id="h-pd">{pkg.name}</h1><p>{pkg.tests.length} tests on {pkg.targets.length} target{pkg.targets.length === 1 ? "" : "s"} · one playback per target{pkg.archived ? " · archived" : ""}</p></div>
         <div className="actions">
           <button className="btn" onClick={() => setEdit(true)}>Edit</button>
-          {!pkg.archived && <button className="btn btn-primary" disabled={!free} onClick={() => run({}, `${pkg.name} started · logged to audit`)}><Icon id="i-play" /><span>Run all</span></button>}
+          {!pkg.archived && <button className="btn btn-primary" disabled={!free} onClick={() => run({}, `${pkg.name} queued · logged to audit`)}><Icon id="i-play" /><span>Run all</span></button>}
         </div>
       </div>
-      {!free && <p className="notice">{status?.state === "paused" ? "Checks are paused. Resume to run." : "A run is going. Wait for it to finish."}</p>}
+      {!free && <p className="notice">Checks are paused. Resume to run.</p>}
 
       <div className="grid g2">
         <div className="glass card">
@@ -78,7 +79,7 @@ export function PackageDetailPage({ id, status, toast, setStatus }: { id: number
           {!pkg.archived && <div className="run-sel">
             <span className="small muted">{selTests.size || "All"} test{selTests.size === 1 ? "" : "s"} · {selTargets.size || "all"} target{selTargets.size === 1 ? "" : "s"}</span>
             <button className="btn btn-sm" disabled={!free || (!selTests.size && !selTargets.size)}
-              onClick={() => run({ tests: selTests.size ? [...selTests] : undefined, targets: selTargets.size ? [...selTargets] : undefined }, "Selected run started · logged to audit")}>Run selected</button>
+              onClick={() => run({ tests: selTests.size ? [...selTests] : undefined, targets: selTargets.size ? [...selTargets] : undefined }, "Selected run queued · logged to audit")}>Run selected</button>
           </div>}
         </div>
       </div>

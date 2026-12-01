@@ -83,12 +83,14 @@ def update(pid: int, **fields: Any) -> None:
                   (*cols.values(), _now(), pid))
 
 
-def add_execution(pid: int, tests: list[str], targets: list[str], started_at: str) -> int:
-    return _db().execute("INSERT INTO executions (package_id, started_at, tests, targets) VALUES (%s,%s,%s,%s) RETURNING id",
-                         (pid, started_at, Jsonb(tests), Jsonb(targets))).fetchone()["id"]
+def add_execution(pid: int, tests: list[str], targets: list[str], job_id: int) -> int:
+    """started_at = when it was asked for; its runs are found by the job's own start and end (B2)."""
+    return _db().execute("INSERT INTO executions (package_id, started_at, tests, targets, job_id) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+                         (pid, _now(), Jsonb(tests), Jsonb(targets), job_id)).fetchone()["id"]
 
 
 def executions(pid: int | None = None) -> list[dict[str, Any]]:
     """Newest first."""
-    q = "SELECT * FROM executions" + (" WHERE package_id=%s" if pid is not None else "") + " ORDER BY id DESC"
+    q = ("SELECT e.*, j.state AS job_state, j.started_at AS job_started, j.ended_at AS job_ended FROM executions e "
+         "LEFT JOIN jobs j ON j.id = e.job_id" + (" WHERE e.package_id=%s" if pid is not None else "") + " ORDER BY e.id DESC")
     return _db().execute(q, (pid,) if pid is not None else ()).fetchall()

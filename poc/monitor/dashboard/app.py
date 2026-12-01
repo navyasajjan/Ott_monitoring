@@ -5,8 +5,9 @@ incidents and health (D-29). The dashboard never sends Slack messages.
 Run:  uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   (from poc/, after `npm run build` in dashboard/web)
 
 The verdict, reasons and summary come from the run's files and rules.summary(); nothing is re-decided here.
-Writes: the kill switch (runs/PAUSE), result labels (runs/labels.jsonl), and start/stop of one run at a time
-(the same check.py / sweep.py commands as the terminal, D-48); all logged to runs/audit.jsonl.
+Writes: the kill switch (runs/PAUSE), result labels (runs/labels.jsonl), and queue/stop/cancel of runs
+(the job queue; worker.py runs them one at a time with the same commands as the terminal, D-48, D-55);
+all logged to runs/audit.jsonl.
 Reads only DATABASE_URL from .env (Postgres, D-52), never a login state file. Optional HTTP basic auth: DASHBOARD_USER / DASHBOARD_PASSWORD.
 """
 
