@@ -20,8 +20,9 @@
 - [x] M4: navigation; Test Cases vs Detection rules; Test Flows item; Monitor runs history; old links redirect; package / pipeline code removed (D-65)
 - [x] Per-project pause: aha paused, test streams allowed, kill switch on top (D-68)
 - [ ] **User:** OK to lift the global kill switch for test-stream verification (aha stays paused)
-- [ ] Cards for Test Cases / Test Flows with real pass rate, journey page with 6 tabs (plan 2026-12-02 part C)
-- [ ] Overview full monitor setup: environment, account, targets, tests, flows, playback, Live TV / VOD, alerts, run once / schedule / continuous (part D)
+- [x] Cards for Test Cases / Test Flows with real numbers, journey page with 6 tabs (D-70)
+- [x] Overview full monitor setup: environment, account, targets, tests, flows, playback, Live TV / VOD, alerts, run once / schedule / continuous (D-71)
+- [ ] Real runs per mode on test streams (run once, schedule, continuous, pause / resume / stop, Run selected, flow run): needs the kill switch lifted
 - [x] Environment and test account change what actually runs (D-69)
 - [ ] inject.py full table after M2-M4 (rule 13: check.py `--tests` changed); paused today at your request, run before the push
 - [x] M5: Logins & Test Accounts page (D-66)

@@ -7,12 +7,12 @@ import { ago, clock } from "../utils/format";
 import { Badge } from "./Badge";
 import { Icon } from "./Icon";
 import { LogPanel } from "./LogPanel";
+import { MonitorEditor } from "./MonitorEditor";
 
 const ITEM_STATE: Record<string, [string, string, string]> = {
   ...STEP_STATUS, QUEUED: ["b-idle", "i-clock", "Waiting"], RUNNING: ["b-info", "i-play", "Running"],
   CANCELLED: ["b-idle", "i-x", "Cancelled"], ERROR: ["b-warn", "i-alert", "Could not run"],
 };
-const RUN_NOW = "Run now";  // the one reusable run-once monitor per project
 
 export const itemLabel = (it: MonitorItem, opts: MonitorOptions | null) =>
   it.kind === "check" ? `${it.target} · ${it.tests.length} test${it.tests.length === 1 ? "" : "s"}`
@@ -20,111 +20,78 @@ export const itemLabel = (it: MonitorItem, opts: MonitorOptions | null) =>
 
 const word = (s: string) => RUN_STATE[s] ?? RUN_STATE.error;
 
-/** Overview (plan v2 M3, simplified on request, D-64): pick test cases, then Run now or Schedule. Everything else
- * uses defaults (all targets of the project, each target's playback length, no Slack, carry on after a failure).
- * The API checks every safety rule again (targets of this project, minimum interval, paused, one run at a time). */
+const MON_STATE: Record<Monitor["state"], [string, string, string]> = {
+  running: ["b-ok", "i-play", "Running"], paused: ["b-warn", "i-pause", "Paused"], stopped: ["b-idle", "i-minus", "Stopped"],
+};
+const how = (m: Monitor) => m.mode === "once" ? "Run once, by hand" : m.mode === "continuous" ? "Continuous"
+  : [m.live_every_min && `Live TV every ${m.live_every_min} min`, m.vod_every_min && `VOD every ${m.vod_every_min} min`].filter(Boolean).join(" · ");
+
+/** Overview (D-71): the project's monitors, each set up in full (environment, account, targets, tests, flows,
+ * playback, Live TV / VOD frequency, alerts) and run once, scheduled or continuous, with Pause / Resume / Stop;
+ * the run in progress and the latest runs. The API checks every rule again (pauses, minimum interval, environment). */
 export function Monitors({ project, status, toast }: { project: string; status: Status | null; toast: (m: string) => void }) {
   const { monitors, runs, reload } = useMonitors(project);
   const opts = useMonitorOptions(project);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [liveEvery, setLiveEvery] = useState<number | "">("");
-  const [vodEvery, setVodEvery] = useState<number | "">("");
-  const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<Monitor | "new" | null>(null);
+  const [archived, setArchived] = useState(false);
   if (!opts) return <div className="glass card">Loading…</div>;
-
-  const tests = [...opts.tests.map((t) => ({ id: t.id, name: t.name })), ...opts.flows.map((f) => ({ id: `flow:${f.id}`, name: `${f.name} (flow)` }))];
-  const all = picked.size === tests.length;
-  const flip = (id: string) => { const n = new Set(picked); if (n.has(id)) n.delete(id); else n.add(id); setPicked(n); };
-  const hasLive = opts.targets.some((t) => t.live);
-  const hasVod = opts.targets.some((t) => !t.live) || opts.flows.some((f) => picked.has(`flow:${f.id}`));
-  const live = liveEvery === "" ? opts.min_interval_min : liveEvery;  // Live TV and VOD each have their own interval
-  const vod = vodEvery === "" ? opts.min_interval_min : vodEvery;
-  const items = (): MonitorItem[] => {
-    const checks = opts.tests.filter((t) => picked.has(t.id)).map((t) => t.id);
-    return [
-      ...(checks.length ? opts.targets.map((t) => ({ kind: "check" as const, target: t.id, tests: checks, on_fail: "continue" as const })) : []),
-      ...opts.flows.filter((f) => picked.has(`flow:${f.id}`)).map((f) => ({ kind: "flow" as const, flow: f.id, on_fail: "continue" as const })),
-    ];
-  };
-  const fail = (e: Error) => toast(e.message);
-  const done = () => { setBusy(false); reload(); };
-
-  const runNow = () => {
-    setBusy(true);
-    const body = { name: RUN_NOW, items: items(), mode: "once" };
-    const mine = monitors?.find((m) => m.name === RUN_NOW && m.mode === "once" && !m.archived);
-    (mine ? sendJSON<Monitor>("PUT", `/api/monitors/${mine.id}`, body) : sendJSON<Monitor>("POST", `/api/projects/${project}/monitors`, body))
-      .then((m) => sendJSON("POST", `/api/monitors/${m.id}/run`))
-      .then(() => toast("Queued: it starts when the stream is free")).catch(fail).finally(done);
-  };
-  const schedule = () => {
-    setBusy(true);
-    const n = picked.size;
-    sendJSON<Monitor>("POST", `/api/projects/${project}/monitors`, {
-      name: [hasLive && `Live TV every ${live} min`, hasVod && `VOD every ${vod} min`].filter(Boolean).join(", ") + ` · ${n} test${n === 1 ? "" : "s"}`,
-      items: items(), mode: "scheduled", live_every_min: hasLive ? live : null, vod_every_min: hasVod ? vod : null,
-    }).then((m) => sendJSON("POST", `/api/monitors/${m.id}/state`, { state: "running" }))
-      .then(() => toast("Scheduled")).catch(fail).finally(done);
-  };
-  const act = (url: string, body: unknown, ok: string) => sendJSON("POST", url, body).then(() => { toast(ok); reload(); }).catch(fail);
-
-  const scheduled = (monitors ?? []).filter((m) => m.mode !== "once" && !m.archived);
+  const act = (url: string, body: unknown, ok: string) => sendJSON("POST", url, body).then(() => { toast(ok); reload(); }).catch((e: Error) => toast(e.message));
+  const list = (monitors ?? []).filter((m) => archived || !m.archived);
   const current = runs.find((r) => r.state === "running") ?? runs.find((r) => r.state === "queued");
-  const paused = status?.state === "paused" || opts.paused;
+  const blocked = status?.state === "paused" ? "All checks are paused (kill switch, top right)" : opts.paused ? "This project is paused (Project Settings)" : "";
+  const envOf = (id: number | null) => opts.environments.find((e) => e.id === id)?.name;
+  const accOf = (id: number | null) => opts.accounts.find((a) => a.id === id)?.label;
 
   return (
     <>
       <div className="glass card" style={{ marginBottom: 14 }}>
-        <h2>Test cases<span className="sub">{picked.size} of {tests.length} selected</span>
+        <h2>Monitors<span className="sub">{list.length} · one stream at a time · no retries on a platform</span>
           <span style={{ flex: 1 }} />
-          <button className="btn btn-sm" onClick={() => setPicked(all ? new Set() : new Set(tests.map((t) => t.id)))}>{all ? "Clear" : "Select all"}</button></h2>
-        <div className="test-grid">
-          {tests.map((t) => <label key={t.id} className="check"><input type="checkbox" checked={picked.has(t.id)} onChange={() => flip(t.id)} />{t.name}</label>)}
-        </div>
-        {status?.state === "paused" && <p className="notice">All checks are paused (kill switch): resume them at the top right to run.</p>}
-        {opts.paused && <p className="notice">This project is paused: resume it in <a href="#settings">Project Settings</a> to run.</p>}
-        <div className="run-bar">
-          <button className="btn btn-primary" disabled={busy || paused || !picked.size} onClick={runNow}><Icon id="i-play" />Run now</button>
-          <span className="muted small">or</span>
-          <button className="btn" disabled={busy || paused || !picked.size} onClick={schedule}><Icon id="i-clock" />Schedule</button>
-          {hasLive && <label className="check small">Live TV every
-            <input type="number" min={opts.min_interval_min} value={liveEvery} placeholder={String(opts.min_interval_min)} style={{ width: 70 }}
-              onChange={(e) => setLiveEvery(e.target.value ? Number(e.target.value) : "")} /> min</label>}
-          {hasVod && <label className="check small">VOD every
-            <input type="number" min={opts.min_interval_min} value={vodEvery} placeholder={String(opts.min_interval_min)} style={{ width: 70 }}
-              onChange={(e) => setVodEvery(e.target.value ? Number(e.target.value) : "")} /> min</label>}
-          <span className="muted small">on {opts.targets.length === 1 ? opts.targets[0].id : `${opts.targets.length} targets`}</span>
-        </div>
+          <label className="check small" style={{ marginRight: 10 }}><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Show archived</label>
+          <button className="btn btn-primary btn-sm" onClick={() => setEdit("new")}><Icon id="i-play" />New monitor</button></h2>
+        {blocked && <p className="notice">{blocked}: nothing starts until it is resumed.</p>}
+        {monitors && !list.length && <p className="small muted" style={{ margin: 0 }}>No monitors yet. Create one, or run test cases straight from the Test Cases page.</p>}
+        <div className="mon-list">{list.map((m) => {
+          const st = MON_STATE[m.state];
+          const waiting = runs.some((r) => r.monitor_id === m.id && (r.state === "queued" || r.state === "running"));
+          const next = [m.next_live_at, m.next_vod_at].filter(Boolean).sort()[0];
+          const lw = m.last ? (RUN_STATE[m.last.state] ?? RUN_STATE.error) : null;
+          return (
+            <article key={m.id} className="mon glass-strong" aria-label={m.name}>
+              <div className="mon-top"><div><b>{m.name}</b>{m.archived && <span className="muted small"> · archived</span>}
+                <div className="small muted">{how(m)}{m.window_s ? ` · ${m.window_s} s playback` : ""} · {m.alerts.slack ? `Slack after ${m.alerts.after}` : "no Slack"}</div>
+                <div className="small muted">{envOf(m.environment_id) ?? "any environment"} · {accOf(m.account_id) ?? "targets' own login"}</div></div>
+                <Badge c={st[0]} i={st[1]}>{st[2]}</Badge></div>
+              <div className="small mon-items">{m.items.slice(0, 4).map((it) => itemLabel(it, opts)).join(" → ")}{m.items.length > 4 ? ` → +${m.items.length - 4} more` : ""}</div>
+              <div className="small">{lw ? <>Last <Badge c={lw[0]} i={lw[1]}>{lw[2]}</Badge> <a href={`#monitorrun/${m.last!.id}`}>{ago(m.last!.ended_at ?? m.last!.started_at ?? m.last!.created_at)}</a></> : <span className="muted">Never run</span>}
+                {m.state === "running" && next ? <span className="muted"> · next {clock(next)}</span> : null}</div>
+              {!m.archived ? <div className="mon-actions">
+                <button className="btn btn-sm btn-primary" disabled={!!blocked || waiting} title={waiting ? "A run of it is waiting or running" : "Run every item once now"}
+                  onClick={() => act(`/api/monitors/${m.id}/run`, undefined, `${m.name}: queued`)}><Icon id="i-play" />Run once</button>
+                {m.mode !== "once" && m.state === "stopped" && <button className="btn btn-sm" disabled={!!blocked} onClick={() => act(`/api/monitors/${m.id}/state`, { state: "running" }, `${m.name}: started`)}><Icon id="i-clock" />{m.mode === "continuous" ? "Start continuous" : "Start schedule"}</button>}
+                {m.state === "running" && <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/state`, { state: "paused" }, `${m.name}: paused`)}><Icon id="i-pause" />Pause</button>}
+                {m.state === "paused" && <button className="btn btn-sm" disabled={!!blocked} onClick={() => act(`/api/monitors/${m.id}/state`, { state: "running" }, `${m.name}: resumed`)}><Icon id="i-play" />Resume</button>}
+                {m.state !== "stopped" && <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/state`, { state: "stopped" }, `${m.name}: stopped`)}><Icon id="i-x" />Stop</button>}
+                <button className="btn btn-sm" onClick={() => setEdit(m)}>Edit</button>
+                <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/archive`, { archived: true }, `${m.name}: archived`)}>Archive</button>
+              </div> : <div className="mon-actions"><button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/archive`, { archived: false }, `${m.name}: restored`)}>Restore</button></div>}
+            </article>);
+        })}</div>
       </div>
 
       {current && <div className="glass card" style={{ marginBottom: 14 }}><LiveStrip run={current} status={status} opts={opts} /></div>}
 
-      <div className="grid g2" style={{ marginBottom: 14 }}>
-        <div className="glass card">
-          <h2>Scheduled<span className="sub">{scheduled.length}</span></h2>
-          {!scheduled.length ? <p className="small muted" style={{ margin: 0 }}>Nothing scheduled.</p> : scheduled.map((m) => {
-            const next = [m.next_live_at, m.next_vod_at].filter(Boolean).sort()[0];
-            return (
-              <div key={m.id} className="sched-row">
-                <div><b>{m.name}</b><div className="small muted">{m.state === "running" ? (next ? `next ${clock(next)}` : "starting") : "paused"}</div></div>
-                {m.state === "running"
-                  ? <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/state`, { state: "paused" }, "Paused")}><Icon id="i-pause" />Pause</button>
-                  : <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/state`, { state: "running" }, "Resumed")}><Icon id="i-play" />Resume</button>}
-                <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/archive`, { archived: true }, "Schedule removed")}><Icon id="i-x" />Remove</button>
-              </div>
-            );
-          })}
-        </div>
-        <div className="glass card">
-          <h2>Recent runs<a className="sub" href="#monitorruns">all</a></h2>
-          {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No runs yet.</p> : runs.slice(0, 6).map((r) => (
-            <div key={r.id} className="sched-row">
-              <div><a href={`#monitorrun/${r.id}`}>{r.name}</a><div className="small muted">{ago(r.ended_at ?? r.started_at ?? r.created_at)}</div></div>
-              <Badge c={word(r.state)[0]} i={word(r.state)[1]}>{word(r.state)[2]}</Badge>
-            </div>
-          ))}
-        </div>
+      <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>Recent runs<a className="sub" href="#monitorruns">all</a></h2>
+        {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No runs yet.</p> : runs.slice(0, 8).map((r) => (
+          <div key={r.id} className="sched-row">
+            <div><a href={`#monitorrun/${r.id}`}>{r.name}</a> <span className="small muted">#{r.id} · {ago(r.ended_at ?? r.started_at ?? r.created_at)}</span>
+              {r.results.note ? <div className="small muted">{r.results.note}</div> : null}</div>
+            <Badge c={word(r.state)[0]} i={word(r.state)[1]}>{word(r.state)[2]}</Badge>
+          </div>))}
       </div>
+      {edit && <MonitorEditor project={project} opts={opts} mon={edit === "new" ? null : edit} onClose={() => setEdit(null)}
+        onSaved={(m) => { setEdit(null); toast(`Saved ${m.name}`); reload(); }} />}
     </>
   );
 }

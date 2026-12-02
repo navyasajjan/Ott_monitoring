@@ -388,3 +388,30 @@ pre.log{background:var(--black);color:var(--canvas);border-radius:14px}
 .mon-top{display:flex;align-items:flex-start;gap:10px}
 .mon-top .badge{margin-left:auto}
 .strip-items{margin:6px 0 10px;padding-left:20px;display:grid;gap:6px;font-size:13px}
+/* Test Cases / Test Flows cards and the journey page (D-70) */
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.tcard{padding:14px 16px;border-radius:18px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--line)}
+.tcard.on{outline:2px solid var(--black)}
+.tcard-top{display:flex;align-items:center;justify-content:space-between}
+.tcard-name{font-weight:600;color:var(--ink);text-decoration:none}
+.tcard-name:hover{text-decoration:underline}
+.tcard-desc{margin:0;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tcard-stages{line-height:1.4}
+.tcard-rate{border-top:1px solid var(--line);padding-top:8px;margin-top:auto}
+.tcard-num{font-size:22px;font-weight:600}
+.tcard-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.jsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.jsteps>li{border-top:1px solid var(--line);padding:8px 0;display:grid;gap:4px}
+.jsteps.compact>li{display:block;padding:6px 0}
+.jsteps>li.bad{background:rgba(0,0,0,.03);border-radius:10px;padding:8px}
+.jstep-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.jexp{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:3px}
+.evid{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.evid figure{margin:0;max-width:320px}.evid img,.evid video{max-width:320px;border-radius:10px;border:1px solid var(--line)}
+.kv{display:grid;gap:6px;margin:0}.kv>div{display:grid;grid-template-columns:180px 1fr;gap:12px}.kv dd{margin:0;word-break:break-word}
+.crumb{margin:0 0 4px}
+.mon-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.mon{padding:14px 16px;border-radius:18px;display:flex;flex-direction:column;gap:8px}
+.mon-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+fieldset.sect{border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0;display:grid;gap:8px}
+fieldset.sect>legend{font-weight:600;padding:0 6px}

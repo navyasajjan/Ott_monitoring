@@ -24,7 +24,9 @@ import { ProjectsPage } from "./pages/ProjectsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { FlowsPage, TestCasesPage } from "./pages/TestCasesPage";
+import { TestCasesPage } from "./pages/TestCasesPage";
+import { CardsPage } from "./pages/CardsPage";
+import { JourneyPage } from "./pages/JourneyPage";
 import { clock } from "./utils/format";
 
 const NAV_ICON: Record<string, string> = { overview: "i-pulse", tests: "i-list", flows: "i-live", runs: "i-clock", incidents: "i-alert", discovery: "i-eye", logins: "i-lock", settings: "i-target" };
@@ -61,9 +63,11 @@ export default function App() {
   }, [hash]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const flowEdit = hash.match(/^flow\/(new|\d+\/edit)$/);
-  const view = hash.startsWith("run/") ? "run" : hash.startsWith("monitorrun/") ? "monitorrun" : flowEdit ? "flow-edit"
+  const journey = hash.match(/^journey\/(test|flow)\/(.+)$/);
+  const view = hash.startsWith("run/") ? "run" : hash.startsWith("monitorrun/") ? "monitorrun" : journey ? "journey" : flowEdit ? "flow-edit"
     : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV_OF[hash] ? hash : "projects";
-  const navOn = view === "run" || view === "monitorrun" ? "runs" : view.startsWith("flow") ? "flows" : NAV_OF[view];
+  const navOn = view === "run" || view === "monitorrun" ? "runs" : view === "journey" ? (journey![1] === "test" ? "tests" : "flows")
+    : view.startsWith("flow") ? "flows" : NAV_OF[view];
   const subs = NAV_MAIN.find(([id]) => id === navOn)?.[2] ?? [];
   const current = projects?.find((p) => p.id === project);
   // A run's project: its target's; catalogue sweep runs are aha's, lab runs the test streams'.
@@ -157,9 +161,10 @@ export default function App() {
               {view === "monitorruns" && <MonitorRunsPage project={project} />}
               {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}
-              {view === "tests" && <TestCasesPage rules={false} />}
+              {view === "tests" && <CardsPage key="t" project={project} kind="test" toast={toast} />}
               {view === "rules" && <TestCasesPage rules />}
-              {view === "flows" && <FlowsPage project={project} />}
+              {view === "flows" && <CardsPage key="f" project={project} kind="flow" toast={toast} />}
+              {view === "journey" && <JourneyPage key={hash} project={project} kind={journey![1] as "test" | "flow"} id={journey![2]} status={status} toast={toast} />}
               {view === "actions" && <ActionsPage />}
               {view === "flow-edit" && <FlowBuilderPage key={hash} id={flowEdit![1] === "new" ? null : Number(flowEdit![1].split("/")[0])} project={project} projects={projects} toast={toast} />}
               {view === "flow" && <FlowDetailPage id={Number(hash.slice(5))} toast={toast} />}

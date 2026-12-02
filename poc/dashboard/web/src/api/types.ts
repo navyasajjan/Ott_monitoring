@@ -216,7 +216,7 @@ export interface MonitorOptions {
   min_interval_min: number; paused: boolean;
   environments: { id: number; name: string; state: string }[];
   accounts: { id: number; label: string; environment_id: number | null }[];
-  targets: { id: string; live: boolean; source: string; window_s: number | null }[];
+  targets: { id: string; live: boolean; source: string; window_s: number | null; env: string; login: boolean }[];
   tests: { id: string; name: string; category: string; status: TestStatus }[];
   flows: { id: number; name: string }[];
 }
@@ -230,4 +230,26 @@ export interface MonitorRun {
   id: number; monitor_id: number; name: string; job_id: number | null; state: string; created_at: string;
   started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[] };
   results: { items?: MonitorRunItem[]; note?: string };
+}
+
+/** Test Cases and Test Flows as cards (D-70): real numbers from runs only; null when there is no run yet. */
+export interface CardItem {
+  key: string; kind: "test" | "flow"; id: string | number; name: string; category: string; description: string; status: string;
+  steps: number; stages?: string[]; published?: number | null; last_result: string | null; last_duration_s: number | null;
+  pass_rate: number | null; runs: number; recent: { result: string; at: string; run: string | number }[];
+}
+
+export interface JourneyStep {
+  n: number; action: string; title: string; about: string; prerequisite: string; judges: boolean; params?: Record<string, unknown>;
+  on_fail?: string; timeout_s?: number | null; expected: string | null; actual: string | null; status: string | null;
+  duration_s: number | null; error: string | null;
+}
+
+export interface Journey {
+  kind: "test" | "flow"; id: string | number; name: string; category: string; status: string; description: string;
+  steps: JourneyStep[]; pass_rate: number | null;
+  last: { run: string | null; flow_run?: number; target?: string; at: string; result: string; duration_s: number | null; summary: string;
+    log: string[]; files: { name: string; url: string }[] } | null;
+  history: { run: string | null; flow_run?: number; target?: string; at: string; result: string; duration_s: number | null; summary?: string; trial?: boolean; version?: number }[];
+  config: Record<string, unknown>;
 }

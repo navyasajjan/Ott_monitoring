@@ -24,12 +24,12 @@ from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 
 from monitor import config
-from monitor.dashboard.routes import accounts, control, flows, jobs, monitors, project, runs
+from monitor.dashboard.routes import accounts, catalog, control, flows, jobs, monitors, project, runs
 
 WEB = config.ROOT / "dashboard" / "web" / "dist"  # the built React UI
 
 app = FastAPI(title="Stream Monitor dashboard", docs_url=None, redoc_url=None)
-for r in (runs.router, control.router, jobs.router, flows.router, monitors.router, accounts.router, project.router):
+for r in (runs.router, control.router, jobs.router, flows.router, monitors.router, accounts.router, project.router, catalog.router):
     app.include_router(r)
 
 
