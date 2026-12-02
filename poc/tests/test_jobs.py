@@ -18,6 +18,7 @@ def q(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None) -> Path:
     runs.mkdir()
     monkeypatch.setattr(config, "RUNS", runs)
     monkeypatch.setattr(worker, "command", lambda kind, args: OK)
+    monkeypatch.setattr(worker.pause, "paused_projects", lambda: set())  # queue order here; pausing: test_project_pause.py
     return runs
 
 

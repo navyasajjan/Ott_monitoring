@@ -44,5 +44,5 @@ def api_login(project: str, target: str, request: Request) -> dict[str, Any]:
         raise HTTPException(409, f"project {project} is not active: no login (CLAUDE.md Safety 3)")
     if target not in {t["name"] for t in _logins(project)}:
         raise HTTPException(422, f"{target} needs no login in {project}")
-    enqueue("login", {"target": target}, request)
+    enqueue("login", {"target": target}, request, project=project)
     return status()

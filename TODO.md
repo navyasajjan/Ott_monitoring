@@ -18,6 +18,11 @@
 - [ ] Incidents per monitor (today per target: two monitors on one target share the 2-in-a-row count)
 - [x] M3: Overview = tick test cases → Run now / Schedule (Live TV + VOD intervals), schedules, recent runs, live progress (D-64, simplified on request)
 - [x] M4: navigation; Test Cases vs Detection rules; Test Flows item; Monitor runs history; old links redirect; package / pipeline code removed (D-65)
+- [x] Per-project pause: aha paused, test streams allowed, kill switch on top (D-68)
+- [ ] **User:** OK to lift the global kill switch for test-stream verification (aha stays paused)
+- [ ] Cards for Test Cases / Test Flows with real pass rate, journey page with 6 tabs (plan 2026-12-02 part C)
+- [ ] Overview full monitor setup: environment, account, targets, tests, flows, playback, Live TV / VOD, alerts, run once / schedule / continuous (part D)
+- [ ] Environment and test account change what actually runs (part B)
 - [ ] inject.py full table after M2-M4 (rule 13: check.py `--tests` changed); paused today at your request, run before the push
 - [x] M5: Logins & Test Accounts page (D-66)
 - [ ] **User:** try Log in on aha from the Logins page once (window opens; you type the OTP)

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
-from monitor import config
+from monitor import config, pause
 from monitor.checks import account
 from monitor.detection import rules
 from monitor.playback import browser, player_api
@@ -185,6 +185,9 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
     from playwright.async_api import async_playwright
 
     base = next(t for t in config.load_targets() if t["name"] == TARGET)
+    if pause.is_paused(config.project_of(base)):
+        print(f"Project {config.project_of(base)} is paused (or its pause state is unknown): no sweep (D-68).")
+        return 0
     if not (config.ROOT / config.state_path(base)).exists():
         print(f"No login file for {TARGET}: run python check.py --login {TARGET}")
         return 2

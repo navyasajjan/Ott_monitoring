@@ -15,7 +15,7 @@ from typing import Any
 
 from psycopg import Error as DbError
 
-from monitor import config, jobqueue, monitors, sweep
+from monitor import config, flowstore, jobqueue, monitors, pause, sweep
 
 POLL_S = 2  # how often an idle worker looks for a new job
 LOCK_STALE_S = 1800  # same rule as state.acquire_lock and the dashboard status
@@ -41,6 +41,21 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
     if kind == "monitor":
         return [[sys.executable, "runmonitor.py", "--run", str(int(args["monitor_run"]))]]
     raise ValueError(f"unknown job kind {kind!r}")
+
+
+def job_project(job: dict[str, Any]) -> str | None:
+    """The project a job would run on (for the per-project pause, D-68)."""
+    a = job["args"]
+    if job["kind"] == "monitor":
+        r = monitors.run(int(a["monitor_run"]))
+        return r["project"] if r else None
+    if job["kind"] == "flow":
+        fr = flowstore.run(int((a.get("flow_runs") or [0])[0]))
+        f = flowstore.get(fr["flow_id"]) if fr else None
+        return f["project"] if f else None
+    name = a.get("target") if job["kind"] == "login" else sweep.TARGET  # live and sweep check aha
+    t = next((t for t in config.load_targets() if t["name"] == name), None)
+    return config.project_of(t) if t else None
 
 
 def log_path(jid: int) -> Any:
@@ -74,6 +89,10 @@ def run_next() -> bool:
     job = jobqueue.claim()
     if not job:
         return False
+    proj = job_project(job)
+    if proj and pause.is_paused(proj):  # paused (or pause state unknown) since it was queued: never run it (D-68)
+        jobqueue.finish(job["id"], "cancelled", note=f"project {proj} is paused")
+        return True
     try:
         cmds = command(job["kind"], job["args"])
         if cmds and isinstance(cmds[0], str):  # one command given as a plain list (tests)

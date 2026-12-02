@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from monitor import config, state
+from monitor import config, pause, state
 from monitor.checks import account
 from monitor.config import state_path
 from monitor.detection.rules import Verdict
@@ -18,6 +18,11 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
     from playwright.async_api import async_playwright
 
     targets = [t for t in config.load_targets() if not names or t["name"] in names]
+    paused = pause.paused_projects()
+    if held := [t["name"] for t in targets if pause.is_paused(config.project_of(t), paused, ask=False)]:
+        print(f"skipped, project paused (D-68): {', '.join(held)}" if paused is not None
+              else f"skipped, pause state unknown (database not reachable): {', '.join(held)}")
+        targets = [t for t in targets if t["name"] not in held]
     failed = 0
     async with async_playwright() as pw:
         for t in targets:

@@ -44,7 +44,12 @@ def restore(path: Path) -> None:
 
 def rollback_005() -> None:
     """Remove what 005_monitors.sql added. Old tables were never changed, so they need nothing."""
-    sql = (config.ROOT / "migrations" / "rollback" / "005_monitors_down.sql").read_text(encoding="utf-8")
+    rollback("005_monitors_down.sql")
+
+
+def rollback(name: str) -> None:
+    """Run one file of migrations/rollback/ in a transaction."""
+    sql = (config.ROOT / "migrations" / "rollback" / name).read_text(encoding="utf-8")
     con = db.connect()
     with con.transaction():
         con.execute(sql)  # type: ignore[arg-type]  # our own file
@@ -55,11 +60,12 @@ def main() -> None:
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--restore", type=Path, help="restore this dump (replaces the current data)")
     g.add_argument("--rollback-005", action="store_true", help="remove the monitor tables added by 005")
-    ap.add_argument("--yes", action="store_true", help="needed for --restore and --rollback-005")
+    g.add_argument("--rollback-006", action="store_true", help="remove the per-project pause added by 006 (D-68)")
+    ap.add_argument("--yes", action="store_true", help="needed for --restore and the rollbacks")
     a = ap.parse_args()
-    if (a.restore or a.rollback_005) and not a.yes:
+    if (a.restore or a.rollback_005 or a.rollback_006) and not a.yes:
         raise SystemExit("this replaces data: add --yes (a fresh backup is taken first)")
-    if a.restore or a.rollback_005:
+    if a.restore or a.rollback_005 or a.rollback_006:
         print(f"backup first: {backup()}")
     if a.restore:
         restore(a.restore)
@@ -67,5 +73,8 @@ def main() -> None:
     elif a.rollback_005:
         rollback_005()
         print("005 rolled back; take 005_monitors.sql out of migrations/ (git revert) or the next start applies it again")
+    elif a.rollback_006:
+        rollback("006_project_pause_down.sql")
+        print("006 rolled back; take 006_project_pause.sql out of migrations/ (git revert) or the next start applies it again")
     else:
         print(backup())

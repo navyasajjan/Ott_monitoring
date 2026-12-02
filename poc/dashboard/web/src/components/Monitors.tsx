@@ -70,7 +70,7 @@ export function Monitors({ project, status, toast }: { project: string; status: 
 
   const scheduled = (monitors ?? []).filter((m) => m.mode !== "once" && !m.archived);
   const current = runs.find((r) => r.state === "running") ?? runs.find((r) => r.state === "queued");
-  const paused = status?.state === "paused";
+  const paused = status?.state === "paused" || opts.paused;
 
   return (
     <>
@@ -81,7 +81,8 @@ export function Monitors({ project, status, toast }: { project: string; status: 
         <div className="test-grid">
           {tests.map((t) => <label key={t.id} className="check"><input type="checkbox" checked={picked.has(t.id)} onChange={() => flip(t.id)} />{t.name}</label>)}
         </div>
-        {paused && <p className="notice">Checks are paused: resume them (top right) to run.</p>}
+        {status?.state === "paused" && <p className="notice">All checks are paused (kill switch): resume them at the top right to run.</p>}
+        {opts.paused && <p className="notice">This project is paused: resume it in <a href="#settings">Project Settings</a> to run.</p>}
         <div className="run-bar">
           <button className="btn btn-primary" disabled={busy || paused || !picked.size} onClick={runNow}><Icon id="i-play" />Run now</button>
           <span className="muted small">or</span>

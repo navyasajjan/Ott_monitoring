@@ -12,7 +12,7 @@ import asyncio
 import json
 import sys
 
-from monitor import config, flowstore, state
+from monitor import config, flowstore, pause, state
 
 
 async def run_one(pw: object, rid: int) -> bool:
@@ -57,9 +57,15 @@ async def main(ids: list[int]) -> int:
     failed = 0
     async with async_playwright() as pw:
         for rid in ids:
-            if config.PAUSE_FILE.exists():  # the kill switch also stops the rest of a package
+            if config.PAUSE_FILE.exists():  # the kill switch also stops the rest
                 print("Paused (runs/PAUSE exists): remaining flows not run.")
                 break
+            fr = flowstore.run(rid)
+            f = flowstore.get(fr["flow_id"]) if fr else None
+            if f and pause.is_paused(f["project"]):
+                print(f"flow run {rid}: project {f['project']} is paused (D-68): not run")
+                flowstore.finish_run(rid, "cancelled", None, ["PROJECT_PAUSED"], [], [])
+                continue
             failed += not await run_one(pw, rid)
     return failed
 

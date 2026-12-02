@@ -149,7 +149,7 @@ def api_monitor_options(project: str) -> dict[str, Any]:
         raise HTTPException(404, "no such project")
     con = db.connect()
     return {
-        "min_interval_min": p["min_interval_min"],
+        "min_interval_min": p["min_interval_min"], "paused": p["paused"],
         "environments": con.execute("SELECT id, name, state FROM environments WHERE project=%s ORDER BY id", (project,)).fetchall(),
         "accounts": con.execute("SELECT id, label, environment_id FROM test_accounts WHERE project=%s ORDER BY id", (project,)).fetchall(),
         "targets": [{"id": t["name"], "live": bool(t.get("live")), "source": t.get("source", "test"), "window_s": t.get("window_s")}
@@ -210,6 +210,8 @@ def api_monitor_state(mid: int, body: State, request: Request) -> dict[str, Any]
         p = flowstore.project(m["project"])
         if not p or p["state"] != "active":
             raise HTTPException(409, f"project {m['project']} is not active: nothing runs (CLAUDE.md Safety 3)")
+        if p["paused"]:
+            raise HTTPException(409, f"project {m['project']} is paused: resume it in Project Settings first (D-68)")
     monitors.set_state(mid, body.state)
     audit(f"monitor-{body.state}", request, monitor=mid)
     return _view(_get(mid), None)

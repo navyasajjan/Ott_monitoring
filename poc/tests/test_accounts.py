@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from monitor import config, db, jobqueue, worker  # noqa: E402
+from monitor import config, db, jobqueue, pause, worker  # noqa: E402
 from monitor.dashboard.app import app as dash_app  # noqa: E402
 
 TARGETS = [{"name": "chan", "kind": "page", "project": "aha", "url": "https://x/live", "state": "secrets/state-x.json"},
@@ -28,6 +28,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(config, "PAUSE_FILE", runs / "PAUSE")
     monkeypatch.setattr(config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS])
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "pass"])
+    monkeypatch.setattr(pause, "paused_projects", lambda: set())  # aha starts paused (D-68); pausing: test_project_pause.py
     db.connect().execute("UPDATE projects SET state='active' WHERE id IN ('aha', 'test-streams')")
     yield TestClient(dash_app)
     db.connect().execute("UPDATE projects SET state='active' WHERE id IN ('aha', 'test-streams')")

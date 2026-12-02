@@ -12,7 +12,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from monitor import config, flowstore, sweep
-from monitor.dashboard.routes.jobs import enqueue
+from monitor.dashboard.routes.jobs import enqueue, refuse_if_paused
 from monitor.dashboard.services.readers import all_runs, audit, status
 from monitor.flow.engine import SPECS
 from monitor.flow.validate import validate
@@ -160,12 +160,13 @@ def _queue(fid: int, ver: dict[str, Any], trial: bool, request: Request) -> int:
     p = flowstore.project(f["project"])
     if not p or p["state"] != "active":
         raise HTTPException(409, f"project {f['project']} is {p['state'] if p else 'missing'}: no runs (CLAUDE.md Safety 3)")
+    refuse_if_paused(f["project"])  # before the flow run row is made
     clean, issues = validate(ver["definition"])
     if issues or not clean:
         raise HTTPException(422, "not valid: " + "; ".join(i["message"] for i in issues[:3]))
     target = next(t for t in config.load_targets() if t["name"] == clean["target"])
     rid = flowstore.add_run(fid, ver["version"], trial, clean, flowstore.snapshot(target, APP))
-    jid = enqueue("flow", {"flow_runs": [rid]}, request, flow=fid, version=ver["version"], trial=trial)
+    jid = enqueue("flow", {"flow_runs": [rid]}, request, project=f["project"], flow=fid, version=ver["version"], trial=trial)
     flowstore.link_job([rid], jid)
     return rid
 

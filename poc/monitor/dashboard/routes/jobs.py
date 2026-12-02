@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from monitor import jobqueue
+from monitor import config, jobqueue, pause, sweep
 from monitor.dashboard.services.readers import audit, status
 
 
@@ -22,14 +22,25 @@ class Start(BaseModel):
 @router.post("/api/run/start")
 def api_run_start(body: Start, request: Request) -> dict[str, Any]:
     """Queue one run. It waits while another one runs; refused while paused."""
-    enqueue(body.kind, {"limit": body.limit} if body.kind == "sweep" else {}, request)
+    t = next((t for t in config.load_targets() if t["name"] == sweep.TARGET), {"name": sweep.TARGET})
+    enqueue(body.kind, {"limit": body.limit} if body.kind == "sweep" else {}, request, project=config.project_of(t))
     return status()
 
 
-def enqueue(kind: str, args: dict[str, Any], request: Request, **extra: Any) -> int:
-    """The one way a dashboard run starts (Run panel and flow trials). Returns the job id."""
+def refuse_if_paused(project: str) -> None:
+    """The kill switch stops everything; a paused project (or an unknown pause state) stops its own runs (D-68)."""
     if status()["state"] == "paused":
         raise HTTPException(409, "monitor is paused: no new run")
+    paused = pause.paused_projects()
+    if paused is None:  # fail closed: an unknown pause state never lets a run start
+        raise HTTPException(503, "Database not running: pause state unknown, nothing is queued")
+    if project in paused:
+        raise HTTPException(409, f"project {project} is paused: resume it in Project Settings first")
+
+
+def enqueue(kind: str, args: dict[str, Any], request: Request, *, project: str, **extra: Any) -> int:
+    """The one way a dashboard run starts (Run panel and flow trials). Returns the job id."""
+    refuse_if_paused(project)
     who = request.client.host if request.client else "?"
     try:
         jid = jobqueue.add(kind, args, who)

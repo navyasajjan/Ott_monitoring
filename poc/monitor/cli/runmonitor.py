@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from monitor import config, flowstore, monitors, registry, state
+from monitor import config, flowstore, monitors, pause, registry, state
 
 
 async def run_flow(fid: int, ver: int, job_id: int | None) -> dict[str, Any]:
@@ -110,6 +110,10 @@ async def run(rid: int) -> bool:
         monitors.update_run(rid, state="error", ended_at=monitors._now(),
                             results={"items": [], "note": f"project {r['project']} is not active"})
         return False
+    if pause.is_paused(r["project"]):  # paused after it was queued (D-68)
+        monitors.update_run(rid, state="cancelled", ended_at=monitors._now(),
+                            results={"items": [], "note": f"project {r['project']} is paused"})
+        return True
     d = r["definition"]
     out: list[dict[str, Any]] = [{"n": n, "kind": it["kind"], "item": it, "state": "QUEUED"} for n, it in enumerate(d["items"], 1)]
     monitors.update_run(rid, state="running", started_at=monitors._now(), results={"items": out})

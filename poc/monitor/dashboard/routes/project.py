@@ -1,4 +1,4 @@
-"""App Discovery (read-only) and Project Settings (plan v2 M6, D-67).
+"""App Discovery (read-only), Project Settings (plan v2 M6, D-67) and the per-project pause (D-68).
 
 App Discovery shows what the monitor knows about a project's app: pages, elements and player facts from
 app_map.yaml, each marked unverified when its line says so. Nothing is crawled (a crawler would be platform load
@@ -51,4 +51,20 @@ def api_project_settings(project: str, body: Settings, request: Request) -> dict
         raise HTTPException(404, "no such project")
     db.connect().execute("UPDATE projects SET min_interval_min=%s WHERE id=%s", (body.min_interval_min, project))
     audit("project-settings", request, project=project, min_interval_min=body.min_interval_min, was=p["min_interval_min"])
+    return flowstore.project(project) or {}
+
+
+class Pause(BaseModel):
+    paused: bool
+
+
+@router.post("/api/projects/{project}/pause")
+def api_project_pause(project: str, body: Pause, request: Request) -> dict[str, Any]:
+    """Pause or resume one project (D-68). Paused: nothing of it is scheduled, queued, started or run; a queued
+    job of it is cancelled by the worker. The global kill switch (runs/PAUSE) still stops everything."""
+    p = flowstore.project(project)
+    if not p:
+        raise HTTPException(404, "no such project")
+    db.connect().execute("UPDATE projects SET paused=%s WHERE id=%s", (body.paused, project))
+    audit("project-pause" if body.paused else "project-resume", request, project=project)
     return flowstore.project(project) or {}

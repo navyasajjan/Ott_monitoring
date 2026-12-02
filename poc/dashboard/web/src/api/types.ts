@@ -131,7 +131,7 @@ export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS";  // PASS: a flow
 // ---------------------------------------------------------------- P1: projects, Action Library, test flows
 
 export interface Project {
-  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string; min_interval_min: number;
+  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string; min_interval_min: number; paused: boolean;
   targets: string[]; flows: number; published: number; last_run: string | null; runs_24h: number; failures_24h: number;
 }
 
@@ -213,7 +213,7 @@ export interface Monitor {
 }
 
 export interface MonitorOptions {
-  min_interval_min: number;
+  min_interval_min: number; paused: boolean;
   environments: { id: number; name: string; state: string }[];
   accounts: { id: number; label: string; environment_id: number | null }[];
   targets: { id: string; live: boolean; source: string; window_s: number | null }[];

@@ -36,7 +36,8 @@ export default function App() {
   const [dialog, setDialog] = useState(false);
   const [runFilter, setRunFilter] = useState("");
   const [project, chooseProject] = useProjectChoice();
-  const projects = useProjects(hash === "projects" ? hash : undefined);
+  const [projTick, setProjTick] = useState(0);  // reload projects after a pause / setting change
+  const projects = useProjects(`${hash === "projects"}-${projTick}`);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setDialog(false); };
@@ -112,6 +113,7 @@ export default function App() {
             {DEVICES.map(([n, on]) => <option key={n} value={n} disabled={!on}>{on ? n : `${n} (not supported yet)`}</option>)}
           </select>
           {current && <span className="env" title="Environment of this project">{current.environment}</span>}
+          {current?.paused && <a className="badge b-warn" href="#settings" title="Nothing of this project runs until it is resumed"><Icon id="i-pause" /><span>Project paused</span></a>}
           {status && (paused ? (
             <span className="badge b-idle"><Icon id="i-pause" /><span>Paused · {status.paused_since ? clock(status.paused_since) : ""}</span></span>
           ) : status.state === "running" ? (
@@ -151,7 +153,7 @@ export default function App() {
               {view === "catalogue" && <CataloguePage />}
               {view === "discovery" && <AppDiscoveryPage project={project} />}
               {view === "logins" && <AccountsPage project={project} toast={toast} />}
-              {view === "settings" && <SettingsPage project={current} targets={ov.targets} toast={toast} />}
+              {view === "settings" && <SettingsPage project={current} targets={ov.targets} toast={toast} onChanged={() => setProjTick((n) => n + 1)} />}
               {view === "monitorruns" && <MonitorRunsPage project={project} />}
               {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}

@@ -2,19 +2,31 @@ import { useEffect, useState } from "react";
 import { sendJSON } from "../api/client";
 import type { Project, Target } from "../api/types";
 import { Badge } from "../components/Badge";
+import { Icon } from "../components/Icon";
 
 /** Project Settings (plan v2 M6, D-67): the project's facts and targets (read-only: targets.yaml stays their home)
  * and its minimum interval between scheduled runs (editable, with the platform team's OK). App map: App Discovery. */
-export function SettingsPage({ project, targets, toast }: { project: Project | undefined; targets: Target[]; toast: (m: string) => void }) {
+export function SettingsPage({ project, targets, toast, onChanged }: { project: Project | undefined; targets: Target[]; toast: (m: string) => void; onChanged: () => void }) {
   const [every, setEvery] = useState(project?.min_interval_min ?? 15);
   useEffect(() => { if (project) setEvery(project.min_interval_min); }, [project]);
   const save = () => sendJSON("PUT", `/api/projects/${project?.id}/settings`, { min_interval_min: every })
-    .then(() => toast(`Minimum interval: ${every} min (logged)`)).catch((e: Error) => toast(e.message));
+    .then(() => { toast(`Minimum interval: ${every} min (logged)`); onChanged(); }).catch((e: Error) => toast(e.message));
+  const setPaused = (paused: boolean) => sendJSON("POST", `/api/projects/${project?.id}/pause`, { paused })
+    .then(() => { toast(paused ? "Project paused: nothing of it runs" : "Project resumed (logged)"); onChanged(); }).catch((e: Error) => toast(e.message));
   if (!project) return <section className="view on"><div className="glass card">Loading…</div></section>;
   return (
     <section className="view on" aria-labelledby="h-st">
       <div className="page-head"><div><h1 id="h-st">Project Settings · {project.name}</h1>
         <p>What this project is, where it runs, and how often it may be checked. Targets live in <span className="mono">targets.yaml</span>.</p></div></div>
+      <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>Monitoring of this project<span className="sub">{project.paused
+          ? <Badge c="b-warn" i="i-pause">Paused</Badge> : <Badge c="b-ok" i="i-play">Allowed to run</Badge>}</span>
+          <span style={{ flex: 1 }} />
+          {project.paused
+            ? <button className="btn btn-sm" onClick={() => setPaused(false)}><Icon id="i-play" />Resume project</button>
+            : <button className="btn btn-sm" onClick={() => setPaused(true)}><Icon id="i-pause" />Pause project</button>}</h2>
+        <p className="small muted" style={{ margin: 0 }}>Paused: nothing of this project is scheduled, queued or run, and a waiting run is cancelled. Other projects keep running. The Pause button at the top right stops every project.</p>
+      </div>
       <div className="grid g2">
         <div className="glass card">
           <h2>Project<span className="sub"><Badge c={project.state === "active" ? "b-ok" : "b-bad"} i={project.state === "active" ? "i-check" : "i-lock"}>{project.state}</Badge></span></h2>

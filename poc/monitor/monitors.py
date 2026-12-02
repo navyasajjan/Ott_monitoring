@@ -93,9 +93,10 @@ def tick(now: datetime | None = None) -> list[int]:
     con = db.connect()
     targets = {t["name"]: t for t in config.load_targets()}
     made: list[int] = []
+    # a paused project queues nothing (D-68)
     for m in con.execute("SELECT m.*, p.min_interval_min AS floor FROM monitors m JOIN projects p ON p.id = m.project "
                          "WHERE m.state='running' AND m.mode IN ('scheduled', 'continuous') AND NOT m.archived "
-                         "AND p.state='active' ORDER BY m.id").fetchall():
+                         "AND p.state='active' AND NOT p.paused ORDER BY m.id").fetchall():
         busy = open_groups(m["id"])
         for grp in GROUPS:
             every = interval_min(m, grp, m["floor"])
@@ -120,6 +121,8 @@ def run_now(mid: int, by: str) -> int:
     p = flowstore.project(m["project"])
     if not p or p["state"] != "active":
         raise jobqueue.Refused(f"project {m['project']} is not active: nothing runs (CLAUDE.md Safety 3)")
+    if p["paused"]:
+        raise jobqueue.Refused(f"project {m['project']} is paused: resume it in Project Settings first (D-68)")
     if "all" in open_groups(mid) or open_groups(mid) >= set(GROUPS):
         raise jobqueue.Refused("this monitor already has a run waiting or running")
     return enqueue(m, m["items"], by)
