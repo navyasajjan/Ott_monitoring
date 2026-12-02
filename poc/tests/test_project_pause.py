@@ -116,6 +116,19 @@ def test_kill_switch_still_wins_and_pause_changes_are_audited(client: TestClient
     (config.RUNS / "PAUSE").write_text("x")  # the global kill switch
     assert client.post(f"/api/monitors/{ts}/run").status_code == 409
     (config.RUNS / "PAUSE").unlink()
-    assert client.post("/api/projects/aha/pause", json={"paused": False}).json()["paused"] is False
+    ok = {"paused": False, "confirm": "aha", "reason": "platform OK for today's run"}
+    assert client.post("/api/projects/aha/pause", json=ok).json()["paused"] is False
     row = json.loads((config.RUNS / "audit.jsonl").read_text().splitlines()[-1])
-    assert row["action"] == "project-resume" and row["project"] == "aha"
+    assert row["action"] == "project-resume" and row["project"] == "aha" and row["reason"] == ok["reason"]
+
+
+def test_resume_needs_the_typed_project_id_and_a_reason(client: TestClient) -> None:
+    """D-74: one stray click or a script cannot resume a project; pausing stays one click."""
+    for body in ({"paused": False}, {"paused": False, "confirm": "aha"}, {"paused": False, "reason": "because"},
+                 {"paused": False, "confirm": "test-streams", "reason": "because"},
+                 {"paused": False, "confirm": "aha", "reason": "   ok   "}):
+        assert client.post("/api/projects/aha/pause", json=body).status_code == 422, body
+        assert pause.is_paused("aha"), body
+    assert client.post("/api/projects/test-streams/pause", json={"paused": True}).json()["paused"] is True
+    assert client.post("/api/projects/test-streams/pause",
+                       json={"paused": False, "confirm": " test-streams ", "reason": "back on"}).json()["paused"] is False

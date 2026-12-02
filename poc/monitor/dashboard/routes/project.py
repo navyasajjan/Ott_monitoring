@@ -56,15 +56,22 @@ def api_project_settings(project: str, body: Settings, request: Request) -> dict
 
 class Pause(BaseModel):
     paused: bool
+    confirm: str = Field("", max_length=80)  # resume only: the project id, typed by a person (D-74)
+    reason: str = Field("", max_length=300)
 
 
 @router.post("/api/projects/{project}/pause")
 def api_project_pause(project: str, body: Pause, request: Request) -> dict[str, Any]:
     """Pause or resume one project (D-68). Paused: nothing of it is scheduled, queued, started or run; a queued
-    job of it is cancelled by the worker. The global kill switch (runs/PAUSE) still stops everything."""
+    job of it is cancelled by the worker. The global kill switch (runs/PAUSE) still stops everything.
+    Pausing is one click; resuming needs the project id typed again and a reason, both checked here (D-74)."""
     p = flowstore.project(project)
     if not p:
         raise HTTPException(404, "no such project")
+    reason = body.reason.strip()
+    if not body.paused and (body.confirm.strip() != project or len(reason) < 5):
+        raise HTTPException(422, f"to resume, type the project id '{project}' and a reason (at least 5 characters)")
     db.connect().execute("UPDATE projects SET paused=%s WHERE id=%s", (body.paused, project))
-    audit("project-pause" if body.paused else "project-resume", request, project=project)
+    audit("project-pause" if body.paused else "project-resume", request, project=project,
+          **({} if body.paused else {"reason": reason}))
     return flowstore.project(project) or {}

@@ -1,6 +1,14 @@
 # TODO
 
 ## Now
+- [ ] Backend audit 2026-12-02 (worklog entry 14), fixes waiting for OK:
+  - [x] High: resuming aha needs only one POST, with no approval step: fixed, typed id + reason (D-74)
+  - [ ] Medium: monitor alert settings "after N failures" / "recovery" are saved but never used (always 2, always recovery); flow items never alert
+  - [ ] Medium: body-less POSTs (kill-switch resume, Run now, Abort) can be fired by any web page open in the same browser (no Origin check)
+  - [ ] Medium: scheduler does not tick while a job plays: interval slots drift (seen: 1.6 min); Live TV waits behind VOD
+  - [ ] Low: worker crashes if taskkill leaves the tree up >15 s (TimeoutExpired not caught); a DB error at job end leaves the job "running" until restart
+  - [ ] Low: lock file left behind after an orphan is ended (harmless: owner check frees it); lock replace has a tiny two-process race
+  - [ ] Low: stale `__pycache__` for removed pipeline.py / store.py; old packages/pipelines tables still in DB (drop only on your OK)
 - [x] Pipeline plan approved (D-54); B2 worker + queue built (D-55)
 - [x] P1 step 1: engine as flow steps, built-in Play target flow, `stats.steps` (D-56); inject.py 25/25
 - [x] P1 steps 2-4: schema + validator, Action Library, flows run by the worker, step results + logs, Projects, Flow Builder, flow pages, flows in packages (D-57)

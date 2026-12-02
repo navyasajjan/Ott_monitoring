@@ -11,8 +11,14 @@ export function SettingsPage({ project, targets, toast, onChanged }: { project: 
   useEffect(() => { if (project) setEvery(project.min_interval_min); }, [project]);
   const save = () => sendJSON("PUT", `/api/projects/${project?.id}/settings`, { min_interval_min: every })
     .then(() => { toast(`Minimum interval: ${every} min (logged)`); onChanged(); }).catch((e: Error) => toast(e.message));
-  const setPaused = (paused: boolean) => sendJSON("POST", `/api/projects/${project?.id}/pause`, { paused })
-    .then(() => { toast(paused ? "Project paused: nothing of it runs" : "Project resumed (logged)"); onChanged(); }).catch((e: Error) => toast(e.message));
+  // Resume needs the project id typed again and a reason; the API checks both (D-74). Pause stays one click.
+  const [resuming, setResuming] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const [reason, setReason] = useState("");
+  const setPaused = (paused: boolean) => sendJSON("POST", `/api/projects/${project?.id}/pause`, paused ? { paused } : { paused, confirm, reason })
+    .then(() => { toast(paused ? "Project paused: nothing of it runs" : "Project resumed (logged with your reason)"); setResuming(false); setConfirm(""); setReason(""); onChanged(); })
+    .catch((e: Error) => toast(e.message));
+  const canResume = confirm.trim() === project?.id && reason.trim().length >= 5;
   if (!project) return <section className="view on"><div className="glass card">Loading…</div></section>;
   return (
     <section className="view on" aria-labelledby="h-st">
@@ -23,8 +29,16 @@ export function SettingsPage({ project, targets, toast, onChanged }: { project: 
           ? <Badge c="b-warn" i="i-pause">Paused</Badge> : <Badge c="b-ok" i="i-play">Allowed to run</Badge>}</span>
           <span style={{ flex: 1 }} />
           {project.paused
-            ? <button className="btn btn-sm" onClick={() => setPaused(false)}><Icon id="i-play" />Resume project</button>
+            ? !resuming && <button className="btn btn-sm" onClick={() => setResuming(true)}><Icon id="i-play" />Resume project…</button>
             : <button className="btn btn-sm" onClick={() => setPaused(true)}><Icon id="i-pause" />Pause project</button>}</h2>
+        {project.paused && resuming && (
+          <div className="run-bar" style={{ borderTop: 0, paddingTop: 0, flexWrap: "wrap" }}>
+            <span className="small">Type <b className="mono">{project.id}</b> to confirm:</span>
+            <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type the project id to confirm" style={{ width: 140 }} maxLength={80} />
+            <input value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason for resuming" placeholder="Reason (e.g. platform OK for today's test)" style={{ flex: "1 1 260px" }} maxLength={300} />
+            <button className="btn btn-sm" disabled={!canResume} onClick={() => setPaused(false)}><Icon id="i-play" />Resume</button>
+            <button className="btn btn-sm" onClick={() => { setResuming(false); setConfirm(""); setReason(""); }}>Cancel</button>
+          </div>)}
         <p className="small muted" style={{ margin: 0 }}>Paused: nothing of this project is scheduled, queued or run, and a waiting run is cancelled. Other projects keep running. The Pause button at the top right stops every project.</p>
       </div>
       <div className="grid g2">
