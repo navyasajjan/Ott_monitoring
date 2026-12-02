@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
-from monitor import config, evidence, sweep
+from monitor import config, evidence, state, sweep
 from monitor.dashboard.services import runindex
 from monitor.dashboard.services.jobs import job_info
 from monitor.detection import rules
@@ -221,7 +221,7 @@ def incidents(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def status() -> dict[str, Any]:
     """running (lock held) / paused (kill switch) / idle, plus the run in progress if any."""
     lock = config.RUNS / ".lock"
-    running = lock.exists() and time.time() - lock.stat().st_mtime < 1800
+    running = state.lock_held(lock)  # held while its owner runs (D-73)
     current = None
     if running and config.RUNS.exists():
         # any source; a folder left by a crashed run (no result.json) is ignored after 10 min

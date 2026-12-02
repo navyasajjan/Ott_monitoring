@@ -15,10 +15,10 @@ from typing import Any
 
 from psycopg import Error as DbError
 
-from monitor import config, flowstore, jobqueue, monitors, pause, sweep
+from monitor import config, flowstore, jobqueue, monitors, pause, procs, state, sweep
 
 POLL_S = 2  # how often an idle worker looks for a new job
-LOCK_STALE_S = 1800  # same rule as state.acquire_lock and the dashboard status
+STUCK_S = 1800  # a runner with no output this long is stuck: aborted so it cannot hold the queue forever (D-73)
 
 
 def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
@@ -62,12 +62,31 @@ def log_path(jid: int) -> Any:
     return config.RUNS / "jobs" / f"{jid}.log"
 
 
+def owner_path(jid: int) -> Any:
+    """Which process runs this job ('<pid> <start time>'), so a restarted worker can find its own orphan (D-73)."""
+    return config.RUNS / "jobs" / f"{jid}.pid"
+
+
+def end_orphans(jids: list[int]) -> int:
+    """At worker start: a runner of a job cut off by the last worker stop may still be playing (on Windows a child
+    outlives its parent). End it with its own children only if it is provably that runner: same pid AND same start
+    time. Never any other process. Its lock is then free (its owner has ended). Returns how many were ended."""
+    n = 0
+    for jid in jids:
+        f = owner_path(jid)
+        owner = f.read_text(encoding="utf-8").strip() if f.exists() else ""
+        if procs.running(owner):
+            procs.kill_tree(int(owner.split()[0]))
+            n += 1
+        f.unlink(missing_ok=True)
+    return n
+
+
 def busy() -> str | None:
     """Why no job may start now, or None."""
     if (config.RUNS / "PAUSE").exists():
         return "paused"
-    lock = config.RUNS / ".lock"  # not config.LOCK_FILE: tests point RUNS elsewhere
-    if lock.exists() and time.time() - lock.stat().st_mtime < LOCK_STALE_S:
+    if state.lock_held(config.RUNS / ".lock"):  # not config.LOCK_FILE: tests point RUNS elsewhere
         return "another check holds the lock"
     return None
 
@@ -79,7 +98,9 @@ def kill(proc: subprocess.Popen[bytes]) -> None:
     else:
         os.killpg(proc.pid, 15)
     proc.wait(timeout=15)
-    (config.RUNS / ".lock").unlink(missing_ok=True)
+    lock = config.RUNS / ".lock"
+    if procs.running(lock.read_text(encoding="utf-8").strip() if lock.exists() else "") is not True:
+        lock.unlink(missing_ok=True)  # it was this runner's (now ended); never a lock whose owner still runs
 
 
 def run_next() -> bool:
@@ -107,8 +128,18 @@ def run_next() -> bool:
         with log.open("ab") as out:  # the child keeps its own copy of the handle
             proc = subprocess.Popen(cmd, cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                     env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=os.name != "nt")
+        owner_path(job["id"]).write_text(f"{proc.pid} {procs.ident(proc.pid)}", encoding="utf-8")
+        size, moved = -1, time.time()
         while proc.poll() is None:
             time.sleep(1)
+            now_size = log.stat().st_size
+            if now_size != size:
+                size, moved = now_size, time.time()
+            elif time.time() - moved > STUCK_S:  # no output for 30 min: stuck, never holds the queue forever
+                kill(proc)
+                jobqueue.finish(job["id"], "aborted", proc.returncode, f"stuck: no output for {STUCK_S // 60} min")
+                owner_path(job["id"]).unlink(missing_ok=True)
+                return True
             try:
                 jobqueue.beat()
                 stop = jobqueue.cancel_wanted(job["id"])
@@ -117,8 +148,10 @@ def run_next() -> bool:
             if stop:  # Aborting until the tree is gone and the lock is free, then aborted (D-72)
                 kill(proc)
                 jobqueue.finish(job["id"], "aborted", proc.returncode, "aborted by hand")
+                owner_path(job["id"]).unlink(missing_ok=True)
                 return True
         code = code or proc.returncode
+    owner_path(job["id"]).unlink(missing_ok=True)
     jobqueue.finish(job["id"], "done", code)
     return True
 
@@ -138,6 +171,9 @@ def schedule() -> None:
 
 def main() -> None:
     config.RUNS.mkdir(exist_ok=True)
+    cut = [j["id"] for j in jobqueue.recent(200) if j["state"] == "running"]
+    if k := end_orphans(cut):
+        print(f"{k} runner(s) left over from the last worker stop were ended (their own Chrome only)", flush=True)
     if n := jobqueue.lost():
         print(f"{n} job(s) were cut off by the last worker stop: marked aborted, not re-run", flush=True)
     print("worker ready: one job at a time", flush=True)

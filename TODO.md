@@ -23,7 +23,9 @@
 - [x] Cards for Test Cases / Test Flows with real numbers, journey page with 6 tabs (D-70)
 - [x] Overview full monitor setup: environment, account, targets, tests, flows, playback, Live TV / VOD, alerts, run once / schedule / continuous (D-71)
 - [x] Checkbox selection back on the Overview; once / daily / weekly / custom schedules with timezone and next-run preview; Duplicate (paused), Delete (history kept); Cancel / Abort on every execution; crash-safe run states (D-72, migration 007)
-- [ ] Real Abort on a test-stream run (Chrome closes, lock freed, run Aborted) and a real daily / custom slot firing: needs the kill switch lifted
+- [x] Real Abort / Cancel on test-stream runs, real daily / custom / interval slots, edit / duplicate / delete / pause / resume, worker crash recovery (2026-12-02, D-72/D-73)
+- [x] Lock names its owner; orphaned runners ended on worker restart; stuck runner aborted after 30 min without output (D-73)
+- [ ] Live TV interval fired for real: test-streams has no live target (covered by unit tests only)
 - [ ] Real runs per mode on test streams (run once, schedule, continuous, pause / resume / stop, Run selected, flow run): needs the kill switch lifted
 - [x] Environment and test account change what actually runs (D-69)
 - [ ] inject.py full table after M2-M4 (rule 13: check.py `--tests` changed); paused today at your request, run before the push
