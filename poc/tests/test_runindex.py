@@ -1,20 +1,18 @@
 """B1 (D-52): the run index in Postgres gives the same records as reading the run folders, takes a run only
 once its folder has settled, drops rows whose folder is gone, and the dashboard still works without Postgres.
-Also: migrations run once, and the old SQLite packages are copied once with their ids."""
+Also: migrations run once."""
 
 from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import time
-from contextlib import closing
 from pathlib import Path
 
 import psycopg
 import pytest
 
-from monitor import config, db, jobqueue, store
+from monitor import config, db
 from monitor.dashboard.services import readers, runindex
 
 TARGETS = [{"name": "chan", "kind": "page", "url": "https://x/live"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}]
@@ -127,20 +125,6 @@ def test_migrations_run_once(pg: None) -> None:
     con = db.connect()
     assert db.migrate(con) == []
     assert con.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()["n"] >= 1
-
-
-def test_old_sqlite_packages_are_copied_once_with_their_ids(runs: Path) -> None:
-    with closing(sqlite3.connect(runs / "monitor.db")) as lite, lite:
-        lite.executescript("""CREATE TABLE packages (id INTEGER PRIMARY KEY, name TEXT, archived INTEGER, tests TEXT, targets TEXT, created_at TEXT, updated_at TEXT);
-            CREATE TABLE executions (id INTEGER PRIMARY KEY, package_id INTEGER, started_at TEXT, tests TEXT, targets TEXT);
-            INSERT INTO packages VALUES (5, 'Mine', 1, '["black-screen"]', '["chan"]', '2026-11-30T10:00:00', '2026-11-30T11:00:00');
-            INSERT INTO executions VALUES (3, 5, '2026-11-30T12:00:00', '["black-screen"]', '["chan"]');""")
-    assert store.all_packages() == [{"id": 5, "name": "Mine", "archived": True, "tests": ["black-screen"], "targets": ["chan"],
-                                     "created_at": "2026-11-30T10:00:00", "updated_at": "2026-11-30T11:00:00"}]
-    assert [e["id"] for e in store.executions(5)] == [3]
-    assert store.create("New", [], ["chan"]) == 6  # ids continue after the copied ones
-    assert store.add_execution(5, [], ["chan"], jobqueue.add("package", {"targets": ["chan"]}, "me")) == 4
-    assert len(store.all_packages()) == 2  # copied once, not again
 
 
 def test_targets_are_read_again_when_the_file_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

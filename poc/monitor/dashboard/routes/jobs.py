@@ -27,7 +27,7 @@ def api_run_start(body: Start, request: Request) -> dict[str, Any]:
 
 
 def enqueue(kind: str, args: dict[str, Any], request: Request, **extra: Any) -> int:
-    """The one way a dashboard run starts (Run panel and package runs). Returns the job id."""
+    """The one way a dashboard run starts (Run panel and flow trials). Returns the job id."""
     if status()["state"] == "paused":
         raise HTTPException(409, "monitor is paused: no new run")
     who = request.client.host if request.client else "?"

@@ -1,10 +1,11 @@
 """P1: test definitions, the validator, the Action Library and the flow lifecycle
-(create -> validate -> trial run -> publish -> package run), without a browser."""
+(create -> validate -> trial run -> publish -> monitor run), without a browser."""
 
 from __future__ import annotations
 
 import copy
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -180,28 +181,20 @@ def test_paused_monitor_refuses_trial(client: TestClient) -> None:
     assert flowstore.runs(fid) == [] or all(r["job_id"] is None for r in flowstore.runs(fid))
 
 
-def test_published_flow_in_a_package_runs_after_the_checks(client: TestClient) -> None:
+def test_published_flow_in_a_monitor_runs_after_the_checks(client: TestClient) -> None:
     fid = flowstore.create("test-streams", GOOD)
     flowstore.set_checked(fid, 1, validate(GOOD)[0], [])
     flowstore.publish(fid, 1)
-    draft = flowstore.create("test-streams", GOOD)  # never published: not allowed in a package
-    bad = client.post("/api/packages", json={"name": "P", "tests": [f"flow:{draft}"]})
-    assert bad.status_code == 422
-    assert client.post("/api/packages", json={"name": "P", "tests": ["black-screen"]}).status_code == 422  # checks need targets
-    p = client.post("/api/packages", json={"name": "P", "tests": ["black-screen", f"flow:{fid}"], "targets": ["test"]}).json()
-    client.post(f"/api/packages/{p['id']}/run", json={})
+    draft = flowstore.create("test-streams", GOOD)  # never published: not allowed in a monitor
+    url = "/api/projects/test-streams/monitors"
+    bad = client.post(url, json={"name": "M", "items": [{"kind": "flow", "flow": draft}]})
+    assert bad.status_code == 422 and "not a published flow" in bad.json()["detail"]
+    m = client.post(url, json={"name": "M", "items": [{"kind": "check", "target": "test", "tests": ["black-screen"]},
+                                                       {"kind": "flow", "flow": fid}]}).json()
+    rid = client.post(f"/api/monitors/{m['id']}/run").json()["run"]
     job = jobqueue.recent()[0]
-    check, flows = worker.command(job["kind"], job["args"])
-    assert check[1] == "check.py" and flows[1] == "flow.py"
-    fr = flowstore.runs(fid)[0]
-    assert not fr["trial"] and fr["job_id"] == job["id"]
-    flowstore.finish_run(fr["id"], "passed", None, [], [], [])
-    ex = client.get(f"/api/executions?package={p['id']}").json()[0]
-    assert ex["tests"][f"flow:{fid}"] == {"PASS": 1} and ex["flows"][0]["state"] == "passed"
-    flow_only = client.post("/api/packages", json={"name": "F", "tests": [f"flow:{fid}"]}).json()
-    client.post(f"/api/packages/{flow_only['id']}/run", json={})
-    (only,) = worker.command("package", jobqueue.recent()[0]["args"])
-    assert only[1] == "flow.py"
+    assert job["kind"] == "monitor" and worker.command(job["kind"], job["args"]) == [[sys.executable, "runmonitor.py", "--run", str(rid)]]
+    assert [i["kind"] for i in client.get(f"/api/monitor-runs/{rid}").json()["definition"]["items"]] == ["check", "flow"]
 
 
 def test_projects_and_actions_for_the_builder(client: TestClient) -> None:

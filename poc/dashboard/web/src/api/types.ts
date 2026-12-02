@@ -86,9 +86,8 @@ export interface Status {
 
 export interface Job {
   id: number;
-  kind: "live" | "sweep" | "package";
+  kind: "live" | "sweep" | "flow" | "monitor";
   limit: number;
-  execution: number | null;
   state: "queued" | "running" | "done" | "cancelled" | "failed";
   started_at: string | null;
   running: boolean;
@@ -128,21 +127,6 @@ export type TestStatus = "built" | "shadow" | "partial" | "none" | "blocked";
 export interface TestDef { id: string; name: string; category: string; status: TestStatus; codes: string[]; measure: string; note: string }
 
 export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS";  // PASS: a flow whose steps all held
-
-export interface Execution {
-  id: number; package_id: number; started_at: string; tests: Record<string, Partial<Record<TestResult, number>>>;
-  targets: string[]; state: "queued" | "running" | "finished" | "incomplete" | "cancelled" | "failed"; results: Partial<Record<Result, number>>;
-  runs: { id: string; target: string; title: string; result: Result; summary: string; codes: string[]; started_at: string }[];
-  flows?: { id: number; flow_id: number; name: string; version: number; state: FlowRunState; run_id: string | null; target: string }[];
-}
-
-export interface Package {
-  id: number; name: string; archived: boolean; tests: string[]; targets: string[]; created_at: string; updated_at: string;
-  last: Pick<Execution, "id" | "started_at" | "state" | "results"> | null;
-}
-
-/** A target a package may use (GET /api/package-targets). */
-export interface PkgTarget { id: string; type: string }
 
 // ---------------------------------------------------------------- P1: projects, Action Library, test flows
 
@@ -213,23 +197,37 @@ export interface LogLine { ts: string; category: string; message: string }
 
 export interface AppMapNames { kind: string; nav: Record<string, string>; elements: Record<string, string> }
 
-// ---------------------------------------------------------------- P3: pipelines
+/** Plan v2 (D-62..D-64): a monitor is an ordered list of items, run one at a time. */
+export type MonitorItem =
+  | { kind: "check"; target: string; tests: string[]; on_fail: "stop" | "continue" }
+  | { kind: "flow"; flow: number; on_fail: "stop" | "continue" }
+  | { kind: "sweep"; limit: number; on_fail: "stop" | "continue" };
 
-export interface PipelineItem { kind: "flow" | "package"; id: number; version?: number }
-export interface PipelineStage { id: string; name: string; items: PipelineItem[]; after: string[]; on_fail: "stop" | "continue" }
-export interface PipelineDef { name: string; stages: PipelineStage[] }
-export type StageState = "QUEUED" | "RUNNING" | "PASSED" | "FAILED" | "BLOCKED" | "CANCELLED";
-export interface StageProgress {
-  state: StageState; note?: string;
-  items: { kind: string; id: number; name: string; result: "passed" | "failed" | "error"; flow_run?: number; note?: string }[];
+export interface Monitor {
+  id: number; project: string; name: string; environment_id: number | null; account_id: number | null;
+  items: MonitorItem[]; live_every_min: number | null; vod_every_min: number | null; window_s: number | null;
+  alerts: { slack: boolean; after: number; recovery: boolean }; mode: "once" | "scheduled" | "continuous";
+  state: "running" | "paused" | "stopped"; next_live_at: string | null; next_vod_at: string | null; note: string;
+  legacy: string | null; archived: boolean;
+  last: { id: number; state: string; created_at: string; started_at: string | null; ended_at: string | null } | null;
 }
-export interface PipelineRunRow {
-  id: number; state: "queued" | "running" | "passed" | "failed" | "cancelled" | "error"; stages: Record<string, StageProgress>;
-  created_at: string; started_at: string | null; ended_at: string | null;
+
+export interface MonitorOptions {
+  min_interval_min: number;
+  environments: { id: number; name: string; state: string }[];
+  accounts: { id: number; label: string; environment_id: number | null }[];
+  targets: { id: string; live: boolean; source: string; window_s: number | null }[];
+  tests: { id: string; name: string; category: string; status: TestStatus }[];
+  flows: { id: number; name: string }[];
 }
-export interface Pipeline {
-  id: number; project: string; name: string; definition: PipelineDef; archived: boolean; created_at: string; updated_at: string;
-  issues: Issue[]; depth: Record<string, number>; runs: PipelineRunRow[];
+
+export interface MonitorRunItem {
+  n: number; kind: string; item: MonitorItem; state: string; note?: string; run_id?: string | null; flow_run?: number | null;
+  name?: string; reasons?: string[]; tests?: Record<string, TestResult>;
 }
-export interface PipelineRow extends Omit<Pipeline, "issues" | "depth" | "runs"> { last: PipelineRunRow | null }
-export interface PipelineRunDetail extends PipelineRunRow { name: string; project: string; pipeline_id: number; definition: PipelineDef; depth: Record<string, number> }
+
+export interface MonitorRun {
+  id: number; monitor_id: number; name: string; job_id: number | null; state: string; created_at: string;
+  started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[] };
+  results: { items?: MonitorRunItem[]; note?: string };
+}

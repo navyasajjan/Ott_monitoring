@@ -68,15 +68,6 @@ TESTS: list[dict[str, Any]] = [
     _t("Content details", "UI & Navigation", "partial", "APP_ERROR NOT_AVAILABLE", note="Availability check reads the details page"),
 ]
 
-# Ready-made packages: (name, test ids or a category, preferred targets: platform first, else test streams)
-DEFAULTS: list[tuple[str, list[str]]] = [
-    ("Daily smoke", ["vod-playback", "startup-time", "buffering-detection", "freeze-detection", "missing-audio",
-                     "black-screen", "channel-availability", "stream-continuity", "live-edge-latency", "session-persistence"]),
-    ("Playback", ["Playback"]), ("Audio & video", ["Audio & Video"]), ("Live TV", ["Live TV & Sports"]),
-    ("Content", ["Content Validation"]), ("Ads (shadow)", ["Advertisements"]), ("Account", ["Authentication"]),
-]
-
-
 def by_id() -> dict[str, dict[str, Any]]:
     return {t["id"]: t for t in TESTS}
 

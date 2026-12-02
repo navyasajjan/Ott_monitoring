@@ -380,3 +380,11 @@ pre.log{background:var(--black);color:var(--canvas);border-radius:14px}
 .pkg-actions{border-top-color:var(--mist)}
 :focus-visible{outline:2px solid var(--black);outline-offset:2px}
 .check input{accent-color:var(--black)}
+/* Overview: select test cases, run now or schedule (plan v2 M3, D-64) */
+.test-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 14px;margin:4px 0 12px}
+.run-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:12px}
+.sched-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.sched-row>div{flex:1}
+.mon-top{display:flex;align-items:flex-start;gap:10px}
+.mon-top .badge{margin-left:auto}
+.strip-items{margin:6px 0 10px;padding-left:20px;display:grid;gap:6px;font-size:13px}

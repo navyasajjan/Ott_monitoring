@@ -22,25 +22,17 @@ LOCK_STALE_S = 1800  # same rule as state.acquire_lock and the dashboard status
 
 
 def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
-    """The exact terminal commands (README), run one after another. Package targets are targets.yaml names only
-    (checked again here); flows are flow run ids (flow.py validates each again before it runs)."""
+    """The exact terminal commands (README), run one after another. Flows are flow run ids (flow.py validates
+    each again before it runs); a monitor run checks its targets against targets.yaml again (runmonitor.py)."""
     if kind == "live":
         return [[sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]]
     if kind == "sweep":
         return [[sys.executable, "sweep.py", "--limit", str(int(args["limit"]))]]
-    if kind in ("package", "flow"):
-        names = {t["name"] for t in config.load_targets()}
-        targets, flows = args.get("targets") or [], [int(i) for i in args.get("flow_runs") or []]
-        if set(targets) - names:
-            raise ValueError(f"not in targets.yaml: {sorted(set(targets) - names)}")
-        if not targets and not flows:
+    if kind == "flow":  # trial runs of a test flow
+        flows = [int(i) for i in args.get("flow_runs") or []]
+        if not flows:
             raise ValueError("nothing to run")
-        cmds = [[sys.executable, "check.py", *[x for n in targets for x in ("--target", n)], "--no-alert"]] if targets else []
-        if flows:
-            cmds.append([sys.executable, "flow.py", *[x for i in flows for x in ("--run", str(i))]])
-        return cmds
-    if kind == "pipeline":
-        return [[sys.executable, "pipeline.py", "--run", str(int(args["pipeline_run"]))]]
+        return [[sys.executable, "flow.py", *[x for i in flows for x in ("--run", str(i))]]]
     if kind == "monitor":
         return [[sys.executable, "runmonitor.py", "--run", str(int(args["monitor_run"]))]]
     raise ValueError(f"unknown job kind {kind!r}")

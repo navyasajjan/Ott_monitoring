@@ -12,8 +12,8 @@ export function ProjectsPage({ projects, current, choose }: { projects: Project[
   const open = (id: string) => { choose(id); location.hash = "tests"; };
   return (
     <section className="view on" aria-labelledby="h-pr">
-      <div className="page-head"><div><h1 id="h-pr">Automated Testing Pipeline</h1>
-        <p>Pick a project. Tests, packages and runs then work inside it. One stream at a time on every project, never an automatic retry on a platform.</p></div></div>
+      <div className="page-head"><div><h1 id="h-pr">Projects</h1>
+        <p>Pick a project. Monitors, tests and runs then work inside it. One stream at a time on every project, never an automatic retry on a platform.</p></div></div>
       <div className="grid g3">
         {projects.map((p) => (
           <div key={p.id} className="glass card" style={p.id === current ? { outline: "2px solid var(--accent)" } : undefined}>

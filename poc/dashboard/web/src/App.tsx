@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { postJSON } from "./api/client";
+import { getJSON, postJSON } from "./api/client";
 import type { Status } from "./api/types";
 import { Icon } from "./components/Icon";
 import { PauseDialog } from "./components/PauseDialog";
@@ -17,17 +17,15 @@ import { FlowRunPage } from "./pages/FlowRunPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
-import { PackageDetailPage } from "./pages/PackageDetailPage";
-import { PackagesPage } from "./pages/PackagesPage";
-import { PipelinePage, PipelineRunPage, PipelinesPage } from "./pages/PipelinesPage";
+import { MonitorRunPage, MonitorRunsPage } from "./pages/MonitorRunsPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { TestCasesPage } from "./pages/TestCasesPage";
+import { FlowsPage, TestCasesPage } from "./pages/TestCasesPage";
 import { clock } from "./utils/format";
 
-const NAV_ICON: Record<string, string> = { overview: "i-pulse", packages: "i-grid", tests: "i-list", pipelines: "i-live", runs: "i-clock", incidents: "i-alert", settings: "i-target" };
+const NAV_ICON: Record<string, string> = { overview: "i-pulse", tests: "i-list", flows: "i-live", runs: "i-clock", incidents: "i-alert", settings: "i-target" };
 
 export default function App() {
   const hash = useHash();
@@ -49,22 +47,31 @@ export default function App() {
       .then((s) => { setStatus(s); toast(action === "pause" ? "Checks paused · logged to audit" : "Checks resumed"); })
       .catch(() => toast("Could not reach the monitor"));
 
+  // Old package / pipeline links open the monitor they were converted into (D-62, D-65).
+  useEffect(() => {
+    const old = hash.match(/^(package|pipeline|pipelinerun)\/(\d+)$/);
+    if (!old) return;
+    if (old[1] === "pipelinerun") { location.hash = "monitorruns"; return; }
+    getJSON<{ id: number; project: string }>(`/api/monitors/legacy/${old[1]}:${old[2]}`)
+      .then((m) => { chooseProject(m.project); toast(`Packages and pipelines are now monitors: opened monitor ${m.id}`); location.hash = "overview"; })
+      .catch(() => { toast("That package or pipeline no longer exists"); location.hash = "overview"; });
+  }, [hash]);  // eslint-disable-line react-hooks/exhaustive-deps
+
   const flowEdit = hash.match(/^flow\/(new|\d+\/edit)$/);
-  const view = hash.startsWith("run/") ? "run" : hash.startsWith("package/") ? "package" : flowEdit ? "flow-edit"
-    : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : hash.startsWith("pipelinerun/") ? "pipelinerun"
-    : hash.startsWith("pipeline/") ? "pipeline" : NAV_OF[hash] ? hash : "projects";
-  const navOn = view === "run" ? "runs" : view === "package" ? "packages" : view.startsWith("flow") ? "tests" : view.startsWith("pipeline") ? "pipelines" : NAV_OF[view];
+  const view = hash.startsWith("run/") ? "run" : hash.startsWith("monitorrun/") ? "monitorrun" : flowEdit ? "flow-edit"
+    : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV_OF[hash] ? hash : "projects";
+  const navOn = view === "run" || view === "monitorrun" ? "runs" : view.startsWith("flow") ? "flows" : NAV_OF[view];
   const subs = NAV_MAIN.find(([id]) => id === navOn)?.[2] ?? [];
   const current = projects?.find((p) => p.id === project);
   // A run's project: its target's; catalogue sweep runs are aha's, lab runs the test streams'.
   // shortcut: sweep/lab prefixes fixed here, until targets carry the project in the run index
   const inProject = (target: string) => (target.startsWith("sweep-") ? "aha" : target.startsWith("lab-") ? "test-streams"
     : projects?.find((p) => p.targets.includes(target))?.id) === project;
-  const pov = ov && projects ? { ...ov, runs: ov.runs.filter((r) => inProject(r.target)), incidents: ov.incidents.filter((i) => inProject(i.target)) } : ov;
+  const pov = ov && projects ? { ...ov, runs: ov.runs.filter((r) => inProject(r.target)), incidents: ov.incidents.filter((i) => inProject(i.target)),
+    targets: ov.targets.filter((t) => current?.targets.includes(t.id)) } : ov;
   const fresh = Math.round((now - lastUpdate) / 1000);
   const paused = status?.state === "paused";
   const openInc = ov?.incidents.filter((i) => i.open).length ?? 0;
-  const openTarget = (id: string) => { setRunFilter(id); location.hash = "runs"; };
 
   return (
     <>
@@ -134,25 +141,23 @@ export default function App() {
                   {subs.map(([id, label]) => <a key={id} role="tab" aria-selected={view === id} className={`btn btn-sm${view === id ? " on" : ""}`} href={`#${id}`}>{label}</a>)}
                 </div>
               )}
-              {view === "overview" && project !== "aha" && <p className="notice">The Command Center shows platform monitoring (aha). This project's runs are in Run History.</p>}
-              {view === "overview" && <OverviewPage ov={ov} status={status} now={now} onTile={openTarget} toast={toast} />}
+              {view === "overview" && <OverviewPage project={project} status={status} toast={toast} />}
               {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} />}
               {view === "runs" && pov && <RunsPage ov={pov} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
               {view === "incidents" && pov && <IncidentsPage ov={pov} />}
               {view === "catalogue" && <CataloguePage />}
               {view === "settings" && <SettingsPage project={current} targets={ov.targets} />}
-              {view === "pipelines" && <PipelinesPage project={project} />}
-              {view === "pipeline" && <PipelinePage key={hash} id={hash === "pipeline/new" ? null : Number(hash.slice(9))} project={project} toast={toast} />}
-              {view === "pipelinerun" && <PipelineRunPage id={Number(hash.slice(12))} />}
+              {view === "monitorruns" && <MonitorRunsPage project={project} />}
+              {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}
-              {view === "tests" && <TestCasesPage project={project} />}
+              {view === "tests" && <TestCasesPage rules={false} />}
+              {view === "rules" && <TestCasesPage rules />}
+              {view === "flows" && <FlowsPage project={project} />}
               {view === "actions" && <ActionsPage />}
               {view === "flow-edit" && <FlowBuilderPage key={hash} id={flowEdit![1] === "new" ? null : Number(flowEdit![1].split("/")[0])} project={project} projects={projects} toast={toast} />}
               {view === "flow" && <FlowDetailPage id={Number(hash.slice(5))} toast={toast} />}
               {view === "flowrun" && <FlowRunPage id={Number(hash.slice(8))} />}
-              {view === "packages" && <PackagesPage status={status} toast={toast} setStatus={setStatus} />}
-              {view === "package" && <PackageDetailPage id={Number(hash.slice(8))} status={status} toast={toast} setStatus={setStatus} />}
             </>
           )}
         </main>

@@ -21,7 +21,7 @@ from monitor import config, flowstore, monitors, registry, state
 
 
 async def run_flow(fid: int, ver: int, job_id: int | None) -> dict[str, Any]:
-    """Run one published flow version; returns the item result (also used by pipeline.py until M4)."""
+    """Run one published flow version; returns the item result."""
     from playwright.async_api import async_playwright
 
     from monitor.cli import flow as flow_cli

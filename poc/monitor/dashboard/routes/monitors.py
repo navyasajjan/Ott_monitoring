@@ -1,0 +1,240 @@
+"""Monitors from the Overview (plan v2 M3, D-64): list, create, edit, run once, start / pause / stop, archive,
+and their runs with per-item progress. The safety rules are checked here, never only in the UI:
+targets come from targets.yaml and must belong to the project; a catalogue batch is 1 to 200 titles (Safety 5);
+an interval is never under the project's approved minimum; nothing runs while paused or on an inactive project."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field, field_validator
+
+from monitor import config, db, flowstore, jobqueue, monitors, registry
+from monitor.dashboard.services.readers import audit, status
+
+router = APIRouter()
+
+
+class Item(BaseModel):
+    kind: Literal["check", "flow", "sweep"]
+    target: str | None = None
+    tests: list[str] = Field(default_factory=list)
+    flow: int | None = None
+    limit: int | None = None
+    on_fail: Literal["stop", "continue"] = "continue"
+
+    def clean(self) -> dict[str, Any]:
+        keep = {"check": ("target", "tests"), "flow": ("flow",), "sweep": ("limit",)}[self.kind]
+        return {"kind": self.kind, **{k: getattr(self, k) for k in keep}, "on_fail": self.on_fail}
+
+
+class Monitor(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    environment_id: int | None = None
+    account_id: int | None = None
+    items: list[Item] = Field(min_length=1, max_length=200)
+    live_every_min: int | None = Field(None, ge=1, le=10080)
+    vod_every_min: int | None = Field(None, ge=1, le=10080)
+    window_s: int | None = Field(None, ge=5, le=600)
+    alerts: dict[str, Any] = Field(default_factory=lambda: {"slack": False, "after": 2, "recovery": True})
+    mode: Literal["once", "scheduled", "continuous"] = "once"
+    note: str = Field("", max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("name is empty")
+        return v.strip()
+
+    @field_validator("alerts")
+    @classmethod
+    def _alerts(cls, v: dict[str, Any]) -> dict[str, Any]:
+        after = v.get("after", 2)
+        if not isinstance(after, int) or not 1 <= after <= 10:
+            raise ValueError("alert after 1 to 10 failures in a row")
+        return {"slack": bool(v.get("slack")), "after": after, "recovery": bool(v.get("recovery", True))}
+
+
+class State(BaseModel):
+    state: Literal["running", "paused", "stopped"]
+
+
+class Archive(BaseModel):
+    archived: bool
+
+
+def check(project: str, body: Monitor) -> list[dict[str, Any]]:
+    """The monitor's items, validated against this project. Raises 422 with the first problems in plain words."""
+    p = flowstore.project(project)
+    if not p:
+        raise HTTPException(404, "no such project")
+    mine = {t["name"] for t in config.load_targets() if config.project_of(t) == project}
+    known = registry.by_id()
+    flows = {f["id"]: f for f in flowstore.all_flows() if f["project"] == project and not f["archived"]}
+    bad: list[str] = []
+    for n, it in enumerate(body.items, 1):
+        if it.kind == "check":
+            if it.target not in mine:
+                bad.append(f"item {n}: {it.target} is not a target of {project}")
+            if not it.tests:
+                bad.append(f"item {n}: pick at least one test")
+            if off := [t for t in it.tests if t not in known or known[t]["status"] not in registry.RUNNABLE]:
+                bad.append(f"item {n}: not runnable {off}")
+        elif it.kind == "flow":
+            if it.flow not in flows or not flowstore.published(it.flow):
+                bad.append(f"item {n}: flow {it.flow} is not a published flow of {project}")
+        elif not (it.limit and 1 <= it.limit <= 200):  # CLAUDE.md Safety 5
+            bad.append(f"item {n}: a catalogue batch is 1 to 200 titles")
+    floor = p["min_interval_min"]
+    for label, v in (("Live TV", body.live_every_min), ("Movies & episodes", body.vod_every_min)):
+        if v is not None and v < floor:
+            bad.append(f"{label} every {v} min is under this project's minimum of {floor} min")
+    if body.mode == "scheduled" and not (body.live_every_min or body.vod_every_min):
+        bad.append("a scheduled monitor needs at least one interval")
+    con = db.connect()
+    if body.environment_id and not con.execute("SELECT 1 FROM environments WHERE id=%s AND project=%s",
+                                               (body.environment_id, project)).fetchone():
+        bad.append("environment is not in this project")
+    if body.account_id and not con.execute("SELECT 1 FROM test_accounts WHERE id=%s AND project=%s",
+                                           (body.account_id, project)).fetchone():
+        bad.append("test account is not in this project")
+    if bad:
+        raise HTTPException(422, "; ".join(bad[:4]))
+    return [it.clean() for it in body.items]
+
+
+def _get(mid: int) -> dict[str, Any]:
+    m = monitors.get(mid)
+    if not m:
+        raise HTTPException(404, "no such monitor")
+    return m
+
+
+def _view(m: dict[str, Any], last: dict[str, Any] | None) -> dict[str, Any]:
+    out = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in m.items()}
+    return {**out, "last": last and {k: last[k] for k in ("id", "state", "created_at", "started_at", "ended_at")}}
+
+
+@router.get("/api/tests")
+def api_tests() -> list[dict[str, Any]]:
+    """The test registry: Test Cases (runnable) and Detection rules (all, read-only)."""
+    return registry.TESTS
+
+
+@router.get("/api/monitors/legacy/{key}")
+def api_monitor_legacy(key: str) -> dict[str, Any]:
+    """An old #package/<id> or #pipeline/<id> link: the monitor it was converted into (D-62)."""
+    m = db.connect().execute("SELECT id, project FROM monitors WHERE legacy=%s", (key,)).fetchone()
+    if not m:
+        raise HTTPException(404, "no monitor was converted from this")
+    return m
+
+
+@router.get("/api/projects/{project}/monitors")
+def api_monitors(project: str) -> list[dict[str, Any]]:
+    last: dict[int, dict[str, Any]] = {}
+    for r in monitors.runs(limit=500):  # newest first: the first per monitor is its latest
+        last.setdefault(r["monitor_id"], r)
+    return [_view(m, last.get(m["id"])) for m in monitors.all_monitors(project)]
+
+
+@router.get("/api/projects/{project}/monitor-options")
+def api_monitor_options(project: str) -> dict[str, Any]:
+    """What the setup panel may offer: this project's environments, accounts (no secrets), targets, tests and flows."""
+    p = flowstore.project(project)
+    if not p:
+        raise HTTPException(404, "no such project")
+    con = db.connect()
+    return {
+        "min_interval_min": p["min_interval_min"],
+        "environments": con.execute("SELECT id, name, state FROM environments WHERE project=%s ORDER BY id", (project,)).fetchall(),
+        "accounts": con.execute("SELECT id, label, environment_id FROM test_accounts WHERE project=%s ORDER BY id", (project,)).fetchall(),
+        "targets": [{"id": t["name"], "live": bool(t.get("live")), "source": t.get("source", "test"), "window_s": t.get("window_s")}
+                    for t in config.load_targets() if config.project_of(t) == project],
+        "tests": [{k: t[k] for k in ("id", "name", "category", "status")} for t in registry.TESTS if t["status"] in registry.RUNNABLE],
+        "flows": [{"id": f["id"], "name": f["name"]} for f in flowstore.all_flows()
+                  if f["project"] == project and not f["archived"] and f["published"]],
+    }
+
+
+@router.post("/api/projects/{project}/monitors")
+def api_monitor_create(project: str, body: Monitor, request: Request) -> dict[str, Any]:
+    items = check(project, body)
+    now = monitors._now()
+    mid = db.connect().execute(
+        "INSERT INTO monitors (project, name, environment_id, account_id, items, live_every_min, vod_every_min, window_s, "
+        "alerts, mode, note, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        (project, body.name, body.environment_id, body.account_id, Jsonb(items), body.live_every_min, body.vod_every_min,
+         body.window_s, Jsonb(body.alerts), body.mode, body.note, now, now)).fetchone()["id"]
+    audit("monitor-create", request, monitor=mid, name=body.name)
+    return _view(_get(mid), None)
+
+
+@router.put("/api/monitors/{mid}")
+def api_monitor_edit(mid: int, body: Monitor, request: Request) -> dict[str, Any]:
+    m = _get(mid)
+    items = check(m["project"], body)
+    db.connect().execute(
+        "UPDATE monitors SET name=%s, environment_id=%s, account_id=%s, items=%s, live_every_min=%s, vod_every_min=%s, "
+        "window_s=%s, alerts=%s, mode=%s, note=%s, updated_at=%s WHERE id=%s",
+        (body.name, body.environment_id, body.account_id, Jsonb(items), body.live_every_min, body.vod_every_min,
+         body.window_s, Jsonb(body.alerts), body.mode, body.note, monitors._now(), mid))
+    audit("monitor-edit", request, monitor=mid, name=body.name)
+    return _view(_get(mid), None)
+
+
+@router.post("/api/monitors/{mid}/run")
+def api_monitor_run(mid: int, request: Request) -> dict[str, Any]:
+    """Run every item once now. Refused while paused, on an inactive project, or with a run already waiting."""
+    if status()["state"] == "paused":
+        raise HTTPException(409, "monitor is paused: no new run")
+    try:
+        rid = monitors.run_now(mid, request.client.host if request.client else "?")
+    except jobqueue.Refused as e:
+        raise HTTPException(409, str(e)) from None
+    audit("monitor-run", request, monitor=mid, run=rid)
+    return {"run": rid}
+
+
+@router.post("/api/monitors/{mid}/state")
+def api_monitor_state(mid: int, body: State, request: Request) -> dict[str, Any]:
+    m = _get(mid)
+    if body.state == "running":
+        if m["archived"]:
+            raise HTTPException(409, "monitor is archived")
+        if m["mode"] == "once":
+            raise HTTPException(409, "a run-once monitor has no schedule: use Run once, or set how often first")
+        p = flowstore.project(m["project"])
+        if not p or p["state"] != "active":
+            raise HTTPException(409, f"project {m['project']} is not active: nothing runs (CLAUDE.md Safety 3)")
+    monitors.set_state(mid, body.state)
+    audit(f"monitor-{body.state}", request, monitor=mid)
+    return _view(_get(mid), None)
+
+
+@router.post("/api/monitors/{mid}/archive")
+def api_monitor_archive(mid: int, body: Archive, request: Request) -> dict[str, Any]:
+    _get(mid)
+    if body.archived:
+        monitors.set_state(mid, "stopped")
+    db.connect().execute("UPDATE monitors SET archived=%s, updated_at=%s WHERE id=%s", (body.archived, monitors._now(), mid))
+    audit("monitor-archive" if body.archived else "monitor-restore", request, monitor=mid)
+    return _view(_get(mid), None)
+
+
+@router.get("/api/projects/{project}/monitor-runs")
+def api_monitor_runs(project: str, monitor: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    rows = monitors.runs(monitor, min(limit, 200) if monitor else 500)
+    mine = {m["id"] for m in monitors.all_monitors(project)}
+    return [r for r in rows if r["monitor_id"] in mine][:limit]
+
+
+@router.get("/api/monitor-runs/{rid}")
+def api_monitor_run(rid: int) -> dict[str, Any]:
+    r = monitors.run(rid)
+    if not r:
+        raise HTTPException(404, "no such monitor run")
+    return r

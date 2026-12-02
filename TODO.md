@@ -13,11 +13,12 @@
 - [x] Palette 2: Canvas / Mist / Cornflower / Pear / Black, solid only (D-61)
 - [x] Plan v2 approved (D-62); M1: tables, backup / rollback, packages + pipelines converted into monitors
 - [x] M2: monitor runner + scheduler + test selection controls what runs (D-63)
-- [ ] Restart `python worker.py` to load M2 (the running one has the old code)
+- [x] Worker restarted with M2 code (2026-12-02; it had stopped while Postgres was down)
 - [ ] Remove the cron line on the VM and start the `Live TV` monitor instead (needs your OK)
 - [ ] Incidents per monitor (today per target: two monitors on one target share the 2-in-a-row count)
-- [ ] M3: new Overview (monitors, setup panel, run once / schedule / continuous, live strip)
-- [ ] M4: 8-item navigation; Test Cases vs Detection rules; old #package / #pipeline links open the converted monitor; remove package / pipeline code
+- [x] M3: Overview = tick test cases → Run now / Schedule (Live TV + VOD intervals), schedules, recent runs, live progress (D-64, simplified on request)
+- [x] M4: navigation; Test Cases vs Detection rules; Test Flows item; Monitor runs history; old links redirect; package / pipeline code removed (D-65)
+- [ ] inject.py full table after M2-M4 (rule 13: check.py `--tests` changed); paused today at your request, run before the push
 - [ ] M5: Logins & Test Accounts page
 - [ ] M6: App Discovery (read-only), editable Project Settings
 - [ ] Drop old tables packages, executions, pipelines, pipeline_runs: only after migration + regression tests pass and you approve
@@ -68,7 +69,7 @@
 ## Dashboard (D-24)
 - [x] Look + navigation as the product mock; Test Cases page with honest status (2026-11-30)
 - [x] Phase 1: test registry, packages, real package runs, history (2026-11-30, D-51)
-- [ ] **User:** first package run on aha (e.g. Daily smoke, 1 target) from the dashboard, then review
+- [ ] **User:** first Run now on aha from the Overview (a few tests, 1 target), then review
 - [ ] Phase 2 plan: action library + test builder (docs/product-plan.md)
 - [x] Read-only dashboard: 9 pages, real runs/ data, Pause/Resume, labels, tests
 - [x] Platform-only view, no typed-in values (D-25)

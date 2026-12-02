@@ -13,23 +13,15 @@ export const SOURCE: Record<Source, [string, string, string]> = {
   test: ["s-test", "i-play", "Test stream"], fault: ["s-fault", "i-flask", "Fault lab"],
 };
 
-export const STATE: Record<TileState, [string, string, string]> = {
-  ok: ["b-ok", "i-check", "OK"], warn: ["b-warn", "i-minus", "Suspect"], down: ["b-bad", "i-x", "Down"],
-  blocked: ["b-idle", "i-lock", "Blocked"], idle: ["b-idle", "i-clock", "Not checked"],
-};
-
-export type TileState = "ok" | "warn" | "down" | "blocked" | "idle";
-
 export const REASON_ICON: Record<string, string> = { FROZEN: "i-snow", BLACK: "i-eye", SESSION_EXPIRED: "i-lock", NO_START: "i-play" };
 
-/** Main navigation (ui.md §2, D-54): the Projects landing, then 7 items that work inside the chosen project.
- * [hash id, label, sub-pages shown as tabs]. Pages of the old mock that are not built are left out (plan §4). */
+/** Main navigation (plan v2 §4, D-65): the Projects landing, then the items that work inside the chosen project.
+ * [hash id, label, sub-pages shown as tabs]. Packages and pipelines are gone: a monitor does both (D-62). */
 export const NAV_MAIN: [string, string, [string, string][]][] = [
-  ["overview", "Overview", [["overview", "Command Center"], ["live", "Active Runs"]]],
-  ["packages", "Test Packages", []],
-  ["tests", "Test Cases", [["tests", "Test Cases"], ["actions", "Action Library"]]],
-  ["pipelines", "Automated Pipeline", []],
-  ["runs", "Run History", [["runs", "Runs"], ["catalogue", "Catalogue sweep"]]],
+  ["overview", "Overview", [["overview", "Monitors"], ["live", "Active Runs"]]],
+  ["tests", "Test Cases", [["tests", "Test Cases"], ["rules", "Detection rules"]]],
+  ["flows", "Test Flows", [["flows", "Test Flows"], ["actions", "Action Library"]]],
+  ["runs", "Run History", [["runs", "Runs"], ["monitorruns", "Monitor runs"], ["catalogue", "Catalogue sweep"]]],
   ["incidents", "Issues & Logs", []],
   ["settings", "Project Settings", []],
 ];
@@ -45,8 +37,6 @@ export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
 export const TYPE_NAME: Record<string, string> = { movie: "Movie", tvEpisode: "Episode", trailer: "Trailer", shortVideo: "Short" };
 
 export const PAGE = 50;
-
-export const RUN_NOW_HELP = (t: string) => `Run now comes in the next step. For now: python check.py --target ${t} --no-alert`;
 
 export const TEST_STATUS: Record<TestStatus, [string, string, string]> = {
   built: ["b-ok", "i-check", "Built"], shadow: ["b-info", "i-eye", "Shadow (no alert)"], partial: ["b-warn", "i-minus", "Partly built"],
@@ -67,6 +57,7 @@ export const STEP_STATUS: Record<string, [string, string, string]> = {
 export const RUN_STATE: Record<string, [string, string, string]> = {
   queued: ["b-idle", "i-clock", "Queued"], running: ["b-info", "i-play", "Running"], passed: ["b-ok", "i-check", "Passed"],
   failed: ["b-bad", "i-x", "Failed"], error: ["b-warn", "i-alert", "Could not run"], cancelled: ["b-idle", "i-x", "Cancelled"],
+  legacy: ["b-idle", "i-book", "Converted (old run)"],
 };
 export const VERSION_STATE: Record<string, [string, string, string]> = {
   draft: ["b-idle", "i-minus", "Draft"], validated: ["b-info", "i-check", "Validated"], published: ["b-ok", "i-check", "Published"],

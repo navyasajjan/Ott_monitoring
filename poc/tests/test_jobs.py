@@ -23,7 +23,7 @@ def q(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None) -> Path:
 
 def test_jobs_run_one_after_another_in_order(q: Path) -> None:
     a = jobqueue.add("live", {}, "me")
-    b = jobqueue.add("package", {"targets": ["x"]}, "me")
+    b = jobqueue.add("monitor", {"monitor_run": 1}, "me")
     assert jobqueue.get(b)["state"] == "queued"  # the second one waits
     assert worker.run_next()
     assert jobqueue.get(a)["state"] == "done" and jobqueue.get(b)["state"] == "queued"
@@ -80,7 +80,7 @@ def test_a_bad_job_fails_with_its_reason(q: Path, monkeypatch: pytest.MonkeyPatc
     def refuse(kind: str, args: dict) -> list[str]:
         raise ValueError("not in targets.yaml: ['evil']")
     monkeypatch.setattr(worker, "command", refuse)
-    jid = jobqueue.add("package", {"targets": ["evil"]}, "me")
+    jid = jobqueue.add("monitor", {"monitor_run": 1}, "me")
     assert worker.run_next()
     j = jobqueue.get(jid)
     assert j["state"] == "failed" and "evil" in j["note"]

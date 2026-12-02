@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import psycopg
 from psycopg.types.json import Jsonb
 
-from monitor import config, db, pipeline, registry
+from monitor import config, db, registry
 
 
 def _now() -> str:
@@ -34,10 +34,24 @@ def package_items(tests: list[str], targets: list[str]) -> list[dict[str, Any]]:
             + [{"kind": "flow", "flow": f, "on_fail": "continue"} for f in flows])
 
 
+
+def order(stages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Old pipeline stages in a runnable order (each after the ones it waited for); None if there was a cycle."""
+    done: list[str] = []
+    left = list(stages)
+    while left:
+        ready = next((s for s in left if all(a in done for a in s.get("after") or [])), None)
+        if ready is None:
+            return None
+        done.append(ready["id"])
+        left.remove(ready)
+    by = {s["id"]: s for s in stages}
+    return [by[i] for i in done]
+
 def pipeline_items(definition: dict[str, Any], packages: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
     """Stages in their run order, flattened; every item keeps its stage's on_fail. Branches are dropped."""
     out: list[dict[str, Any]] = []
-    for st in pipeline.order(definition["stages"]) or definition["stages"]:
+    for st in order(definition["stages"]) or definition["stages"]:
         on_fail = st.get("on_fail", "stop")
         for it in st["items"]:
             if it["kind"] == "flow":

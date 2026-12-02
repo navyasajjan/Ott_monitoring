@@ -52,7 +52,7 @@ export function FlowDetailPage({ id, toast }: { id: number; toast: (m: string) =
           <button className="btn" onClick={() => post(`/api/flows/${id}/archive`, flow.archived ? "Restored" : "Archived")}>{flow.archived ? "Restore" : "Archive"}</button>
         </div>
       </div>
-      <p className="small muted">Lifecycle: create → validate → trial run → review the result → publish → run in packages. A published version never changes; editing starts the next version.</p>
+      <p className="small muted">Lifecycle: create → validate → trial run → review the result → publish → run in monitors. A published version never changes; editing starts the next version.</p>
 
       <div className="grid g2">
         <div className="glass card">

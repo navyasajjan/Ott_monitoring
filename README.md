@@ -29,15 +29,14 @@ DRM needs two Chrome settings that `monitor/playback/browser.py` sets: Playwrigh
 Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg). Database (D-52): Docker Desktop (needs WSL2) + `POSTGRES_PASSWORD` and `DATABASE_URL` in `.env` (see `.env.example`).
 
 ```bash
-docker compose up -d                                      # Postgres (packages, run index); once per boot, Docker Desktop running
+docker compose up -d                                      # Postgres (monitors, flows, run index); once per boot, Docker Desktop running
 uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # dashboard on http://127.0.0.1:8080; start it before every test run
 python worker.py                                          # runs the dashboard's queued runs, one at a time (B2); keep it running next to the dashboard
 python flow.py --run ID                                   # one queued test-flow run (the worker starts this; same lock, pause and no-retry rules)
-python pipeline.py --run ID                               # one queued pipeline run (the worker starts this; stages one after another)
 python backup.py                                          # full database backup -> runs/backups/ (also: --restore FILE --yes, --rollback-005 --yes)
 python runmonitor.py --run ID                             # one queued monitor run (the worker starts this; items in order, stop / carry on, D-63)
 python check.py --target NAME --tests freeze-detection,black-screen --no-alert   # only these tests: other optional checks are skipped (D-63)
-python convert.py                                         # dry run: packages and pipelines -> monitors (D-62); --apply backs up first, adds rows only
+python convert.py                                         # check: every old package / pipeline has its monitor (D-62); --apply was run once 2026-12-01
 python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
@@ -58,8 +57,10 @@ Docker setup: `cp .env.example .env` and add the Slack webhook or bot token. Cro
 
 **Kill switch:** `touch runs/PAUSE` (or remove the cron line).
 
-## Dashboard (window into the monitor + test packages)
+## Dashboard (run tests, see every run)
 
+
+**Overview** (D-64): tick the test cases, then **Run now** or **Schedule** (Live TV every N min, VOD every N min, each at least the project's minimum of 15). Below: your schedules (Pause / Resume / Remove, each one on its own) and recent runs; a run in progress shows each item's state and its log. Every other setting has a default (all targets of the project, each target's playback length, no Slack, carry on after a failure); the API checks every safety rule again. Navigation (D-65): Overview, Test Cases (+ Detection rules), Test Flows (+ Action Library), Run History (Runs, Monitor runs, Catalogue sweep), Issues & Logs, Project Settings. Packages and pipelines are gone: old links open the monitor they became.
 
 A small website showing **every check and run**: Overview, Live now, Runs, Run detail (verdict, charts, clip, labels), Incidents, Catalogue (sweep results); monitor health sits on the Overview and targets in Project Settings (D-60). Each run carries a **Source** badge: **Platform** (aha), **Catalogue sweep**, **Test stream** (public streams) or **Fault lab** (`inject.py`). The Runs page has a Source filter and a Title column with the real name (e.g. "#Viral Prapancham"). Only Platform + Catalogue sweep runs count in Overview, Health and Incidents; test-stream and fault-lab runs are shown but never counted. "Not released yet" shows as a grey **Not available** badge, not FAIL. Live now shows whatever is running, with its source (D-29, replaces D-25). The dashboard sends no Slack messages. Same look as `monitor-dashboard-reference.html` (light glass). It reads `runs/`, `runs/eval/` and `targets.yaml`; it never reads `.env` or login files. Buttons that write: **Pause/Resume** (the existing `runs/PAUSE` kill switch), **result labels** (`runs/labels.jsonl`), and on Live now a **Run a check** panel: **Check live TV**, **Sweep next N titles** (1-200) and **Stop** (D-48). These are queued (B2, D-55) and `worker.py` runs them with the same `check.py` / `sweep.py` commands as the terminal, one at a time: a second run waits its turn (a waiting run can be cancelled), the worker waits while paused or while a cron/terminal check holds the lock, and the panel says when the worker is not running. Queuing is refused while paused, for the same run twice and for a second sweep batch. It shows the last 20 output lines and the sweep's progress, and Stop ends the whole run (Chrome too) and frees the lock. All writes are logged to `runs/audit.jsonl`. The worker must stay running during a sweep (the dashboard may restart); a stopped sweep continues where it left off. Login stays in a terminal (`--login`).
 
@@ -111,7 +112,8 @@ docs/PRD-15-validations.md     PRD-15: remaining validations, test cases, build 
 docs/architecture.md           Mermaid diagrams of the full system
 docs/APP_DISCOVERY_GUIDE.md    aha staging as a viewer sees it (+ docs/app-discovery/ screenshots): read before any aha check
 docs/dashboard-*.md            dashboard purpose and build brief
-docs/ui.md, docs/pipeline-plan.md  Automated Testing Pipeline brief and its plan (approved, D-54)
+docs/ui.md, docs/pipeline-plan.md  Automated Testing Pipeline brief and its plan (D-54; packages / pipelines parts replaced by docs/product-plan-v2.md, D-62)
+docs/product-plan-v2.md        plan v2: monitors replace packages and pipelines; build steps M1-M6
 .claude/skills/                project skills: run-check, fault-test, add-target, tune-detector
 poc/
   check.py, sweep.py, inject.py  launchers only (the commands stay the same); the code is in monitor/ (D-50)
@@ -123,15 +125,14 @@ poc/
     flow/engine.py             flow steps (P1, D-56, D-57): action registry + step runner (in order, when, on_fail, time limit, expected vs actual, first failure blocks the rest, no retry); browser.py's PLAY_TARGET is the built-in flow
     flow/actions.py            the Action Library for user flows (pages, elements, checks, login check, controls, subtitles); names from app_map.yaml only
     flow/validate.py           test definition schema + validator (never runs anything)
-    flowstore.py               projects, flows + versions, flow runs, step results, logs, pipelines + runs (Postgres)
-    pipeline.py                pipeline checks (cycles, unknown items), run order, blocking after a failure (P3)
+    flowstore.py               projects, flows + versions, flow runs, step results, logs (Postgres)
     monitors.py                monitors: Live TV / VOD groups, scheduler tick (min interval, no catch-up), run now, pause / resume / stop (D-63)
     convert.py                 plan v2 M1: packages, pipelines and their history copied into monitors, once (D-62)
     backup.py                  database backup / restore / 005 rollback, via the Postgres container (D-62)
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
     evidence.py, alerts.py     log.txt and token-free URLs; Slack alerts
     state.py, login.py         DOWN/RESOLVED state + one-check lock; manual login (OTP typed by a human)
-    db.py, store.py            Postgres connection + migrations (D-52); test packages and package runs
+    db.py                      Postgres connection + migrations (D-52)
     jobqueue.py, worker.py     job queue in Postgres + the worker that runs queued runs one at a time (B2, D-55); `python worker.py`
     runner.py, sweep.py        check every target; catalogue sweep (every movie/episode/trailer/short once, resumable via runs/sweep/results.jsonl, D-28, D-32, D-33)
     cli/                       command-line options behind the three launchers
@@ -140,7 +141,7 @@ poc/
   app_map.yaml                 aha selectors + text patterns + player facts; code and targets.yaml never hard-code them
   targets.yaml                 what to check; control stream first. kind: hls (hls.js), dash (Shaka + Widevine), page (platform; own login file via `state:`)
   tests/                       pytest: decide() + stall notes, ffmpeg log parser, eval scoring, inject allowlist, player_api, sweep, dashboard API (no browser needed)
-    dashboard/                 FastAPI backend: app.py, routes/ (runs, control, jobs, packages), services/ (readers over runs/, runindex.py = finished runs in Postgres, the queued/running job); writes: Pause, labels, queue/stop/cancel runs (D-24, D-29, D-48, D-55)
+    dashboard/                 FastAPI backend: app.py, routes/ (runs, control, jobs, flows, monitors), services/ (readers over runs/, runindex.py = finished runs in Postgres, the queued/running job); writes: Pause, labels, queue/stop/cancel runs (D-24, D-29, D-48, D-55)
   dashboard/api.py             launcher for `uvicorn dashboard.api:app`
   dashboard/web/src/           React + TypeScript (Vite) UI, same look as the reference mockup: App.tsx (shell), pages/ (one per screen), components/, hooks/, api/ (client + types), utils/, constants/, styles/
   migrations/                  numbered SQL files, applied once each on first connect (D-52); rollback/ holds the undo files
@@ -202,6 +203,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-02:** Plan v2 M3 + M4 (D-64, D-65): the **Overview is now one simple screen**: tick test cases, **Run now** or **Schedule** (Live TV and VOD each with their own interval), then see schedules (pause / resume / remove each) and recent runs. Monitor API (`routes/monitors.py`) checks every rule again: targets of the project only, runnable tests only, published flows of the project only, catalogue 1-200, never under the minimum interval, nothing while paused or on a blocked project, never two runs of one monitor waiting. **Packages and Pipelines removed** front and back (routes, worker job kinds, `pipeline.py`, `store.py`, 5 pages and components); the old tables and their converted history stay until you approve dropping them; old `#package/N` / `#pipeline/N` links open the converted monitor. Test Cases split into runnable Test Cases and read-only Detection rules; Test Flows got their own menu item; Run History has a Monitor runs tab. Real runs on test streams: Run now with 33 tests PASSED; a monitor with a failing flow set to stop gave PASSED, FAILED, BLOCKED, BLOCKED. tests/test_monitor_api.py (19).
 - **2026-12-01:** Plan v2 M2 (D-63): **monitors run and schedule themselves.** `worker.py` now also schedules: every running monitor queues its Live TV items and its VOD items at their own interval, never closer than the project's minimum (15 min), never twice at once, and a slot missed while the worker was down is skipped, not caught up. A catalogue sweep in a monitor runs only by hand (200, then review). Pause / stop a monitor cancels its waiting runs; the global Pause still holds everything. `python runmonitor.py --run ID` runs a monitor's items in order: an item set to stop blocks the rest (Blocked), carry on keeps going. **Selected tests decide what runs:** the optional checks (title, length, app error, subtitles, pause/seek) of unselected tests are skipped, the ffmpeg picture/sound pass is skipped when no black / freeze / silence test is selected, and a problem no selected test owns does not fail or alert (an expired login always does). Every check keeps its run folder (evidence, log) and each selected test its own result; each flow its flow run (steps, logs, screenshots). With no selection, checks run exactly as before. Restart `python worker.py` once to load this.
 - **2026-12-01:** Plan v2 M1 (D-62): new tables for organizations, environments, test accounts (no secrets: a session file name only), monitors and monitor runs; projects get an organization and a minimum interval (15 min). The 10 packages, 1 pipeline and their 6 runs were copied into 12 monitors (plus the 15-min aha check as a stopped scheduled monitor); old tables unchanged. `python backup.py` (backup, restore, rollback) and `python convert.py` (dry run / apply). Backups in runs/backups/. Nothing changes on screen yet. 312 tests pass.
 - **2026-12-01:** New palette (D-61): only Canvas, Mist, Cornflower, Pear and Black, solid fills (no gradients), rounded pill buttons and badges, Inter font. Pass = Cornflower, warning = Pear, failure = Black, each still with its icon and word.
