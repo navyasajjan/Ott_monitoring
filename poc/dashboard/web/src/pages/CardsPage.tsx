@@ -55,7 +55,9 @@ export function CardsPage({ project, kind, toast }: { project: string; kind: "te
           <button className="btn btn-primary btn-sm" disabled={busy || !picked.size} onClick={() => run([...picked])}><Icon id="i-play" />Run selected</button>
         </div>
       </div>
-      {!all ? <div className="glass card">Loading…</div> : !shown.length ? <div className="glass card small muted">Nothing matches.</div> : (
+      {!all ? <div className="glass card">Loading…</div> : !all.length ? (
+        <div className="glass card small muted">No {kind === "test" ? "test cases" : "test flows"} in this project yet. <a href="#flow/new">Create one</a>, or switch project (top left).</div>
+      ) : !shown.length ? <div className="glass card small muted">Nothing matches the search or filters.</div> : (
         <div className="tcards">{shown.map((c) => <TestCard key={c.key} c={c} selected={picked.has(c.key)} onSelect={() => flip(c.key)} onRun={() => run([c.key])} />)}</div>
       )}
     </section>
