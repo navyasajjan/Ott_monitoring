@@ -63,7 +63,7 @@ Page `<title>`: browse pages = "Watch Movies, Web Series, TV Shows, Live TV Chan
 |---|---|
 | Logged-out first visit | "Create your aha experience" language picker. Checkboxes `button[role=checkbox]` (Telugu, Tamil, Kannada, Malayalam); **Save Preference** is disabled until one is ticked. Then the home page loads. |
 | Logged-out playback | Live (`/player/channel/tv9-telugu`) **plays without login**. A Guest VOD title showed "Advertisement" then "Loading ..." ([25](app-discovery/25-loggedout-movie_aadi-shambhala-mv-te-2026re.png)): pre-roll ad, no login prompt. |
-| Logged-in sign | Logo changes to **"aha GOLD"**; My Aha shows "Active plan: GOLD Annual Plan". Text the code checks: `logged_in` in [app_map.yaml](../poc/app_map.yaml). |
+| Logged-in sign | My Aha shows "Active plan: …" (text the code checks: `logged_in` in [app_map.yaml](../poc/app_map.yaml)). On 2026-11-24 the plan was **GOLD Annual Plan** (logo "aha GOLD", no ads). On **2026-11-27 it is "Quarterly Mobile"** with an **UPGRADE** button and "Upgrade to GOLD": a lower plan, so ads and limits may now apply. |
 | Login flow | Email + OTP (done by hand on 2026-11-23, D-26). **Not repeated** to avoid extra OTP requests. |
 | Session store | Playwright storage state works across runs (all of today's runs reused it). |
 | Sign out | `/account/info` → "Sign Out". Not clicked (would end the saved session). |

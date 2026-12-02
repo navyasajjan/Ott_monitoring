@@ -12,7 +12,10 @@
 - [x] Dashboard refresh: palette, OTT Studio look, Health + Targets folded in (D-60)
 - [x] Palette 2: Canvas / Mist / Cornflower / Pear / Black, solid only (D-61)
 - [x] Plan v2 approved (D-62); M1: tables, backup / rollback, packages + pipelines converted into monitors
-- [ ] M2: monitor runner (items in order, stop / carry on, test selection controls what runs) + scheduler in worker.py (Live TV and VOD intervals, min interval, pause / resume / stop per monitor); then remove the cron line (needs your OK on the VM)
+- [x] M2: monitor runner + scheduler + test selection controls what runs (D-63)
+- [ ] Restart `python worker.py` to load M2 (the running one has the old code)
+- [ ] Remove the cron line on the VM and start the `Live TV` monitor instead (needs your OK)
+- [ ] Incidents per monitor (today per target: two monitors on one target share the 2-in-a-row count)
 - [ ] M3: new Overview (monitors, setup panel, run once / schedule / continuous, live strip)
 - [ ] M4: 8-item navigation; Test Cases vs Detection rules; old #package / #pipeline links open the converted monitor; remove package / pipeline code
 - [ ] M5: Logins & Test Accounts page

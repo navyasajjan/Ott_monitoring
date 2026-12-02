@@ -37,7 +37,7 @@ HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes 
 SEGMENT_URL = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)  # media segments (stall notes, faults)
 
 # requests to known ad servers / ad files: logged so a look can learn how an app serves ads (checks/ads.py)
-AD_URL = re.compile(r"doubleclick|imasdk|googlesyndication|googleads|pubads|adservice|/vast|/vmap|ads?[./_-]", re.I)
+AD_URL = re.compile(r"doubleclick|imasdk|googlesyndication|googleads|pubads|adservice|/vast|/vmap|\bads?[./_-]", re.I)
 
 MEDIA_URL = re.compile(r"\.(m3u8|mpd|ts|m4s|aac|m4a)(\?|$)|licen[cs]e|widevine", re.I)  # errors worth keeping
 
@@ -108,11 +108,14 @@ FaultHook = Callable[["Page", str], Awaitable[None]]
 
 
 async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | None = None,
-                     flow: list[dict[str, Any]] | None = None, lines: list[str] | None = None) -> tuple[Verdict, Path]:
+                     flow: list[dict[str, Any]] | None = None, lines: list[str] | None = None,
+                     want: set[str] | None = None) -> tuple[Verdict, Path]:
     """Open one target, watch it for window_s, and decide. Evidence goes to runs/<time>_<name>/, with
     log.txt: one line per step, kept up to date while the check runs (the dashboard shows it).
     `flow`: a user-made flow's validated steps instead of the built-in PLAY_TARGET; its steps decide the
-    result (a failed step is a FAIL, not a monitor error). `lines` receives every log line (log.txt is capped)."""
+    result (a failed step is a FAIL, not a monitor error). `lines` receives every log line (log.txt is capped).
+    `want`: the result codes of the tests a monitor selected (D-62). None = every test, exactly as before. Otherwise
+    optional checks of other tests are not run, and a problem no selected test owns does not fail the check."""
     out = config.RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
     log: list[str] = []
@@ -124,11 +127,12 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
         write_log(out / "log.txt", log)
 
     say(f"check {target['name']} ({target['kind']}{', live' if target.get('live') else ''}), "
-        + (f"flow of {len(flow)} steps" if flow is not None else f"watching {target['window_s']} s"))
+        + (f"flow of {len(flow)} steps" if flow is not None else f"watching {target['window_s']} s")
+        + ("" if want is None else f", selected tests own {len(want)} result codes"))
     shadow: list[dict[str, Any]] = []  # PRD-15 check results: recorded, never change the verdict (BR-1503)
     steps: list[dict[str, Any]] = []  # one row per flow step (P1): which step ran, failed or was blocked
     try:
-        v = await _watch(pw, target, fault, out, say, shadow, steps, flow)
+        v = await _watch(pw, target, fault, out, say, shadow, steps, flow, want)
     except BaseException as e:  # a crash still leaves a log and a result, so the dashboard can show it
         for line in (f"monitor error: {type(e).__name__}: {e}".splitlines() or [""])[:8]:
             say(line)
@@ -165,6 +169,7 @@ class Play:
     rec_start: float = 0.0
     raw: dict[str, Any] = field(default_factory=dict)
     flow: bool = False  # a user-made flow (steps decide the result) rather than the built-in check
+    want: set[str] | None = None  # result codes of the selected tests; None = all (D-62)
     step_id: str = ""  # set by the engine before each step
 
     async def on_step_failed(self, sid: str) -> list[str] | None:
@@ -189,6 +194,16 @@ class WatchParams(BaseModel):
         default_factory=lambda: list(SAMPLE_CODES), description="Problems that fail this step")
 
 
+MEDIA_CODES = {"BLACK", "AUDIO_SILENT", "FROZEN"}  # need the ffmpeg pass on the clip
+ALWAYS = {"SESSION_EXPIRED", "MONITOR_ERROR"}  # never hidden by a selection: an expired login blocks every test
+
+
+def split_reasons(reasons: list[str], want: set[str]) -> tuple[list[str], list[str]]:
+    """(kept, not selected): a reason counts only if a selected test owns its code (D-62). 'FROZEN:12' -> FROZEN."""
+    keep = [r for r in reasons if r.split(":")[0] in want | ALWAYS]
+    return keep, [r for r in reasons if r not in keep]
+
+
 # The built-in flow: what every check.py / sweep / inject.py check runs, in this order.
 PLAY_TARGET = [{"action": a} for a in ("open_app", "dismiss_popups", "start_playback", "watch_playback",
                                         "shadow_checks", "screenshot")]
@@ -196,9 +211,9 @@ PLAY_TARGET = [{"action": a} for a in ("open_app", "dismiss_popups", "start_play
 
 async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
                  say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]],
-                 flow: list[dict[str, Any]] | None = None) -> Verdict:
+                 flow: list[dict[str, Any]] | None = None, want: set[str] | None = None) -> Verdict:
     """check_once's work: open one browser session, run the Play target flow (or a user flow), then judge."""
-    p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps, flow=flow is not None)
+    p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps, flow=flow is not None, want=want)
     state = state_path(target)
 
     browser = await pw.chromium.launch(
@@ -367,7 +382,7 @@ def _auth_errors(p: Play) -> int:
 async def shadow_checks(p: Play, params: dict[str, Any]) -> None:
     """PRD-15 checks in shadow mode: recorded, never change the verdict (BR-1503)."""
     try:
-        p.shadow.extend(await extra_checks(p.page, p.target, p.samples, p.reads))
+        p.shadow.extend(await extra_checks(p.page, p.target, p.samples, p.reads, p.want))
     except Exception as e:  # a new check must never break the playback check (shadow mode)
         p.shadow.append(player_api.result("extra_checks", "INCONCLUSIVE", "MONITOR_ERROR",
                                           f"{type(e).__name__}: {e}"[:200], {}))
@@ -439,7 +454,11 @@ async def _judge(p: Play) -> Verdict:
         skip = max(skip, brks[-1]["end"] + ads.AD_GRACE_S - clip_t0)  # judge the film before an ad too, later
     say(f"playback started at {started:.1f} s" if any((s.get("t") or 0) > 0 for s in samples)
         else "playback never started")
-    black, silence, still, dark = await detect(clip, rect, skip, has_audio)
+    if p.want is None or p.want & MEDIA_CODES:
+        black, silence, still, dark = await detect(clip, rect, skip, has_audio)
+    else:  # no picture or sound test selected (D-62): the ffmpeg pass does not run
+        black, silence, still, dark = 0.0, None, 0.0, 0.0
+        say("picture/sound checks (ffmpeg) skipped: no black screen, freeze or silence test selected")
     def secs(x: Any) -> str:  # noqa: E306
         return f"{x:.1f} s" if isinstance(x, (int, float)) else "not checked"
     say(f"picture/sound checks (ffmpeg): black {secs(black)}, silence {secs(silence)}, "
@@ -447,6 +466,12 @@ async def _judge(p: Play) -> Verdict:
     v = decide(samples, black, silence, live=target["live"], expect_audio=target["expect_audio"],
                skip_s=target.get("skip_s", 0), freeze_s=still, dark_s=dark,
                auth_errors=_auth_errors(p))
+    if p.want is not None:
+        v.reasons, off = split_reasons(v.reasons, p.want)
+        if off:
+            v.ok = not v.reasons
+            v.stats["not_selected"] = off
+            say(f"found but not selected (no fail, no alert): {', '.join(off)}")
     stalls = stall_notes(samples, p.segs)
     for n in stalls:
         say(stall_line(n))
@@ -475,31 +500,39 @@ async def _judge(p: Play) -> Verdict:
 
 
 async def extra_checks(page: Page, target: dict[str, Any], samples: list[dict[str, Any]],
-                       reads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                       reads: list[dict[str, Any]], want: set[str] | None = None) -> list[dict[str, Any]]:
     """PRD-15 checks that need no extra playback (title, length, app error) plus pause/seek when the
-    target has `controls: true` and subtitles when it lists `subtitles: [langs]`. Shadow mode (BR-1503)."""
+    target has `controls: true` and subtitles when it lists `subtitles: [langs]`. Shadow mode (BR-1503).
+    `want` (D-62): only the checks of selected tests run; None runs all, as before."""
+    def on(*codes: str) -> bool:
+        return want is None or any(c in want for c in codes)
+
     reads.append(await content.read_content(page, APP))
     expected = target.get("expected") or {}
     meta_len = next((content.parse_length(r["meta"]) for r in reversed(reads) if r.get("meta")), None)
     edges = {s.get("seek_end") for s in samples if s.get("seek_end") is not None}
-    out = [content.title_result([r["title"] for r in reads], expected.get("title")),
-           content.duration_result(reads[-1]["duration"], expected.get("duration_s") or meta_len,
-                                   live=target["live"], edge_moved=len(edges) > 1)]
-    seen = await availability.read_page(page, APP)
-    out.append(availability.app_error_result(seen["dialog"], APP))
-    if target.get("subtitles"):  # expected languages, e.g. [en]
+    out = []
+    if on("WRONG_CONTENT"):
+        out.append(content.title_result([r["title"] for r in reads], expected.get("title")))
+    if on("DURATION_MISMATCH"):
+        out.append(content.duration_result(reads[-1]["duration"], expected.get("duration_s") or meta_len,
+                                           live=target["live"], edge_moved=len(edges) > 1))
+    if on("APP_ERROR"):
+        seen = await availability.read_page(page, APP)
+        out.append(availability.app_error_result(seen["dialog"], APP))
+    if target.get("subtitles") and (want is None or any(w.startswith("SUBS_") for w in want)):  # expected languages, e.g. [en]
         out += await subtitles.run_subtitles(page, APP, target["subtitles"])
-    if target.get("controls"):  # last: it pauses and seeks
+    if target.get("controls") and on("PAUSE_BROKEN", "RESUME_BROKEN", "SEEK_BROKEN"):  # last: it pauses and seeks
         r = await controls.run_controls(page, target["live"], APP.get("player_container"))
         out.append(controls.controls_result(r, target["live"]))
     return out
 
 
-async def check_target(pw: Playwright, target: dict[str, Any]) -> tuple[Verdict, Path]:
+async def check_target(pw: Playwright, target: dict[str, Any], want: set[str] | None = None) -> tuple[Verdict, Path]:
     """One check. Public test streams (kind: hls/dash) get one immediate retry on FAIL; platform
     pages never do (BR-001, D-12): they alert only after 2 failed scheduled runs in a row."""
-    v, out = await check_once(pw, target)
+    v, out = await check_once(pw, target, want=want)
     if not v.ok and target.get("kind") in TEST_KINDS:
         print(f"  {target['name']}: FAIL {v.reasons}, retrying once")
-        v, out = await check_once(pw, target)
+        v, out = await check_once(pw, target, want=want)
     return v, out

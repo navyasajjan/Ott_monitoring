@@ -77,7 +77,7 @@ Internal access is a realistic later ask: player telemetry (PRD-08 Phase 2), int
 | Content | Synthetic fault lab + public test streams (incl. 1 Widevine DRM stream), then 3–5 approved channels | All live channels, live sports, movie catalog, app pages |
 | Account | None at first; then the Tech Ops monitoring account | Same account, automatic login (PRD-11) |
 | Checks | Start, buffering, frozen, black, silence, live stuck | + audio language, subtitles, wrong content, login/paywall, catalog, app health |
-| Schedule | cron every 15 min, **one playback at a time, no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
+| Schedule | saved monitors (D-62/D-63): Live TV and VOD each have their own interval (15 min today), never under the project's approved minimum; **one playback at a time, no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
 | Alerts | Slack after 2 consecutive failed runs, with clip | Incident states, grouping, P0–P3, AI summaries, runbooks |
 | Dashboards | None | Grafana via OpenQoE |
 | Proof | Fault lab: each fault 20–30×, plus 48 h clean run | Golden set + gates + monthly drills (PRD-07/09) |
@@ -131,7 +131,7 @@ The direction is right, but the order isn't. Fix these four things before writin
 ```
 Feature Name: OTT Viewer-Side Stream Monitor
 Feature Type: Scheduled workflow + alerting
-Trigger:      cron schedule per target (channel / title / live event)
+Trigger:      a running monitor's schedule (Live TV / VOD interval) or Run once (D-63; was a cron line per target)
 Summary:      Automatically plays content as a real subscriber would, detects
               playback, audio, subtitle, auth and content-correctness failures,
               captures evidence, records QoE telemetry, and alerts the team

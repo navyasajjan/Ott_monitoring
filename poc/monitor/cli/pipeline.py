@@ -14,32 +14,7 @@ import sys
 from typing import Any
 
 from monitor import config, flowstore, pipeline, registry, state, store
-
-
-async def _flow(fid: int, ver: int, job_id: int | None) -> dict[str, Any]:
-    """Run one published flow version; returns the item result."""
-    from playwright.async_api import async_playwright
-
-    from monitor.cli import flow as flow_cli
-    from monitor.flow.validate import validate
-    from monitor.playback.browser import APP
-
-    v = flowstore.version(fid, ver)
-    f = flowstore.get(fid)
-    name = f["name"] if f else f"flow {fid}"
-    clean, issues = validate(v["definition"]) if v else (None, [{"message": "version not found"}])
-    target = next((t for t in config.load_targets() if clean and t["name"] == clean["target"]), None)
-    if issues or not clean or not target:
-        return {"kind": "flow", "id": fid, "version": ver, "name": name, "result": "error",
-                "note": "; ".join(i["message"] for i in issues)[:200] or "target missing"}
-    rid = flowstore.add_run(fid, ver, False, clean, flowstore.snapshot(target, APP))
-    if job_id:
-        flowstore.link_job([rid], job_id)
-    async with async_playwright() as pw:
-        ok = await flow_cli.run_one(pw, rid)
-    r = flowstore.run(rid)
-    return {"kind": "flow", "id": fid, "version": ver, "name": name, "flow_run": rid,
-            "result": "passed" if ok else ("error" if r and r["state"] == "error" else "failed")}
+from monitor.cli.runmonitor import run_flow as _flow
 
 
 async def _package(pid: int, job_id: int | None) -> dict[str, Any]:

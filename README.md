@@ -35,6 +35,8 @@ python worker.py                                          # runs the dashboard's
 python flow.py --run ID                                   # one queued test-flow run (the worker starts this; same lock, pause and no-retry rules)
 python pipeline.py --run ID                               # one queued pipeline run (the worker starts this; stages one after another)
 python backup.py                                          # full database backup -> runs/backups/ (also: --restore FILE --yes, --rollback-005 --yes)
+python runmonitor.py --run ID                             # one queued monitor run (the worker starts this; items in order, stop / carry on, D-63)
+python check.py --target NAME --tests freeze-detection,black-screen --no-alert   # only these tests: other optional checks are skipped (D-63)
 python convert.py                                         # dry run: packages and pipelines -> monitors (D-62); --apply backs up first, adds rows only
 python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
@@ -123,6 +125,7 @@ poc/
     flow/validate.py           test definition schema + validator (never runs anything)
     flowstore.py               projects, flows + versions, flow runs, step results, logs, pipelines + runs (Postgres)
     pipeline.py                pipeline checks (cycles, unknown items), run order, blocking after a failure (P3)
+    monitors.py                monitors: Live TV / VOD groups, scheduler tick (min interval, no catch-up), run now, pause / resume / stop (D-63)
     convert.py                 plan v2 M1: packages, pipelines and their history copied into monitors, once (D-62)
     backup.py                  database backup / restore / 005 rollback, via the Postgres container (D-62)
     playback/player_api.py     the only code that reads the platform player: dash.js -> VHS -> player menus -> SELECTOR_BROKEN (D-38)
@@ -199,6 +202,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-01:** Plan v2 M2 (D-63): **monitors run and schedule themselves.** `worker.py` now also schedules: every running monitor queues its Live TV items and its VOD items at their own interval, never closer than the project's minimum (15 min), never twice at once, and a slot missed while the worker was down is skipped, not caught up. A catalogue sweep in a monitor runs only by hand (200, then review). Pause / stop a monitor cancels its waiting runs; the global Pause still holds everything. `python runmonitor.py --run ID` runs a monitor's items in order: an item set to stop blocks the rest (Blocked), carry on keeps going. **Selected tests decide what runs:** the optional checks (title, length, app error, subtitles, pause/seek) of unselected tests are skipped, the ffmpeg picture/sound pass is skipped when no black / freeze / silence test is selected, and a problem no selected test owns does not fail or alert (an expired login always does). Every check keeps its run folder (evidence, log) and each selected test its own result; each flow its flow run (steps, logs, screenshots). With no selection, checks run exactly as before. Restart `python worker.py` once to load this.
 - **2026-12-01:** Plan v2 M1 (D-62): new tables for organizations, environments, test accounts (no secrets: a session file name only), monitors and monitor runs; projects get an organization and a minimum interval (15 min). The 10 packages, 1 pipeline and their 6 runs were copied into 12 monitors (plus the 15-min aha check as a stopped scheduled monitor); old tables unchanged. `python backup.py` (backup, restore, rollback) and `python convert.py` (dry run / apply). Backups in runs/backups/. Nothing changes on screen yet. 312 tests pass.
 - **2026-12-01:** New palette (D-61): only Canvas, Mist, Cornflower, Pear and Black, solid fills (no gradients), rounded pill buttons and badges, Inter font. Pass = Cornflower, warning = Pear, failure = Black, each still with its icon and word.
 - **2026-12-01:** Dashboard refresh (D-60): new colours (white pages, blue #4D6080 sidebar, cream #E9D9CA highlights, orange #F4721E buttons with dark text for contrast), look taken from the OTT Studio mock (breadcrumbs, project switcher in the sidebar, nav icons, stat cards, dark log panel). Fewer pages: Monitor health is now a row of cards on the Overview, Targets is a table in Project Settings, the unused "planned page" is gone (18 pages -> 15). Device picker kept. The word "POC" is gone from the UI; the top bar shows the project's environment. Real data only; 306 tests pass.

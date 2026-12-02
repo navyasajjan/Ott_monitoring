@@ -146,7 +146,7 @@ def test_retry_only_for_test_streams(monkeypatch: pytest.MonkeyPatch, target: di
 
     calls: list[str] = []
 
-    async def failing_check(pw: Any, t: dict[str, Any]) -> tuple[rules.Verdict, Path]:
+    async def failing_check(pw: Any, t: dict[str, Any], want: Any = None) -> tuple[rules.Verdict, Path]:
         calls.append(t["name"])
         return rules.Verdict(False, ["NO_START"]), Path(".")
 
@@ -236,7 +236,7 @@ def test_session_expired_alerts_the_account_and_skips_channels(monkeypatch: pyte
     checked: list[str] = []
     recorded: list[str] = []
 
-    async def fake_target(pw: Any, t: dict[str, Any]) -> tuple[rules.Verdict, Path]:
+    async def fake_target(pw: Any, t: dict[str, Any], want: Any = None) -> tuple[rules.Verdict, Path]:
         checked.append(t["name"])
         return rules.Verdict(False, ["SESSION_EXPIRED"], {"blocked": True}), Path(".")
 

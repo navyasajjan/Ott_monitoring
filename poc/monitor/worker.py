@@ -15,7 +15,7 @@ from typing import Any
 
 from psycopg import Error as DbError
 
-from monitor import config, jobqueue, sweep
+from monitor import config, jobqueue, monitors, sweep
 
 POLL_S = 2  # how often an idle worker looks for a new job
 LOCK_STALE_S = 1800  # same rule as state.acquire_lock and the dashboard status
@@ -41,6 +41,8 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
         return cmds
     if kind == "pipeline":
         return [[sys.executable, "pipeline.py", "--run", str(int(args["pipeline_run"]))]]
+    if kind == "monitor":
+        return [[sys.executable, "runmonitor.py", "--run", str(int(args["monitor_run"]))]]
     raise ValueError(f"unknown job kind {kind!r}")
 
 
@@ -105,6 +107,19 @@ def run_next() -> bool:
     return True
 
 
+def schedule() -> None:
+    """Queue due monitors (D-62). A scheduler problem is logged and never stops the worker."""
+    if (config.RUNS / "PAUSE").exists():
+        return  # paused: no new scheduled runs pile up
+    try:
+        for rid in monitors.tick():
+            print(f"scheduled monitor run {rid}", flush=True)
+    except DbError:
+        raise
+    except Exception as e:  # a bad monitor row must not stop the jobs already queued
+        print(f"scheduler: {type(e).__name__}: {e}", flush=True)
+
+
 def main() -> None:
     config.RUNS.mkdir(exist_ok=True)
     if n := jobqueue.lost():
@@ -113,6 +128,7 @@ def main() -> None:
     while True:
         try:
             jobqueue.beat()
+            schedule()
             if not run_next():
                 time.sleep(POLL_S)
         except DbError as e:  # Postgres down: wait for it, don't crash

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from monitor import config, state
 from monitor.checks import account
 from monitor.config import state_path
@@ -9,8 +11,10 @@ from monitor.detection.rules import Verdict
 from monitor.playback import browser
 
 
-async def main(names: list[str] | None, alert: bool) -> int:
-    """Check targets one by one. Returns the number of failing targets."""
+async def main(names: list[str] | None, alert: bool, want: set[str] | None = None, window_s: int | None = None,
+               results: list[dict[str, Any]] | None = None) -> int:
+    """Check targets one by one. Returns the number of failing targets. A monitor (D-62) passes the result codes
+    of its selected tests (`want`), its playback length and a list that receives one row per checked target."""
     from playwright.async_api import async_playwright
 
     targets = [t for t in config.load_targets() if not names or t["name"] in names]
@@ -18,12 +22,16 @@ async def main(names: list[str] | None, alert: bool) -> int:
     async with async_playwright() as pw:
         for t in targets:
             print(f"{t['name']} ...")
+            if window_s:
+                t = {**t, "window_s": window_s}
             try:
-                v, out = await browser.check_target(pw, t)
+                v, out = await browser.check_target(pw, t, want)
             except Exception as e:  # monitor-side crash: report, never count as a channel failure
                 print(f"  MONITOR_ERROR {type(e).__name__}: {e}")
                 v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), config.RUNS
             print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
+            if results is not None:
+                results.append({"target": t["name"], "ok": v.ok, "reasons": v.reasons, "out": str(out)})
             if "SESSION_EXPIRED" in v.reasons:  # BR-003: one account incident, channels BLOCKED, not DOWN
                 print("  login expired: skipping channel checks (re-run --login)")
                 if life := account.record_expiry(state_path(t), config.RUNS / "session_lifetimes.jsonl"):

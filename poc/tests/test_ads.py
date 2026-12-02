@@ -156,3 +156,13 @@ def test_ads_on_an_ad_free_plan() -> None:
 def test_stuck_wins_over_other_faults() -> None:
     s = run([("ad", ads.AD_BREAK_MAX_S + 5)])
     assert status(ads.ads_result(s, ad_free=True)) == ("FAIL", "AD_STUCK")
+
+
+def test_ad_server_requests_are_spotted_and_lookalikes_are_not() -> None:
+    from monitor.playback.browser import AD_URL
+    for url in ("https://cdn.example.com/ads/preroll.mp4", "https://x.example.com/ad.js",
+                "https://pubads.g.doubleclick.net/gampad/ads", "https://imasdk.googleapis.com/js/sdkloader/ima3.js"):
+        assert AD_URL.search(url), url
+    for url in ("https://cdn.example.com/uploads/poster.jpg", "https://x.example.com/thread-1/seg.ts",
+                "https://x.example.com/downloads/a.m4s"):
+        assert not AD_URL.search(url), url

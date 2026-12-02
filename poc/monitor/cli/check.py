@@ -16,7 +16,7 @@ import asyncio
 import os
 import sys
 
-from monitor import config, runner, state
+from monitor import config, registry, runner, state
 from monitor.login import login
 
 
@@ -28,6 +28,7 @@ def cli() -> None:
     ap.add_argument("--target", action="append", help="check only this target (repeatable)")
     ap.add_argument("--no-alert", action="store_true", help="print results, send nothing to Slack")
     ap.add_argument("--login", metavar="NAME", help="log in by hand for this target and save the session")
+    ap.add_argument("--tests", metavar="ID,ID", help="run only these tests (registry ids, D-62); default every test")
     a = ap.parse_args()
     if a.login:
         asyncio.run(login(a.login))
@@ -39,6 +40,7 @@ def cli() -> None:
         print("Another check is running. Exiting.")
         sys.exit(0)
     try:
-        sys.exit(1 if asyncio.run(runner.main(a.target, not a.no_alert)) else 0)
+        want = registry.codes_for(a.tests.split(",")) if a.tests else None
+        sys.exit(1 if asyncio.run(runner.main(a.target, not a.no_alert, want)) else 0)
     finally:
         config.LOCK_FILE.unlink(missing_ok=True)

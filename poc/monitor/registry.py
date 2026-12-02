@@ -86,6 +86,17 @@ def expand(items: list[str]) -> list[str]:
     return [t["id"] for t in TESTS if t["status"] in RUNNABLE and (t["id"] in items or t["category"] in items)]
 
 
+def codes_for(ids: list[str]) -> set[str]:
+    """The result codes the selected tests own (D-62): what a monitor's check runs and fails on."""
+    return {c for t in TESTS if t["id"] in ids and t["status"] in RUNNABLE for c in t["codes"]}
+
+
+def results_for(ids: list[str], codes: set[str]) -> dict[str, str]:
+    """Each selected test's own result for one run: FAIL / CLEAR (no problem found) / NOT_RUN (not built)."""
+    tests = by_id()
+    return {i: test_result(tests[i], codes) for i in ids if i in tests}
+
+
 def run_codes(result: dict[str, Any]) -> set[str]:
     """Every code a run raised: its verdict reasons ('MONITOR_ERROR:Timeout' -> MONITOR_ERROR) and shadow check codes."""
     codes = {str(r).split(":")[0] for r in result.get("reasons", [])}
