@@ -68,12 +68,12 @@ def test_cancel_a_queued_job(q: Path) -> None:
     assert not worker.run_next()
 
 
-def test_a_job_cut_off_by_a_worker_stop_is_failed_not_rerun(q: Path) -> None:
+def test_a_job_cut_off_by_a_worker_stop_is_aborted_as_interrupted_not_rerun(q: Path) -> None:
     jid = jobqueue.add("live", {}, "me")
     jobqueue.claim()  # the worker took it, then died
     assert jobqueue.lost() == 1
     j = jobqueue.get(jid)
-    assert j["state"] == "failed" and "worker stopped" in j["note"]
+    assert j["state"] == "aborted" and "interrupted" in j["note"] and "crash or restart" in j["note"]
     assert not worker.run_next()  # never re-run by itself (BR-001)
 
 

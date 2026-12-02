@@ -3,7 +3,8 @@ import { getJSON, sendJSON } from "../api/client";
 import type { Flow } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
-import { RUN_STATE, VERSION_STATE } from "../constants/labels";
+import { JobControl, runWord } from "../components/JobControl";
+import { VERSION_STATE } from "../constants/labels";
 import { useActions } from "../hooks/useProjects";
 import { dayTime } from "../utils/format";
 
@@ -84,14 +85,15 @@ export function FlowDetailPage({ id, toast }: { id: number; toast: (m: string) =
         <h2>Runs<span className="sub">{flow.runs.length} · newest first</span></h2>
         {!flow.runs.length ? <p className="muted small" style={{ margin: 0 }}>Not run yet.</p> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Run</th><th>Version</th><th>Kind</th><th>State</th><th>Asked</th><th>Took</th><th>Problems</th></tr></thead>
+            <thead><tr><th>Run</th><th>Version</th><th>Kind</th><th>State</th><th>Asked</th><th>Took</th><th>Problems</th><th><span className="sr-only">Stop</span></th></tr></thead>
             <tbody>{flow.runs.map((r) => (
               <tr key={r.id}>
                 <td><a href={`#flowrun/${r.id}`}>#{r.id}</a></td><td>v{r.version}</td><td className="small">{r.trial ? "trial" : "run"}</td>
-                <td><Badge c={RUN_STATE[r.state][0]} i={RUN_STATE[r.state][1]}>{RUN_STATE[r.state][2]}</Badge></td>
+                <td>{(() => { const w = runWord(r.state, r.job_cancel); return <Badge c={w[0]} i={w[1]}>{w[2]}</Badge>; })()}</td>
                 <td className="num small">{dayTime(r.created_at)}</td>
                 <td className="num small">{r.started_at && r.ended_at ? `${Math.round((+new Date(r.ended_at) - +new Date(r.started_at)) / 1000)} s` : "—"}</td>
                 <td className="mono small">{r.reasons?.join(", ") || "—"}</td>
+                <td><JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} toast={(t) => { toast(t); load(); }} /></td>
               </tr>))}</tbody>
           </table></div>
         )}

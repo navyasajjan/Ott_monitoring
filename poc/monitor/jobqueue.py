@@ -50,7 +50,8 @@ def finish(jid: int, state: str, exit_code: int | None = None, note: str | None 
 
 
 def cancel(jid: int) -> dict[str, Any] | None:
-    """Queued: cancelled now. Running: flagged; the worker ends it within a second or two."""
+    """Queued: cancelled now. Running: flagged (shown as Aborting); the worker ends its process tree, Chrome too,
+    then marks it aborted. Only this job: schedules and other jobs carry on (D-72)."""
     con = db.connect()
     con.execute("UPDATE jobs SET state='cancelled', ended_at=%s, note='cancelled before it started' "
                 "WHERE id=%s AND state='queued'", (_now(), jid))
@@ -76,11 +77,14 @@ def recent(n: int = 50) -> list[dict[str, Any]]:
     return db.connect().execute("SELECT * FROM jobs ORDER BY id DESC LIMIT %s", (n,)).fetchall()
 
 
+INTERRUPTED = "interrupted: the worker stopped during the run (crash or restart)"
+
+
 def lost() -> int:
-    """At worker start: a job still 'running' was cut off by a stopped worker. Marked failed, never re-run
-    by itself (no automatic retry on a platform, BR-001). Returns how many."""
-    return db.connect().execute("UPDATE jobs SET state='failed', ended_at=%s, note='worker stopped during the run' "
-                                "WHERE state='running'", (_now(),)).rowcount
+    """At worker start: a job still 'running' was cut off by a stopped worker. Marked aborted with the reason, never
+    re-run by itself (no automatic retry on a platform, BR-001); monitors.settle() then closes its runs. Returns how many."""
+    return db.connect().execute("UPDATE jobs SET state='aborted', ended_at=%s, note=%s WHERE state='running'",
+                                (_now(), INTERRUPTED)).rowcount
 
 
 def beat() -> None:

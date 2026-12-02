@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import { getJSON } from "../api/client";
 import type { MonitorRun, Status } from "../api/types";
 import { Badge } from "../components/Badge";
+import { JobControl, runWord } from "../components/JobControl";
 import { LiveStrip } from "../components/Monitors";
-import { RUN_STATE } from "../constants/labels";
 import { useMonitorOptions, useMonitors } from "../hooks/useMonitors";
 import { dayTime } from "../utils/format";
 
-const word = (s: string) => RUN_STATE[s] ?? RUN_STATE.error;
 const took = (r: MonitorRun) => r.started_at && r.ended_at ? `${Math.round((+new Date(r.ended_at) - +new Date(r.started_at)) / 1000)} s` : "—";
 
 /** Run History > Monitor runs (plan v2): every run of this project's monitors, newest first, with its items. */
@@ -19,18 +18,20 @@ export function MonitorRunsPage({ project }: { project: string }) {
       <div className="glass card">
         {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No monitor runs yet. Start one on the Overview.</p> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Run</th><th>Monitor</th><th>State</th><th>Items</th><th>Started</th><th>Took</th></tr></thead>
+            <thead><tr><th>Run</th><th>Monitor</th><th>State</th><th>Items</th><th>Started</th><th>Took</th><th><span className="sr-only">Stop</span></th></tr></thead>
             <tbody>{runs.map((r) => {
               const items = r.results.items ?? [];
               const n = (s: string) => items.filter((i) => i.state === s).length;
+              const w = runWord(r.state, r.job_cancel);
               return (
                 <tr key={r.id}>
                   <td><a href={`#monitorrun/${r.id}`}>#{r.id}</a></td>
                   <td>{r.name}</td>
-                  <td><Badge c={word(r.state)[0]} i={word(r.state)[1]}>{word(r.state)[2]}</Badge></td>
-                  <td className="small">{items.length ? `${n("PASSED")} passed · ${n("FAILED") + n("ERROR")} failed · ${n("BLOCKED")} blocked` : `${r.definition.items?.length ?? 0} items`}</td>
+                  <td><Badge c={w[0]} i={w[1]}>{w[2]}</Badge></td>
+                  <td className="small">{items.length ? `${n("PASSED")} passed · ${n("FAILED") + n("ERROR")} failed · ${n("BLOCKED")} blocked${n("ABORTED") + n("CANCELLED") ? ` · ${n("ABORTED")} aborted · ${n("CANCELLED")} cancelled` : ""}` : `${r.definition.items?.length ?? 0} items`}</td>
                   <td className="small muted">{dayTime(r.started_at ?? r.created_at)}</td>
                   <td className="small muted">{took(r)}</td>
+                  <td><JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} /></td>
                 </tr>
               );
             })}</tbody>

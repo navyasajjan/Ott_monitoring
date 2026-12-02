@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from monitor import config, jobqueue, pause, sweep
+from monitor import config, jobqueue, monitors, pause, sweep
 from monitor.dashboard.services.readers import audit, status
 
 
@@ -59,15 +59,19 @@ def api_run_stop(request: Request) -> dict[str, Any]:
     return status()
 
 
+@router.post("/api/jobs/{jid}/cancel")
+def api_job_cancel(jid: int, request: Request) -> dict[str, Any]:
+    """Cancel a waiting run, or abort a running one (Aborting until the worker has ended it). Only this run: its
+    schedule and every other run carry on (D-72). Its monitor or flow run is closed at once when it never started."""
+    job = jobqueue.cancel(jid)
+    if not job:
+        raise HTTPException(404, "no such job")
+    monitors.settle()
+    audit("job-abort" if job["state"] == "running" else "job-cancel", request, job=jid, kind=job["kind"])
+    return status()
+
+
 @router.get("/api/jobs")
 def api_jobs() -> list[dict[str, Any]]:
     return jobqueue.recent()
 
-
-@router.post("/api/jobs/{jid}/cancel")
-def api_job_cancel(jid: int, request: Request) -> dict[str, Any]:
-    job = jobqueue.cancel(jid)
-    if not job:
-        raise HTTPException(404, "no such job")
-    audit("job-cancel", request, job=jid, kind=job["kind"])
-    return status()

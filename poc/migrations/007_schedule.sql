@@ -1,0 +1,11 @@
+-- D-72: schedule types and stopped runs. A monitor's schedule (when mode = 'scheduled'):
+--   {"type": "interval"}                                          Live TV / VOD minutes (live_every_min, vod_every_min)
+--   {"type": "once",   "tz": "Asia/Kolkata", "at": "2026-12-03T10:00"}
+--   {"type": "daily",  "tz": ..., "times": ["06:00"]}
+--   {"type": "weekly", "tz": ..., "days": [0, 2], "times": ["06:00"]}            days: 0 = Monday
+--   {"type": "custom", "tz": ..., "days": [0, 1, 2, 3, 4], "times": ["06:00", "18:00"]}
+-- NULL = interval (every monitor made before 007). New states, no constraint change (states are plain TEXT):
+--   jobs: aborted (stopped by hand while running, or cut off by a worker crash / restart)
+--   monitor_runs, flow_runs: aborted (stopped while running), cancelled (stopped before it started)
+-- Rollback: migrations/rollback/007_schedule_down.sql (python backup.py --rollback-007 --yes)
+ALTER TABLE monitors ADD COLUMN schedule JSONB;

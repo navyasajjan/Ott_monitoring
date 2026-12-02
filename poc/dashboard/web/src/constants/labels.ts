@@ -59,6 +59,7 @@ export const STEP_STATUS: Record<string, [string, string, string]> = {
 export const RUN_STATE: Record<string, [string, string, string]> = {
   queued: ["b-idle", "i-clock", "Queued"], running: ["b-info", "i-play", "Running"], passed: ["b-ok", "i-check", "Passed"],
   failed: ["b-bad", "i-x", "Failed"], error: ["b-warn", "i-alert", "Could not run"], cancelled: ["b-idle", "i-x", "Cancelled"],
+  aborted: ["b-warn", "i-x", "Aborted"], aborting: ["b-warn", "i-clock", "Aborting…"],
   legacy: ["b-idle", "i-book", "Converted (old run)"],
 };
 export const VERSION_STATE: Record<string, [string, string, string]> = {

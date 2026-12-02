@@ -12,12 +12,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
 from monitor import config, db, flowstore, jobqueue
 
 GROUPS = ("live", "vod")
+CALENDAR = ("once", "daily", "weekly", "custom")  # D-72; "interval" uses the Live TV / VOD minutes
+TICK_LOCK = 5254  # the scheduler and Run now never queue the same monitor group twice
 
 
 def _now() -> str:
@@ -33,21 +36,129 @@ def all_monitors(project: str | None = None) -> list[dict[str, Any]]:
     return db.connect().execute(q, (project,) if project else ()).fetchall()
 
 
+_JOB = "j.state AS job_state, j.cancel AS job_cancel"  # job_cancel on a running job = Aborting (D-72)
+
+
 def run(rid: int) -> dict[str, Any] | None:
-    return db.connect().execute("SELECT r.*, m.project, m.name FROM monitor_runs r JOIN monitors m ON m.id = r.monitor_id "
-                                "WHERE r.id=%s", (rid,)).fetchone()
+    return db.connect().execute(f"SELECT r.*, m.project, m.name, {_JOB} FROM monitor_runs r JOIN monitors m ON m.id = r.monitor_id "
+                                "LEFT JOIN jobs j ON j.id = r.job_id WHERE r.id=%s", (rid,)).fetchone()
 
 
 def runs(mid: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
-    q = ("SELECT r.*, m.name FROM monitor_runs r JOIN monitors m ON m.id = r.monitor_id"
+    q = (f"SELECT r.*, m.name, {_JOB} FROM monitor_runs r JOIN monitors m ON m.id = r.monitor_id LEFT JOIN jobs j ON j.id = r.job_id"
          + (" WHERE r.monitor_id=%s" if mid is not None else "") + " ORDER BY r.id DESC LIMIT %s")
     return db.connect().execute(q, (mid, limit) if mid is not None else (limit,)).fetchall()
 
 
 def update_run(rid: int, **cols: Any) -> None:
+    """Never over a stopped run: a runner left over from a crashed worker must not turn Aborted back into Running."""
     vals = {k: Jsonb(v) if k == "results" else v for k, v in cols.items()}
-    db.connect().execute(f"UPDATE monitor_runs SET {', '.join(f'{k}=%s' for k in vals)} WHERE id=%s",  # keys are ours
-                         (*vals.values(), rid))
+    db.connect().execute(f"UPDATE monitor_runs SET {', '.join(f'{k}=%s' for k in vals)} "  # keys are ours
+                         "WHERE id=%s AND state NOT IN ('aborted', 'cancelled')", (*vals.values(), rid))
+
+
+def settle() -> int:
+    """Runs whose job has ended but that still say queued / running (stopped by hand, cancelled while waiting, cut
+    off by a worker crash or restart, or a runner that died without its last write) get their final state (D-72):
+    never started = cancelled; stopped while running = aborted (the item playing: ABORTED, items not reached:
+    CANCELLED); anything else = error. Finished items, logs and evidence are kept. Returns how many runs changed."""
+    con = db.connect()
+    n = 0
+    with con.transaction():
+        for r in con.execute("SELECT r.id, r.state, r.results, j.state AS js, j.note FROM monitor_runs r JOIN jobs j ON j.id = r.job_id "
+                             "WHERE r.state IN ('queued', 'running') AND j.state NOT IN ('queued', 'running')").fetchall():
+            stopped = r["js"] in ("cancelled", "aborted")
+            final = ("cancelled" if r["state"] == "queued" else "aborted") if stopped else "error"
+            note = r["note"] or ("stopped by hand" if stopped else "the run ended without saving its result")
+            items = (r["results"] or {}).get("items") or []
+            for it in items:
+                if it["state"] == "RUNNING":
+                    it.update(state="ABORTED" if stopped else "ERROR", note=note)
+                elif it["state"] == "QUEUED":
+                    it.update(state="CANCELLED", note="not started: the run was stopped")
+            con.execute("UPDATE monitor_runs SET state=%s, ended_at=COALESCE(ended_at, %s), results=%s WHERE id=%s",
+                        (final, _now(), Jsonb({**(r["results"] or {}), "items": items, "note": note}), r["id"]))
+            n += 1
+        n += con.execute(
+            "UPDATE flow_runs f SET state = CASE WHEN j.state IN ('cancelled', 'aborted') THEN "
+            "(CASE WHEN f.state = 'queued' THEN 'cancelled' ELSE 'aborted' END) ELSE 'error' END, "
+            "ended_at = COALESCE(f.ended_at, %s), reasons = jsonb_build_array(COALESCE(j.note, 'the job ended without a result')) "
+            "FROM jobs j WHERE j.id = f.job_id AND f.state IN ('queued', 'running') AND j.state NOT IN ('queued', 'running')",
+            (_now(),)).rowcount
+    return n
+
+
+def schedule_of(m: dict[str, Any]) -> dict[str, Any]:
+    return m.get("schedule") or {"type": "interval"}
+
+
+def calendar(m: dict[str, Any]) -> bool:
+    """A clock schedule (once, daily, weekly, custom) rather than every N minutes."""
+    return m["mode"] == "scheduled" and schedule_of(m)["type"] in CALENDAR
+
+
+def next_slot(s: dict[str, Any], after: datetime) -> datetime | None:
+    """The first clock slot of schedule s strictly after `after`, in the schedule's timezone; None if none is left
+    (a one-time schedule that has passed). days: 0 = Monday; daily = every day."""
+    tz = ZoneInfo(s.get("tz") or "UTC")
+    if s["type"] == "once":
+        at = datetime.fromisoformat(s["at"]).replace(tzinfo=tz)
+        return at if at > after else None
+    days = set(range(7)) if s["type"] == "daily" else set(s.get("days") or [])
+    today = after.astimezone(tz).date()
+    for d in range(8):
+        day = today + timedelta(days=d)
+        if day.weekday() in days:
+            for t in sorted(s.get("times") or []):
+                h, mi = map(int, t.split(":"))
+                at = datetime(day.year, day.month, day.day, h, mi, tzinfo=tz)
+                if at > after:
+                    return at
+    return None
+
+
+def after_run(s: dict[str, Any], now: datetime, floor: int) -> datetime | None:
+    """The next clock slot once a run was queued now: never closer than the project's minimum, and a slot missed
+    while the worker was down is skipped, not caught up (no bursts)."""
+    return next_slot(s, now + timedelta(minutes=floor) - timedelta(seconds=1))
+
+
+def preview(s: dict[str, Any], floor: int, now: datetime | None = None, n: int = 3) -> list[datetime]:
+    """The next n clock slots, as the scheduler will use them (shown before saving)."""
+    out: list[datetime] = []
+    at = next_slot(s, now or datetime.now(timezone.utc))
+    while at and len(out) < n:
+        out.append(at)
+        at = after_run(s, at, floor)
+    return out
+
+
+def reslot(mid: int, now: datetime | None = None) -> None:
+    """Set the next slots when a schedule starts, resumes or is edited. Clock schedules: the next slot from now, only
+    for groups with items. Every N minutes: keep the slot it has, else now (as before D-72)."""
+    m = get(mid)
+    if not m:
+        return
+    now = now or datetime.now(timezone.utc)
+    targets = {t["name"]: t for t in config.load_targets()}
+    slot: dict[str, datetime | None] = {}
+    for grp in GROUPS:
+        col = f"next_{grp}_at"
+        has = any(i["kind"] != "sweep" and group(i, targets) == grp for i in m["items"])
+        slot[col] = (next_slot(schedule_of(m), now) if has else None) if calendar(m) else (m[col] or now)
+    db.connect().execute("UPDATE monitors SET next_live_at=%s, next_vod_at=%s WHERE id=%s",
+                         (slot["next_live_at"], slot["next_vod_at"], mid))
+
+
+def duplicate(mid: int) -> int:
+    """A copy of the monitor, created paused (stopped if run by hand) with no slots: Resume starts it (D-72)."""
+    now = _now()
+    return db.connect().execute(
+        "INSERT INTO monitors (project, name, environment_id, account_id, items, live_every_min, vod_every_min, window_s, alerts, "
+        "mode, note, schedule, state, created_at, updated_at) SELECT project, left(name || ' (copy)', 80), environment_id, "
+        "account_id, items, live_every_min, vod_every_min, window_s, alerts, mode, note, schedule, "
+        "CASE WHEN mode = 'once' THEN 'stopped' ELSE 'paused' END, %s, %s FROM monitors WHERE id=%s RETURNING id",
+        (now, now, mid)).fetchone()["id"]
 
 
 def group(item: dict[str, Any], targets: dict[str, dict[str, Any]]) -> str:
@@ -108,25 +219,38 @@ def tick(now: datetime | None = None) -> list[int]:
     """Queue every due group of every running monitor. Returns the new run ids."""
     now = now or datetime.now(timezone.utc)
     con = db.connect()
+    with con.transaction():
+        con.execute("SELECT pg_advisory_xact_lock(%s)", (TICK_LOCK,))  # two workers ticking at once: one waits
+        return _tick(con, now)
+
+
+def _tick(con: Any, now: datetime) -> list[int]:
     targets = {t["name"]: t for t in config.load_targets()}
     made: list[int] = []
     # a paused project queues nothing (D-68)
     for m in con.execute("SELECT m.*, p.min_interval_min AS floor FROM monitors m JOIN projects p ON p.id = m.project "
                          "WHERE m.state='running' AND m.mode IN ('scheduled', 'continuous') AND NOT m.archived "
                          "AND p.state='active' AND NOT p.paused ORDER BY m.id").fetchall():
-        busy = open_groups(m["id"])
+        busy = open_groups(m["id"])  # a group with a run waiting or running is never queued again (no overlap)
+        cal, s = calendar(m), schedule_of(m)
         for grp in GROUPS:
             every = interval_min(m, grp, m["floor"])
             items = [i for i in m["items"] if i["kind"] != "sweep" and group(i, targets) == grp]
             col = f"next_{grp}_at"
-            if every is None or not items or grp in busy or (m[col] and m[col] > now):
+            if not items or grp in busy or (m[col] and m[col] > now):
+                continue
+            if (cal and m[col] is None) or (not cal and every is None):  # no clock slot left / group not scheduled
                 continue
             try:
                 made.append(enqueue(m, items, f"schedule:{m['id']}", grp))
             except jobqueue.Refused as e:  # queue full: try again at the next slot, never pile up
                 print(f"monitor {m['id']} {grp}: not queued ({e})", flush=True)
             # the next slot counts from now: a slot missed while the worker was down is skipped, not caught up
-            con.execute(f"UPDATE monitors SET {col}=%s WHERE id=%s", (now + timedelta(minutes=every), m["id"]))
+            nxt = after_run(s, now, m["floor"]) if cal else now + timedelta(minutes=every)  # type: ignore[operator]
+            con.execute(f"UPDATE monitors SET {col}=%s WHERE id=%s", (nxt, m["id"]))
+        if cal and s["type"] == "once":  # a one-time schedule that has queued all its groups ends by itself
+            con.execute("UPDATE monitors SET state='stopped', updated_at=%s WHERE id=%s "
+                        "AND next_live_at IS NULL AND next_vod_at IS NULL", (_now(), m["id"]))
     return made
 
 
@@ -140,9 +264,12 @@ def run_now(mid: int, by: str) -> int:
         raise jobqueue.Refused(f"project {m['project']} is not active: nothing runs (CLAUDE.md Safety 3)")
     if p["paused"]:
         raise jobqueue.Refused(f"project {m['project']} is paused: resume it in Project Settings first (D-68)")
-    if "all" in open_groups(mid) or open_groups(mid) >= set(GROUPS):
-        raise jobqueue.Refused("this monitor already has a run waiting or running")
-    return enqueue(m, m["items"], by)
+    con = db.connect()
+    with con.transaction():
+        con.execute("SELECT pg_advisory_xact_lock(%s)", (TICK_LOCK,))
+        if open_groups(mid):  # any run of it waiting or running: never two at once (D-72)
+            raise jobqueue.Refused("this monitor already has a run waiting or running")
+        return enqueue(m, m["items"], by)
 
 
 def set_state(mid: int, state: str) -> None:
@@ -151,8 +278,8 @@ def set_state(mid: int, state: str) -> None:
     con = db.connect()
     with con.transaction():
         if state == "running":
-            con.execute("UPDATE monitors SET state='running', next_live_at=COALESCE(next_live_at, now()), "
-                        "next_vod_at=COALESCE(next_vod_at, now()), updated_at=%s WHERE id=%s", (_now(), mid))
+            con.execute("UPDATE monitors SET state='running', updated_at=%s WHERE id=%s", (_now(), mid))
+            reslot(mid)
             return
         extra = ", next_live_at=NULL, next_vod_at=NULL" if state == "stopped" else ""
         con.execute(f"UPDATE monitors SET state=%s{extra}, updated_at=%s WHERE id=%s", (state, _now(), mid))

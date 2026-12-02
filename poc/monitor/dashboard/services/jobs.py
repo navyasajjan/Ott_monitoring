@@ -36,7 +36,7 @@ def job_info() -> dict[str, Any] | None:
         done = sum(str(r.get("at", "")) >= job["started_at"] for r in rows_done)
     return {"id": job["id"], "kind": job["kind"], "limit": limit(job),
             "state": job["state"], "started_at": job["started_at"], "running": job["state"] == "running",
-            "exit": job["exit_code"], "stopped": job["state"] == "cancelled", "stopping": job["cancel"],
+            "exit": job["exit_code"], "stopped": job["state"] in ("cancelled", "aborted"), "stopping": job["cancel"],
             "note": job["note"], "done": done, "log": lines[-20:],
             "queued": [{"id": j["id"], "kind": j["kind"], "limit": limit(j), "created_at": j["created_at"]} for j in queued],
             "worker_running": seen is not None and seen < WORKER_LATE_S}

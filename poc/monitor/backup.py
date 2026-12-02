@@ -61,11 +61,12 @@ def main() -> None:
     g.add_argument("--restore", type=Path, help="restore this dump (replaces the current data)")
     g.add_argument("--rollback-005", action="store_true", help="remove the monitor tables added by 005")
     g.add_argument("--rollback-006", action="store_true", help="remove the per-project pause added by 006 (D-68)")
+    g.add_argument("--rollback-007", action="store_true", help="remove the schedule types added by 007 (D-72)")
     ap.add_argument("--yes", action="store_true", help="needed for --restore and the rollbacks")
     a = ap.parse_args()
-    if (a.restore or a.rollback_005 or a.rollback_006) and not a.yes:
+    if (a.restore or a.rollback_005 or a.rollback_006 or a.rollback_007) and not a.yes:
         raise SystemExit("this replaces data: add --yes (a fresh backup is taken first)")
-    if a.restore or a.rollback_005 or a.rollback_006:
+    if a.restore or a.rollback_005 or a.rollback_006 or a.rollback_007:
         print(f"backup first: {backup()}")
     if a.restore:
         restore(a.restore)
@@ -76,5 +77,8 @@ def main() -> None:
     elif a.rollback_006:
         rollback("006_project_pause_down.sql")
         print("006 rolled back; take 006_project_pause.sql out of migrations/ (git revert) or the next start applies it again")
+    elif a.rollback_007:
+        rollback("007_schedule_down.sql")
+        print("007 rolled back; take 007_schedule.sql out of migrations/ (git revert) or the next start applies it again")
     else:
         print(backup())

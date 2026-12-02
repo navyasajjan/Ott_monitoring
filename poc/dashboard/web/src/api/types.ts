@@ -88,7 +88,7 @@ export interface Job {
   id: number;
   kind: "live" | "sweep" | "flow" | "monitor" | "login";
   limit: number;
-  state: "queued" | "running" | "done" | "cancelled" | "failed";
+  state: "queued" | "running" | "done" | "cancelled" | "aborted" | "failed";
   started_at: string | null;
   running: boolean;
   exit: number | null;
@@ -159,11 +159,13 @@ export interface FlowDefinition {
 
 export interface Issue { step: string | null; field: string; message: string }
 
-export type FlowRunState = "queued" | "running" | "passed" | "failed" | "error" | "cancelled";
+export type FlowRunState = "queued" | "running" | "passed" | "failed" | "error" | "cancelled" | "aborted";
 
 export interface FlowRunRow {
   id: number; flow_id: number; version: number; trial: boolean; state: FlowRunState; run_id: string | null;
   reasons: string[] | null; created_at: string; started_at: string | null; ended_at: string | null; name: string; target: string;
+  /** Its queue job: Cancel / Abort act on it; job_cancel on a running run = Aborting (D-72). */
+  job_id: number | null; job_state: string | null; job_cancel: boolean | null;
 }
 
 export interface FlowVersion {
@@ -208,6 +210,7 @@ export interface Monitor {
   items: MonitorItem[]; live_every_min: number | null; vod_every_min: number | null; window_s: number | null;
   alerts: { slack: boolean; after: number; recovery: boolean }; mode: "once" | "scheduled" | "continuous";
   state: "running" | "paused" | "stopped"; next_live_at: string | null; next_vod_at: string | null; note: string;
+  schedule: Schedule | null;
   legacy: string | null; archived: boolean;
   last: { id: number; state: string; created_at: string; started_at: string | null; ended_at: string | null } | null;
 }
@@ -226,8 +229,13 @@ export interface MonitorRunItem {
   name?: string; reasons?: string[]; tests?: Record<string, TestResult>;
 }
 
+/** When a scheduled monitor runs (D-72); null = every N minutes (Live TV / VOD). days: 0 = Monday. */
+export interface Schedule {
+  type: "interval" | "once" | "daily" | "weekly" | "custom"; tz?: string; at?: string; days?: number[]; times?: string[];
+}
 export interface MonitorRun {
   id: number; monitor_id: number; name: string; job_id: number | null; state: string; created_at: string;
+  job_state: string | null; job_cancel: boolean | null;
   started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[] };
   results: { items?: MonitorRunItem[]; note?: string };
 }

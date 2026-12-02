@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJSON } from "../api/client";
 import type { CardItem } from "../api/types";
 import { Icon } from "../components/Icon";
+import { ActiveRuns } from "../components/Monitors";
 import { TestCard } from "../components/TestCard";
 import { runSelected } from "../hooks/useMonitors";
 
@@ -42,6 +43,7 @@ export function CardsPage({ project, kind, toast }: { project: string; kind: "te
         <p>{kind === "test" ? "Built-in checks that run on every playback. Open one to see its journey; duplicate it to make an editable flow."
           : "End-to-end journeys in one browser session, made in the builder. Publish one to run it."}</p></div>
         <div className="actions"><a className="btn btn-primary btn-sm" href="#flow/new"><Icon id="i-play" />{kind === "test" ? "New test case" : "New flow"}</a></div></div>
+      <ActiveRuns project={project} toast={toast} />
       <div className="glass card" style={{ marginBottom: 14 }}>
         <div className="run-bar" style={{ borderTop: 0, paddingTop: 0 }}>
           <input type="search" placeholder={`Search ${title.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: "1 1 220px" }} aria-label="Search" />

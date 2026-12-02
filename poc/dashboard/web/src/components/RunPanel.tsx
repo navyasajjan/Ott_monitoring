@@ -9,7 +9,7 @@ const name = (kind: Job["kind"], limit: number, done?: number | null) =>
     : done == null ? `Catalogue sweep · ${limit} titles` : `Catalogue sweep · ${done} of ${limit} titles`;
 
 const ENDED: Record<string, string> = {
-  cancelled: "stopped by hand", failed: "could not run", queued: "waiting",
+  cancelled: "cancelled before it started", aborted: "aborted", failed: "could not run", queued: "waiting",
 };
 
 export function RunPanel({ status, toast, setStatus }: { status: Status | null; toast: (m: string) => void; setStatus: (s: Status) => void }) {
@@ -47,8 +47,8 @@ export function RunPanel({ status, toast, setStatus }: { status: Status | null; 
         <button className="btn" disabled={!free || busy} onClick={() => send("/api/run/start", { kind: "sweep", limit }, `Sweep of ${limit} titles queued · logged to audit`)}>
           <Icon id="i-book" /><span>Sweep next {limit} titles</span>
         </button>
-        <button className="btn" disabled={!running || busy || job!.stopping} onClick={() => send("/api/run/stop", undefined, "Stopping the run · logged to audit")}>
-          <Icon id="i-pause" /><span>{job?.stopping ? "Stopping…" : "Stop"}</span>
+        <button className="btn" disabled={!running || busy || job!.stopping} onClick={() => send("/api/run/stop", undefined, "Aborting the run · logged to audit")}>
+          <Icon id="i-x" /><span>{job?.stopping ? "Aborting…" : "Abort"}</span>
         </button>
       </div>
       {job && !job.worker_running && (
@@ -59,7 +59,7 @@ export function RunPanel({ status, toast, setStatus }: { status: Status | null; 
       <p className="small muted" style={{ margin: "8px 0 0" }}>
         {running ? `Running: ${what}. Started ${clock(job!.started_at!)}.`
           : job?.state === "queued" ? `Waiting: ${what}.`
-          : job ? `Last run: ${what} · ${outcome}${job.note && job.state === "failed" ? ` (${job.note})` : ""}.`
+          : job ? `Last run: ${what} · ${outcome}${job.note && (job.state === "failed" || job.state === "aborted") ? ` (${job.note})` : ""}.`
           : status?.state === "paused" ? "Paused: resume to queue a run."
           : "Sweeps stop after the batch; review the results before the next one. Login is done in a terminal: python check.py --login myplex-stag."}
         {status?.state === "running" && !running ? " Another check is running (terminal or cron); queued runs start after it." : ""}

@@ -287,7 +287,7 @@ def test_start_shows_progress_and_stop_ends_it(runner: TestClient) -> None:
     assert runner.post("/api/run/stop").json()["job"]["stopping"]
     t.join(20)
     job = runner.get("/api/status").json()["job"]
-    assert job["state"] == "cancelled" and job["stopped"] and not (config.RUNS / ".lock").exists()
+    assert job["state"] == "aborted" and job["stopped"] and not (config.RUNS / ".lock").exists()
     actions = [json.loads(x)["action"] for x in (config.RUNS / "audit.jsonl").read_text().splitlines()]
     assert actions == ["run-queue", "run-stop"]
 

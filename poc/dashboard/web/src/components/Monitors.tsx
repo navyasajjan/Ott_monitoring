@@ -1,109 +1,172 @@
 import { useState } from "react";
 import { sendJSON } from "../api/client";
 import type { Monitor, MonitorItem, MonitorOptions, MonitorRun, MonitorRunItem, Status } from "../api/types";
-import { RUN_STATE, STEP_STATUS } from "../constants/labels";
-import { useMonitorOptions, useMonitors } from "../hooks/useMonitors";
-import { ago, clock } from "../utils/format";
+import { STEP_STATUS } from "../constants/labels";
+import { runSelected, useMonitorOptions, useMonitors } from "../hooks/useMonitors";
+import { ago, dayTime } from "../utils/format";
 import { Badge } from "./Badge";
 import { Icon } from "./Icon";
+import { JobControl, runWord } from "./JobControl";
 import { LogPanel } from "./LogPanel";
-import { MonitorEditor } from "./MonitorEditor";
+import { DAYS, MonitorEditor, type Preset } from "./MonitorEditor";
 
 const ITEM_STATE: Record<string, [string, string, string]> = {
   ...STEP_STATUS, QUEUED: ["b-idle", "i-clock", "Waiting"], RUNNING: ["b-info", "i-play", "Running"],
-  CANCELLED: ["b-idle", "i-x", "Cancelled"], ERROR: ["b-warn", "i-alert", "Could not run"],
+  CANCELLED: ["b-idle", "i-x", "Cancelled"], ABORTED: ["b-warn", "i-x", "Aborted"], ERROR: ["b-warn", "i-alert", "Could not run"],
 };
 
 export const itemLabel = (it: MonitorItem, opts: MonitorOptions | null) =>
   it.kind === "check" ? `${it.target} · ${it.tests.length} test${it.tests.length === 1 ? "" : "s"}`
     : it.kind === "flow" ? `Flow: ${opts?.flows.find((f) => f.id === it.flow)?.name ?? `#${it.flow}`}` : `Catalogue: ${it.limit} titles`;
 
-const word = (s: string) => RUN_STATE[s] ?? RUN_STATE.error;
-
 const MON_STATE: Record<Monitor["state"], [string, string, string]> = {
   running: ["b-ok", "i-play", "Running"], paused: ["b-warn", "i-pause", "Paused"], stopped: ["b-idle", "i-minus", "Stopped"],
 };
-const how = (m: Monitor) => m.mode === "once" ? "Run once, by hand" : m.mode === "continuous" ? "Continuous"
-  : [m.live_every_min && `Live TV every ${m.live_every_min} min`, m.vod_every_min && `VOD every ${m.vod_every_min} min`].filter(Boolean).join(" · ");
+const dayList = (d: number[] = []) => d.length === 7 ? "every day" : d.join() === "0,1,2,3,4" ? "Mon–Fri" : d.map((i) => DAYS[i]).join(", ");
+/** How often, in words (D-72): every N minutes keeps separate Live TV and VOD frequencies. */
+const how = (m: Monitor) => {
+  if (m.mode === "once") return "Run by hand";
+  if (m.mode === "continuous") return "Continuous";
+  const s = m.schedule;
+  const tz = s?.tz ? ` (${s.tz})` : "";
+  if (!s || s.type === "interval") return [m.live_every_min && `Live TV every ${m.live_every_min} min`, m.vod_every_min && `VOD every ${m.vod_every_min} min`].filter(Boolean).join(" · ");
+  if (s.type === "once") return `Once on ${s.at?.replace("T", " ")}${tz}`;
+  return `${s.type === "daily" ? "Daily" : dayList(s.days)} at ${(s.times ?? []).join(", ")}${tz}`;
+};
+const testsOf = (m: Monitor, opts: MonitorOptions) => {
+  const ids = [...new Set(m.items.flatMap((i) => (i.kind === "check" ? i.tests : [])))];
+  const names = ids.map((id) => opts.tests.find((t) => t.id === id)?.name ?? id);
+  return names.length ? `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}` : "";
+};
 
-/** Overview (D-71): the project's monitors, each set up in full (environment, account, targets, tests, flows,
- * playback, Live TV / VOD frequency, alerts) and run once, scheduled or continuous, with Pause / Resume / Stop;
- * the run in progress and the latest runs. The API checks every rule again (pauses, minimum interval, environment). */
+/** Overview (D-64, D-71, D-72): pick test cases and flows with checkboxes, then Run now or Schedule; the run in
+ * progress with Abort; the schedules with Run now / Pause / Resume / Edit / Duplicate / Delete; the latest runs with
+ * Cancel / Abort. The API checks every rule again (pauses, minimum interval, environment, one run at a time). */
 export function Monitors({ project, status, toast }: { project: string; status: Status | null; toast: (m: string) => void }) {
   const { monitors, runs, reload } = useMonitors(project);
   const opts = useMonitorOptions(project);
   const [edit, setEdit] = useState<Monitor | "new" | null>(null);
+  const [preset, setPreset] = useState<Preset | undefined>();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
   const [archived, setArchived] = useState(false);
   if (!opts) return <div className="glass card">Loading…</div>;
-  const act = (url: string, body: unknown, ok: string) => sendJSON("POST", url, body).then(() => { toast(ok); reload(); }).catch((e: Error) => toast(e.message));
+  const act = (method: "POST" | "DELETE", url: string, body: unknown, ok: string) =>
+    (method === "DELETE" ? fetch(url, { method }).then((r) => { if (!r.ok) throw new Error(`refused (${r.status})`); }) : sendJSON("POST", url, body))
+      .then(() => { toast(ok); reload(); }).catch((e: Error) => toast(e.message));
   const list = (monitors ?? []).filter((m) => archived || !m.archived);
   const current = runs.find((r) => r.state === "running") ?? runs.find((r) => r.state === "queued");
   const blocked = status?.state === "paused" ? "All checks are paused (kill switch, top right)" : opts.paused ? "This project is paused (Project Settings)" : "";
   const envOf = (id: number | null) => opts.environments.find((e) => e.id === id)?.name;
   const accOf = (id: number | null) => opts.accounts.find((a) => a.id === id)?.label;
 
+  const choices = [...opts.tests.map((t) => ({ id: t.id, name: t.name, group: t.category })),
+    ...opts.flows.map((f) => ({ id: `flow:${f.id}`, name: f.name, group: "Test flows" }))];
+  const groups = [...new Set(choices.map((c) => c.group))];
+  const all = choices.length > 0 && picked.size === choices.length;
+  const flipPick = (id: string) => { const n = new Set(picked); if (n.has(id)) n.delete(id); else n.add(id); setPicked(n); };
+  const runNow = () => {
+    setBusy(true);
+    runSelected(project, [...picked]).then((rid) => toast(`Queued as monitor run #${rid}: it starts when the stream is free`))
+      .catch((e: Error) => toast(e.message)).finally(() => { setBusy(false); reload(); });
+  };
+  const schedule = () => {
+    setPreset({ tests: [...picked].filter((k) => !k.startsWith("flow:")), flows: [...picked].filter((k) => k.startsWith("flow:")).map((k) => Number(k.slice(5))) });
+    setEdit("new");
+  };
+
   return (
     <>
       <div className="glass card" style={{ marginBottom: 14 }}>
-        <h2>Monitors<span className="sub">{list.length} · one stream at a time · no retries on a platform</span>
+        <h2>Test cases and flows<span className="sub">{picked.size} of {choices.length} selected · on every target of the project</span>
           <span style={{ flex: 1 }} />
-          <label className="check small" style={{ marginRight: 10 }}><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Show archived</label>
-          <button className="btn btn-primary btn-sm" onClick={() => setEdit("new")}><Icon id="i-play" />New monitor</button></h2>
+          <label className="check small"><input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(choices.map((c) => c.id)))} />Select all</label></h2>
+        <div className="pick">{groups.map((g) => (
+          <fieldset key={g}><legend>{g}</legend>{choices.filter((c) => c.group === g).map((c) => (
+            <label key={c.id} className="check"><input type="checkbox" checked={picked.has(c.id)} onChange={() => flipPick(c.id)} />{c.name}</label>))}</fieldset>))}
+          {!opts.flows.length && <p className="small muted" style={{ margin: 0 }}>No published test flows yet.</p>}</div>
         {blocked && <p className="notice">{blocked}: nothing starts until it is resumed.</p>}
-        {monitors && !list.length && <p className="small muted" style={{ margin: 0 }}>No monitors yet. Create one, or run test cases straight from the Test Cases page.</p>}
+        <div className="run-bar">
+          <button className="btn btn-primary" disabled={busy || !!blocked || !picked.size} onClick={runNow}><Icon id="i-play" />Run now</button>
+          <button className="btn" disabled={busy || !picked.size} onClick={schedule} title="Choose when, where and how often, then save"><Icon id="i-clock" />Schedule…</button>
+          <span className="muted small">one stream at a time · no retries on a platform</span>
+        </div>
+      </div>
+
+      {current && <div className="glass card" style={{ marginBottom: 14 }}><LiveStrip run={current} status={status} opts={opts} toast={toast} /></div>}
+
+      <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>Schedules and monitors<span className="sub">{list.length}</span>
+          <span style={{ flex: 1 }} />
+          <label className="check small" style={{ marginRight: 10 }}><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Show deleted</label>
+          <button className="btn btn-sm" onClick={() => { setPreset(undefined); setEdit("new"); }}><Icon id="i-clock" />New</button></h2>
+        {monitors && !list.length && <p className="small muted" style={{ margin: 0 }}>Nothing scheduled yet. Pick test cases above and press Schedule.</p>}
         <div className="mon-list">{list.map((m) => {
           const st = MON_STATE[m.state];
           const waiting = runs.some((r) => r.monitor_id === m.id && (r.state === "queued" || r.state === "running"));
           const next = [m.next_live_at, m.next_vod_at].filter(Boolean).sort()[0];
-          const lw = m.last ? (RUN_STATE[m.last.state] ?? RUN_STATE.error) : null;
+          const lw = m.last ? runWord(m.last.state) : null;
+          const tests = testsOf(m, opts);
           return (
             <article key={m.id} className="mon glass-strong" aria-label={m.name}>
-              <div className="mon-top"><div><b>{m.name}</b>{m.archived && <span className="muted small"> · archived</span>}
+              <div className="mon-top"><div><b>{m.name}</b>{m.archived && <span className="muted small"> · deleted (history kept)</span>}
                 <div className="small muted">{how(m)}{m.window_s ? ` · ${m.window_s} s playback` : ""} · {m.alerts.slack ? `Slack after ${m.alerts.after}` : "no Slack"}</div>
                 <div className="small muted">{envOf(m.environment_id) ?? "any environment"} · {accOf(m.account_id) ?? "targets' own login"}</div></div>
                 <Badge c={st[0]} i={st[1]}>{st[2]}</Badge></div>
-              <div className="small mon-items">{m.items.slice(0, 4).map((it) => itemLabel(it, opts)).join(" → ")}{m.items.length > 4 ? ` → +${m.items.length - 4} more` : ""}</div>
+              <div className="small mon-items">{tests && <>Tests: {tests} · </>}{m.items.slice(0, 4).map((it) => itemLabel(it, opts)).join(" → ")}{m.items.length > 4 ? ` → +${m.items.length - 4} more` : ""}</div>
               <div className="small">{lw ? <>Last <Badge c={lw[0]} i={lw[1]}>{lw[2]}</Badge> <a href={`#monitorrun/${m.last!.id}`}>{ago(m.last!.ended_at ?? m.last!.started_at ?? m.last!.created_at)}</a></> : <span className="muted">Never run</span>}
-                {m.state === "running" && next ? <span className="muted"> · next {clock(next)}</span> : null}</div>
+                {m.mode !== "once" && <span className="muted"> · next {m.state === "running" && next ? dayTime(next) : m.state === "running" ? "none left" : "— (not running)"}</span>}</div>
               {!m.archived ? <div className="mon-actions">
                 <button className="btn btn-sm btn-primary" disabled={!!blocked || waiting} title={waiting ? "A run of it is waiting or running" : "Run every item once now"}
-                  onClick={() => act(`/api/monitors/${m.id}/run`, undefined, `${m.name}: queued`)}><Icon id="i-play" />Run once</button>
-                {m.mode !== "once" && m.state === "stopped" && <button className="btn btn-sm" disabled={!!blocked} onClick={() => act(`/api/monitors/${m.id}/state`, { state: "running" }, `${m.name}: started`)}><Icon id="i-clock" />{m.mode === "continuous" ? "Start continuous" : "Start schedule"}</button>}
-                {m.state === "running" && <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/state`, { state: "paused" }, `${m.name}: paused`)}><Icon id="i-pause" />Pause</button>}
-                {m.state === "paused" && <button className="btn btn-sm" disabled={!!blocked} onClick={() => act(`/api/monitors/${m.id}/state`, { state: "running" }, `${m.name}: resumed`)}><Icon id="i-play" />Resume</button>}
-                {m.state !== "stopped" && <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/state`, { state: "stopped" }, `${m.name}: stopped`)}><Icon id="i-x" />Stop</button>}
-                <button className="btn btn-sm" onClick={() => setEdit(m)}>Edit</button>
-                <button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/archive`, { archived: true }, `${m.name}: archived`)}>Archive</button>
-              </div> : <div className="mon-actions"><button className="btn btn-sm" onClick={() => act(`/api/monitors/${m.id}/archive`, { archived: false }, `${m.name}: restored`)}>Restore</button></div>}
+                  onClick={() => act("POST", `/api/monitors/${m.id}/run`, undefined, `${m.name}: queued`)}><Icon id="i-play" />Run now</button>
+                {m.mode !== "once" && m.state === "stopped" && <button className="btn btn-sm" disabled={!!blocked} onClick={() => act("POST", `/api/monitors/${m.id}/state`, { state: "running" }, `${m.name}: started`)}><Icon id="i-clock" />{m.mode === "continuous" ? "Start continuous" : "Start schedule"}</button>}
+                {m.state === "running" && <button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/state`, { state: "paused" }, `${m.name}: paused`)}><Icon id="i-pause" />Pause</button>}
+                {m.state === "paused" && <button className="btn btn-sm" disabled={!!blocked} onClick={() => act("POST", `/api/monitors/${m.id}/state`, { state: "running" }, `${m.name}: resumed`)}><Icon id="i-play" />Resume</button>}
+                {m.state !== "stopped" && <button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/state`, { state: "stopped" }, `${m.name}: stopped`)}><Icon id="i-minus" />Stop schedule</button>}
+                <button className="btn btn-sm" onClick={() => { setPreset(undefined); setEdit(m); }}>Edit</button>
+                <button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/duplicate`, undefined, `${m.name}: copied (paused)`)}>Duplicate</button>
+                <button className="btn btn-sm" onClick={() => window.confirm(`Delete "${m.name}"? It stops and its waiting run is cancelled. Past runs, results and evidence stay in Run History.`)
+                  && act("DELETE", `/api/monitors/${m.id}`, undefined, `${m.name}: deleted (history kept)`)}><Icon id="i-x" />Delete</button>
+              </div> : <div className="mon-actions"><button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/archive`, { archived: false }, `${m.name}: restored`)}>Restore</button></div>}
             </article>);
         })}</div>
       </div>
 
-      {current && <div className="glass card" style={{ marginBottom: 14 }}><LiveStrip run={current} status={status} opts={opts} /></div>}
-
       <div className="glass card" style={{ marginBottom: 14 }}>
         <h2>Recent runs<a className="sub" href="#monitorruns">all</a></h2>
-        {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No runs yet.</p> : runs.slice(0, 8).map((r) => (
-          <div key={r.id} className="sched-row">
-            <div><a href={`#monitorrun/${r.id}`}>{r.name}</a> <span className="small muted">#{r.id} · {ago(r.ended_at ?? r.started_at ?? r.created_at)}</span>
-              {r.results.note ? <div className="small muted">{r.results.note}</div> : null}</div>
-            <Badge c={word(r.state)[0]} i={word(r.state)[1]}>{word(r.state)[2]}</Badge>
-          </div>))}
+        {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No runs yet.</p> : runs.slice(0, 8).map((r) => {
+          const w = runWord(r.state, r.job_cancel);
+          return (
+            <div key={r.id} className="sched-row">
+              <div><a href={`#monitorrun/${r.id}`}>{r.name}</a> <span className="small muted">#{r.id} · {ago(r.ended_at ?? r.started_at ?? r.created_at)}</span>
+                {r.results.note ? <div className="small muted">{r.results.note}</div> : null}</div>
+              <Badge c={w[0]} i={w[1]}>{w[2]}</Badge>
+              <JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} toast={(t) => { toast(t); reload(); }} />
+            </div>);
+        })}
       </div>
-      {edit && <MonitorEditor project={project} opts={opts} mon={edit === "new" ? null : edit} onClose={() => setEdit(null)}
-        onSaved={(m) => { setEdit(null); toast(`Saved ${m.name}`); reload(); }} />}
+      {edit && <MonitorEditor project={project} opts={opts} mon={edit === "new" ? null : edit} preset={edit === "new" ? preset : undefined}
+        onClose={() => setEdit(null)} onSaved={(m) => {
+          const isNew = edit === "new";
+          setEdit(null);
+          if (isNew && m.mode !== "once") act("POST", `/api/monitors/${m.id}/state`, { state: "running" }, `Saved and started ${m.name}`);  // refused while paused: says why
+          else { toast(`Saved ${m.name}`); reload(); }
+        }} />}
     </>
   );
 }
 
-/** A monitor run: each item's state with links to its evidence (check) or steps (flow); the log while it plays. */
-export function LiveStrip({ run, status, opts }: { run: MonitorRun; status: Status | null; opts: MonitorOptions | null }) {
+/** A monitor run: each item's state with links to its evidence (check) or steps (flow); the log while it plays;
+ * Cancel while it waits, Abort while it runs (Aborting until the worker has closed the browser). */
+export function LiveStrip({ run, status, opts, toast }: { run: MonitorRun; status: Status | null; opts: MonitorOptions | null; toast?: (m: string) => void }) {
   const items: MonitorRunItem[] = run.results.items ?? (run.definition.items ?? []).map((item, i) => ({ n: i + 1, kind: item.kind, item, state: "QUEUED" }));
   const finished = items.filter((i) => !["QUEUED", "RUNNING"].includes(i.state)).length;
   const cur = status?.current;
+  const w = runWord(run.state, run.job_cancel);
   return (
     <div aria-live="polite">
-      <div className="mon-top"><b>{run.name}</b><Badge c={word(run.state)[0]} i={word(run.state)[1]}>{word(run.state)[2]}</Badge></div>
+      <div className="mon-top"><b>{run.name}</b><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+        <Badge c={w[0]} i={w[1]}>{w[2]}</Badge><JobControl job={run.job_id} state={run.state} aborting={run.job_cancel} toast={toast} /></span></div>
       <div className="progress" aria-label={`${finished} of ${items.length} done`}><i style={{ width: `${(100 * finished) / Math.max(1, items.length)}%` }} /></div>
       <ol className="strip-items">
         {items.map((r) => {
@@ -118,8 +181,27 @@ export function LiveStrip({ run, status, opts }: { run: MonitorRun; status: Stat
           );
         })}
       </ol>
+      {run.results.note && !["queued", "running"].includes(run.state) && <p className="small muted" style={{ margin: 0 }}>{run.results.note}</p>}
       {run.state === "running" && cur && <details><summary className="small">Show log</summary><LogPanel lines={(cur.log ?? []).slice(-15)} note={`${cur.target} · ${cur.elapsed_s} s`} /></details>}
       {run.state === "queued" && <p className="small muted" style={{ margin: 0 }}>Waiting for the worker (one stream at a time).</p>}
+    </div>
+  );
+}
+
+/** The project's runs waiting or playing, each with Cancel / Abort (D-72); nothing when none. On Test Cases and Test Flows. */
+export function ActiveRuns({ project, toast }: { project: string; toast: (m: string) => void }) {
+  const { runs, reload } = useMonitors(project);
+  const open = runs.filter((r) => r.state === "queued" || r.state === "running");
+  if (!open.length) return null;
+  return (
+    <div className="glass card" style={{ marginBottom: 14 }} aria-live="polite">
+      <h2>Running and waiting<span className="sub">{open.length} · one stream at a time</span></h2>
+      {open.map((r) => { const w = runWord(r.state, r.job_cancel); return (
+        <div key={r.id} className="sched-row">
+          <div><a href={`#monitorrun/${r.id}`}>{r.name}</a> <span className="small muted">#{r.id} · asked {ago(r.created_at)}</span></div>
+          <Badge c={w[0]} i={w[1]}>{w[2]}</Badge>
+          <JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} toast={(t) => { toast(t); reload(); }} />
+        </div>); })}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import type { Journey, Status } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
 import { LogPanel } from "../components/LogPanel";
+import { ActiveRuns } from "../components/Monitors";
 import { word } from "../components/TestCard";
 import { runSelected } from "../hooks/useMonitors";
 import { dayTime } from "../utils/format";
@@ -52,6 +53,7 @@ export function JourneyPage({ project, kind, id, status, toast }: { project: str
         <div className="stat"><div className="top">{kind === "flow" ? "Pass rate" : "No problem found"}</div><div className="v">{j.pass_rate == null ? "—" : `${j.pass_rate}%`}</div><span className="small muted">{j.history.length} runs</span></div>
       </div>
       {live && <p className="notice"><Icon id="i-play" /> Running now on {cur!.target} · {cur!.elapsed_s} s. Steps update when the run ends; the live log is in Execution Logs.</p>}
+      <ActiveRuns project={project} toast={toast} />
       <div className="tabs" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`btn btn-sm${tab === t ? " on" : ""}`} onClick={() => setTab(t)}>{t}</button>)}</div>
 
       {tab === "Overview" && <div className="glass card">

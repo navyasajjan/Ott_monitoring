@@ -125,7 +125,7 @@ def link_job(run_ids: list[int], job_id: int) -> None:
 
 def run(rid: int) -> dict[str, Any] | None:
     return db.connect().execute(
-        "SELECT r.*, f.name, f.project, j.state AS job_state FROM flow_runs r JOIN flows f ON f.id=r.flow_id "
+        "SELECT r.*, f.name, f.project, j.state AS job_state, j.cancel AS job_cancel FROM flow_runs r JOIN flows f ON f.id=r.flow_id "
         "LEFT JOIN jobs j ON j.id=r.job_id WHERE r.id=%s", (rid,)).fetchone()
 
 
@@ -139,7 +139,7 @@ def runs(fid: int | None = None, job_id: int | None = None, limit: int = 50) -> 
         where.append("r.job_id=%s")
         args.append(job_id)
     q = ("SELECT r.id, r.flow_id, r.version, r.trial, r.state, r.run_id, r.reasons, r.created_at, r.started_at, r.ended_at, "
-         "r.job_id, j.state AS job_state, f.name, r.definition->>'target' AS target FROM flow_runs r JOIN flows f ON f.id=r.flow_id "
+         "r.job_id, j.state AS job_state, j.cancel AS job_cancel, f.name, r.definition->>'target' AS target FROM flow_runs r JOIN flows f ON f.id=r.flow_id "
          "LEFT JOIN jobs j ON j.id=r.job_id" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY r.id DESC LIMIT %s")
     return db.connect().execute(q, (*args, limit)).fetchall()
 
@@ -152,7 +152,8 @@ def finish_run(rid: int, state: str, run_id: str | None, reasons: list[str], ste
                lines: list[str]) -> None:
     con = db.connect()
     with con.transaction():
-        con.execute("UPDATE flow_runs SET state=%s, run_id=%s, reasons=%s, ended_at=%s WHERE id=%s",
+        con.execute("UPDATE flow_runs SET state=%s, run_id=%s, reasons=%s, ended_at=%s WHERE id=%s "
+                    "AND state NOT IN ('aborted', 'cancelled')",  # never over a run stopped by hand or by a crash (D-72)
                     (state, run_id, Jsonb(reasons), _now(), rid))
         for s in steps:
             con.execute("INSERT INTO step_results (flow_run_id, n, step_id, action, status, start_s, end_s, expected, actual, "

@@ -114,9 +114,9 @@ def run_next() -> bool:
                 stop = jobqueue.cancel_wanted(job["id"])
             except DbError:  # database gone for a moment: let the check finish, it does not need the database
                 continue
-            if stop:
+            if stop:  # Aborting until the tree is gone and the lock is free, then aborted (D-72)
                 kill(proc)
-                jobqueue.finish(job["id"], "cancelled", proc.returncode, "stopped by hand")
+                jobqueue.finish(job["id"], "aborted", proc.returncode, "aborted by hand")
                 return True
         code = code or proc.returncode
     jobqueue.finish(job["id"], "done", code)
@@ -139,11 +139,12 @@ def schedule() -> None:
 def main() -> None:
     config.RUNS.mkdir(exist_ok=True)
     if n := jobqueue.lost():
-        print(f"{n} job(s) were cut off by the last worker stop: marked failed, not re-run", flush=True)
+        print(f"{n} job(s) were cut off by the last worker stop: marked aborted, not re-run", flush=True)
     print("worker ready: one job at a time", flush=True)
     while True:
         try:
             jobqueue.beat()
+            monitors.settle()  # no run stays Running or Waiting after its job ended (crash, stop, cancel)
             schedule()
             if not run_next():
                 time.sleep(POLL_S)

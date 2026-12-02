@@ -5,7 +5,10 @@ an interval is never under the project's approved minimum; nothing runs while pa
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Request
 from psycopg.types.json import Jsonb
@@ -30,6 +33,58 @@ class Item(BaseModel):
         return {"kind": self.kind, **{k: getattr(self, k) for k in keep}, "on_fail": self.on_fail}
 
 
+class Schedule(BaseModel):
+    """When a scheduled monitor runs (D-72). interval: the Live TV / VOD minutes; once: one date and time; daily: one
+    time every day; weekly: one time on the chosen days; custom: several times on the chosen days. days: 0 = Monday."""
+    type: Literal["interval", "once", "daily", "weekly", "custom"] = "interval"
+    tz: str = "Asia/Kolkata"
+    at: str | None = None
+    days: list[int] = Field(default_factory=list, max_length=7)
+    times: list[str] = Field(default_factory=list, max_length=24)
+
+    @field_validator("tz")
+    @classmethod
+    def _tz(cls, v: str) -> str:
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"unknown timezone {v!r}") from None
+        return v
+
+    def clean(self) -> dict[str, Any]:
+        """Only what this type uses; raises ValueError in plain words."""
+        if self.type == "interval":
+            return {"type": "interval"}
+        if self.type == "once":
+            try:
+                at = datetime.fromisoformat(self.at or "").replace(tzinfo=ZoneInfo(self.tz))
+            except ValueError:
+                raise ValueError("a one-time schedule needs a date and time") from None
+            if at <= datetime.now(ZoneInfo(self.tz)):
+                raise ValueError("the one-time date and time has already passed")
+            return {"type": "once", "tz": self.tz, "at": at.strftime("%Y-%m-%dT%H:%M")}
+        times = sorted(set(self.times))
+        if not times or any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in times):
+            raise ValueError("give at least one time as HH:MM")
+        if self.type in ("daily", "weekly") and len(times) != 1:
+            raise ValueError(f"a {self.type} schedule has one time; use Custom for several")
+        days = sorted(set(self.days))
+        if self.type != "daily" and (not days or any(not 0 <= d <= 6 for d in days)):
+            raise ValueError("pick at least one day")
+        return {"type": self.type, "tz": self.tz, "times": times, **({} if self.type == "daily" else {"days": days})}
+
+
+def gaps_ok(times: list[str], floor: int) -> str | None:
+    """Two times of one day closer than the project's minimum (also across midnight): the plain-word problem."""
+    mins = sorted(int(t[:2]) * 60 + int(t[3:]) for t in times)
+    if len(mins) < 2:
+        return None
+    for a, b in zip(mins, mins[1:] + [mins[0] + 1440]):
+        if b - a < floor:
+            return f"times {a // 60 % 24:02d}:{a % 60:02d} and {b // 60 % 24:02d}:{b % 60:02d} are under this project's minimum of {floor} min apart"
+    return None
+
+
 class Monitor(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     environment_id: int | None = None
@@ -40,6 +95,7 @@ class Monitor(BaseModel):
     window_s: int | None = Field(None, ge=5, le=600)
     alerts: dict[str, Any] = Field(default_factory=lambda: {"slack": False, "after": 2, "recovery": True})
     mode: Literal["once", "scheduled", "continuous"] = "once"
+    schedule: Schedule = Field(default_factory=Schedule)
     note: str = Field("", max_length=500)
 
     @field_validator("name")
@@ -92,8 +148,15 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
     for label, v in (("Live TV", body.live_every_min), ("Movies & episodes", body.vod_every_min)):
         if v is not None and v < floor:
             bad.append(f"{label} every {v} min is under this project's minimum of {floor} min")
-    if body.mode == "scheduled" and not (body.live_every_min or body.vod_every_min):
+    if body.mode == "scheduled" and body.schedule.type == "interval" and not (body.live_every_min or body.vod_every_min):
         bad.append("a scheduled monitor needs at least one interval")
+    if body.mode == "scheduled":
+        try:
+            sched = body.schedule.clean()
+            if why := gaps_ok(sched.get("times") or [], floor):
+                bad.append(why)
+        except ValueError as e:
+            bad.append(str(e))
     con = db.connect()
     env = con.execute("SELECT * FROM environments WHERE id=%s AND project=%s", (body.environment_id, project)).fetchone()         if body.environment_id else None
     acc = con.execute("SELECT * FROM test_accounts WHERE id=%s AND project=%s", (body.account_id, project)).fetchone()         if body.account_id else None
@@ -113,6 +176,11 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
     if bad:
         raise HTTPException(422, "; ".join(bad[:4]))
     return [it.clean() for it in body.items]
+
+
+def sched_of(body: Monitor) -> dict[str, Any] | None:
+    """The schedule to store: only for a scheduled monitor (check() has validated it)."""
+    return body.schedule.clean() if body.mode == "scheduled" else None
 
 
 def _get(mid: int) -> dict[str, Any]:
@@ -176,9 +244,9 @@ def api_monitor_create(project: str, body: Monitor, request: Request) -> dict[st
     now = monitors._now()
     mid = db.connect().execute(
         "INSERT INTO monitors (project, name, environment_id, account_id, items, live_every_min, vod_every_min, window_s, "
-        "alerts, mode, note, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        "alerts, mode, schedule, note, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
         (project, body.name, body.environment_id, body.account_id, Jsonb(items), body.live_every_min, body.vod_every_min,
-         body.window_s, Jsonb(body.alerts), body.mode, body.note, now, now)).fetchone()["id"]
+         body.window_s, Jsonb(body.alerts), body.mode, Jsonb(sched_of(body)), body.note, now, now)).fetchone()["id"]
     audit("monitor-create", request, monitor=mid, name=body.name)
     return _view(_get(mid), None)
 
@@ -189,11 +257,55 @@ def api_monitor_edit(mid: int, body: Monitor, request: Request) -> dict[str, Any
     items = check(m["project"], body)
     db.connect().execute(
         "UPDATE monitors SET name=%s, environment_id=%s, account_id=%s, items=%s, live_every_min=%s, vod_every_min=%s, "
-        "window_s=%s, alerts=%s, mode=%s, note=%s, updated_at=%s WHERE id=%s",
+        "window_s=%s, alerts=%s, mode=%s, schedule=%s, note=%s, updated_at=%s WHERE id=%s",
         (body.name, body.environment_id, body.account_id, Jsonb(items), body.live_every_min, body.vod_every_min,
-         body.window_s, Jsonb(body.alerts), body.mode, body.note, monitors._now(), mid))
+         body.window_s, Jsonb(body.alerts), body.mode, Jsonb(sched_of(body)), body.note, monitors._now(), mid))
+    if m["state"] == "running":  # new times or frequency take effect now; past runs are untouched (they keep a snapshot)
+        if body.mode == "once":
+            monitors.set_state(mid, "stopped")
+        else:
+            monitors.reslot(mid)
     audit("monitor-edit", request, monitor=mid, name=body.name)
     return _view(_get(mid), None)
+
+
+@router.post("/api/monitors/{mid}/duplicate")
+def api_monitor_duplicate(mid: int, request: Request) -> dict[str, Any]:
+    """A copy, paused (nothing runs until Resume), with no history of its own (D-72)."""
+    _get(mid)
+    new = monitors.duplicate(mid)
+    audit("monitor-duplicate", request, monitor=mid, copy=new)
+    return _view(_get(new), None)
+
+
+@router.delete("/api/monitors/{mid}")
+def api_monitor_delete(mid: int, request: Request) -> dict[str, Any]:
+    """Delete = stop and hide it. Its runs, results and evidence stay in Run History (D-72); Show archived brings it back."""
+    _get(mid)
+    monitors.set_state(mid, "stopped")
+    db.connect().execute("UPDATE monitors SET archived=true, updated_at=%s WHERE id=%s", (monitors._now(), mid))
+    audit("monitor-delete", request, monitor=mid)
+    return _view(_get(mid), None)
+
+
+class Preview(BaseModel):
+    schedule: Schedule
+
+
+@router.post("/api/projects/{project}/schedule-preview")
+def api_schedule_preview(project: str, body: Preview) -> dict[str, Any]:
+    """The next clock slots of a schedule, before it is saved; the problem in plain words if it is not valid."""
+    p = flowstore.project(project)
+    if not p:
+        raise HTTPException(404, "no such project")
+    try:
+        s = body.schedule.clean()
+    except ValueError as e:
+        return {"next": [], "problem": str(e)}
+    if s["type"] == "interval":
+        return {"next": [], "problem": None}
+    return {"next": [t.isoformat() for t in monitors.preview(s, p["min_interval_min"])],
+            "problem": gaps_ok(s.get("times") or [], p["min_interval_min"])}
 
 
 @router.post("/api/monitors/{mid}/run")

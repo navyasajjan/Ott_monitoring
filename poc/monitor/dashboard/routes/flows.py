@@ -95,10 +95,10 @@ def _view(f: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_view(r: dict[str, Any]) -> dict[str, Any]:
-    """A cancelled or lost job leaves its flow runs queued/running: show what happened to the job."""
-    st = r["state"]
-    if st in ("queued", "running") and r.get("job_state") in ("cancelled", "failed", "done"):
-        st = "cancelled" if r["job_state"] == "cancelled" else "error"
+    """Until monitors.settle() has stored it (worker loop, Cancel): what happened to the job, by the same rule (D-72)."""
+    st, js = r["state"], r.get("job_state")
+    if st in ("queued", "running") and js not in (None, "queued", "running"):
+        st = ("cancelled" if st == "queued" else "aborted") if js in ("cancelled", "aborted") else "error"
     return {**r, "state": st}
 
 

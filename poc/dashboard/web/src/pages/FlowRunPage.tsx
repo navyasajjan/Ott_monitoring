@@ -3,7 +3,8 @@ import { getJSON } from "../api/client";
 import type { FlowRunDetail, LogLine } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
-import { RUN_STATE, STEP_STATUS } from "../constants/labels";
+import { JobControl, runWord } from "../components/JobControl";
+import { STEP_STATUS } from "../constants/labels";
 import { useActions } from "../hooks/useProjects";
 import { dayTime } from "../utils/format";
 
@@ -39,7 +40,8 @@ export function FlowRunPage({ id }: { id: number }) {
         <div><h1 id="h-fr">{run.trial ? "Trial run" : "Run"} #{run.id} · {run.name} v{run.version}</h1>
           <p>Target <span className="mono">{run.definition.target}</span> · asked {dayTime(run.created_at)}
             {run.started_at && <> · started {dayTime(run.started_at)}</>}{run.ended_at && <> · ended {dayTime(run.ended_at)}</>}</p></div>
-        <div className="actions"><Badge c={RUN_STATE[run.state][0]} i={RUN_STATE[run.state][1]}>{RUN_STATE[run.state][2]}</Badge></div>
+        <div className="actions">{(() => { const w = runWord(run.state, run.job_cancel); return <Badge c={w[0]} i={w[1]}>{w[2]}</Badge>; })()}
+          <JobControl job={run.job_id} state={run.state} aborting={run.job_cancel} /></div>
       </div>
       {run.state === "queued" && <p className="notice">Waiting in the queue. The worker runs one check at a time (python worker.py must be running).</p>}
       {failed && (
@@ -55,6 +57,7 @@ export function FlowRunPage({ id }: { id: number }) {
         </div>
       )}
       {run.state === "error" && <p className="notice" role="alert">Could not run: {run.reasons?.join("; ") || "the job was stopped or the worker stopped"}.</p>}
+      {(run.state === "aborted" || run.state === "cancelled") && <p className="notice">{run.state === "aborted" ? "Aborted" : "Cancelled"}: {run.reasons?.join("; ") || "stopped by hand"}. Steps that finished, the log and evidence are kept.</p>}
 
       <div className="glass card">
         <h2>Steps<span className="sub">{run.steps.length ? `${run.steps.filter((s) => s.status === "PASSED").length} of ${run.steps.length} passed` : "no step ran yet"}</span></h2>
