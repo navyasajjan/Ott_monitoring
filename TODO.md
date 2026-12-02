@@ -19,8 +19,9 @@
 - [x] M3: Overview = tick test cases → Run now / Schedule (Live TV + VOD intervals), schedules, recent runs, live progress (D-64, simplified on request)
 - [x] M4: navigation; Test Cases vs Detection rules; Test Flows item; Monitor runs history; old links redirect; package / pipeline code removed (D-65)
 - [ ] inject.py full table after M2-M4 (rule 13: check.py `--tests` changed); paused today at your request, run before the push
-- [ ] M5: Logins & Test Accounts page
-- [ ] M6: App Discovery (read-only), editable Project Settings
+- [x] M5: Logins & Test Accounts page (D-66)
+- [ ] **User:** try Log in on aha from the Logins page once (window opens; you type the OTP)
+- [x] M6: App Discovery (read-only), minimum interval editable in Project Settings (D-67)
 - [ ] Drop old tables packages, executions, pipelines, pipeline_runs: only after migration + regression tests pass and you approve
 - [ ] ~~P4: onboarding wizard~~ folded into plan v2 (M5, M6)
 - [ ] Start the 48 h clean run (Docker/VM) alongside P1 (D-54)

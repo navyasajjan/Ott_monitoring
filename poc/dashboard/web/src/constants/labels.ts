@@ -23,6 +23,8 @@ export const NAV_MAIN: [string, string, [string, string][]][] = [
   ["flows", "Test Flows", [["flows", "Test Flows"], ["actions", "Action Library"]]],
   ["runs", "Run History", [["runs", "Runs"], ["monitorruns", "Monitor runs"], ["catalogue", "Catalogue sweep"]]],
   ["incidents", "Issues & Logs", []],
+  ["discovery", "App Discovery", []],
+  ["logins", "Logins & Test Accounts", []],
   ["settings", "Project Settings", []],
 ];
 /** Every routable page id and its main item. */

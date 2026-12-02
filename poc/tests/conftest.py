@@ -10,7 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 import pytest
 
-from monitor import db
+from monitor import config, db
 
 TEST_DB = "monitor_test"
 
@@ -33,6 +33,12 @@ def _test_url() -> str | None:
 URL = _test_url()
 # Postgres down or not set up: point at a closed port so nothing can reach the real database by mistake.
 os.environ["DATABASE_URL"] = URL or "postgresql://nobody@127.0.0.1:1/none"
+
+
+@pytest.fixture(autouse=True)
+def _own_kill_switch(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never read the real runs/PAUSE: a pause the user sets must not change test results."""
+    monkeypatch.setattr(config, "PAUSE_FILE", tmp_path / "own-PAUSE")
 
 
 @pytest.fixture(autouse=True)

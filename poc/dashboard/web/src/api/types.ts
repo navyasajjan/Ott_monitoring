@@ -86,7 +86,7 @@ export interface Status {
 
 export interface Job {
   id: number;
-  kind: "live" | "sweep" | "flow" | "monitor";
+  kind: "live" | "sweep" | "flow" | "monitor" | "login";
   limit: number;
   state: "queued" | "running" | "done" | "cancelled" | "failed";
   started_at: string | null;
@@ -131,7 +131,7 @@ export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS";  // PASS: a flow
 // ---------------------------------------------------------------- P1: projects, Action Library, test flows
 
 export interface Project {
-  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string;
+  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string; min_interval_min: number;
   targets: string[]; flows: number; published: number; last_run: string | null; runs_24h: number; failures_24h: number;
 }
 

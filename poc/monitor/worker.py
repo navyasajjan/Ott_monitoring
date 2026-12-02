@@ -33,6 +33,11 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
         if not flows:
             raise ValueError("nothing to run")
         return [[sys.executable, "flow.py", *[x for i in flows for x in ("--run", str(i))]]]
+    if kind == "login":  # a person types the OTP in the visible window; the job ends when they close it (D-40)
+        name = str(args["target"])
+        if name not in {t["name"] for t in config.load_targets()}:
+            raise ValueError(f"not in targets.yaml: {name}")
+        return [[sys.executable, "check.py", "--login", name]]
     if kind == "monitor":
         return [[sys.executable, "runmonitor.py", "--run", str(int(args["monitor_run"]))]]
     raise ValueError(f"unknown job kind {kind!r}")

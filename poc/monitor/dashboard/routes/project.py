@@ -1,0 +1,54 @@
+"""App Discovery (read-only) and Project Settings (plan v2 M6, D-67).
+
+App Discovery shows what the monitor knows about a project's app: pages, elements and player facts from
+app_map.yaml, each marked unverified when its line says so. Nothing is crawled (a crawler would be platform load
+and needs its own OK). Project Settings changes one thing: the project's minimum interval between scheduled runs,
+only with the platform team's OK (D-62), never under MIN_FLOOR, and logged to runs/audit.jsonl."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from monitor import config, db, flowstore
+from monitor.dashboard.services.readers import audit
+from monitor.playback import player_api
+from monitor.playback.browser import APP
+
+router = APIRouter()
+MIN_FLOOR = 5  # minutes: plan v2 §5; lower only with a new decision
+
+
+def unverified() -> set[str]:
+    """Keys whose line in app_map.yaml says 'unverified' (top level, nav or elements)."""
+    text = player_api.APP_MAP.read_text(encoding="utf-8") if player_api.APP_MAP.exists() else ""
+    return {m.group(1) for line in text.splitlines() if "unverified" in line.lower()
+            and (m := re.match(r"\s*([A-Za-z_][\w-]*)\s*:", line))}
+
+
+@router.get("/api/projects/{project}/app-map")
+def api_project_app_map(project: str) -> dict[str, Any]:
+    if not flowstore.project(project):
+        raise HTTPException(404, "no such project")
+    if not any(t.get("kind") == "page" and config.project_of(t) == project for t in config.load_targets()):
+        return {"pages": {}, "elements": {}, "facts": {}, "unverified": []}
+    facts = {k: v for k, v in APP.items() if isinstance(v, str) and k not in ("login_check_page",)}
+    return {"pages": APP.get("nav", {}), "elements": APP.get("elements", {}), "facts": facts, "unverified": sorted(unverified())}
+
+
+class Settings(BaseModel):
+    min_interval_min: int = Field(ge=MIN_FLOOR, le=1440)
+
+
+@router.put("/api/projects/{project}/settings")
+def api_project_settings(project: str, body: Settings, request: Request) -> dict[str, Any]:
+    """The project's minimum interval. Change it only with the platform team's OK (D-62); every change is audited."""
+    p = flowstore.project(project)
+    if not p:
+        raise HTTPException(404, "no such project")
+    db.connect().execute("UPDATE projects SET min_interval_min=%s WHERE id=%s", (body.min_interval_min, project))
+    audit("project-settings", request, project=project, min_interval_min=body.min_interval_min, was=p["min_interval_min"])
+    return flowstore.project(project) or {}

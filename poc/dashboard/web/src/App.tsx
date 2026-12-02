@@ -9,7 +9,9 @@ import { useHash } from "./hooks/useHash";
 import { useOverview } from "./hooks/useOverview";
 import { useProjectChoice, useProjects } from "./hooks/useProjects";
 import { useToast } from "./hooks/useToast";
+import { AccountsPage } from "./pages/AccountsPage";
 import { ActionsPage } from "./pages/ActionsPage";
+import { AppDiscoveryPage } from "./pages/AppDiscoveryPage";
 import { CataloguePage } from "./pages/CataloguePage";
 import { FlowBuilderPage } from "./pages/FlowBuilderPage";
 import { FlowDetailPage } from "./pages/FlowDetailPage";
@@ -25,7 +27,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { FlowsPage, TestCasesPage } from "./pages/TestCasesPage";
 import { clock } from "./utils/format";
 
-const NAV_ICON: Record<string, string> = { overview: "i-pulse", tests: "i-list", flows: "i-live", runs: "i-clock", incidents: "i-alert", settings: "i-target" };
+const NAV_ICON: Record<string, string> = { overview: "i-pulse", tests: "i-list", flows: "i-live", runs: "i-clock", incidents: "i-alert", discovery: "i-eye", logins: "i-lock", settings: "i-target" };
 
 export default function App() {
   const hash = useHash();
@@ -147,7 +149,9 @@ export default function App() {
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
               {view === "incidents" && pov && <IncidentsPage ov={pov} />}
               {view === "catalogue" && <CataloguePage />}
-              {view === "settings" && <SettingsPage project={current} targets={ov.targets} />}
+              {view === "discovery" && <AppDiscoveryPage project={project} />}
+              {view === "logins" && <AccountsPage project={project} toast={toast} />}
+              {view === "settings" && <SettingsPage project={current} targets={ov.targets} toast={toast} />}
               {view === "monitorruns" && <MonitorRunsPage project={project} />}
               {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}

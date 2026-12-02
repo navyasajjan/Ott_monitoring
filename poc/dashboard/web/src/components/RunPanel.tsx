@@ -5,7 +5,7 @@ import { LogPanel } from "./LogPanel";
 import { clock } from "../utils/format";
 
 const name = (kind: Job["kind"], limit: number, done?: number | null) =>
-  kind === "monitor" ? "Monitor run" : kind === "flow" ? "Test flow run" : kind === "live" ? "Live TV check"
+  kind === "monitor" ? "Monitor run" : kind === "login" ? "Login window" : kind === "flow" ? "Test flow run" : kind === "live" ? "Live TV check"
     : done == null ? `Catalogue sweep · ${limit} titles` : `Catalogue sweep · ${done} of ${limit} titles`;
 
 const ENDED: Record<string, string> = {
