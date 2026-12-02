@@ -20,7 +20,7 @@ from typing import Any
 from monitor import config, flowstore, monitors, pause, registry, state
 
 
-async def run_flow(fid: int, ver: int, job_id: int | None) -> dict[str, Any]:
+async def run_flow(fid: int, ver: int, job_id: int | None, session: str | None = None) -> dict[str, Any]:
     """Run one published flow version; returns the item result."""
     from playwright.async_api import async_playwright
 
@@ -36,6 +36,8 @@ async def run_flow(fid: int, ver: int, job_id: int | None) -> dict[str, Any]:
     if issues or not clean or not target:
         return {"kind": "flow", "id": fid, "version": ver, "name": name, "result": "error",
                 "note": "; ".join(i["message"] for i in issues)[:200] or "target missing"}
+    if session and config.needs_login(target):  # the monitor's test account (D-69)
+        target = {**target, "state": session}
     rid = flowstore.add_run(fid, ver, False, clean, flowstore.snapshot(target, APP))
     if job_id:
         flowstore.link_job([rid], job_id)
@@ -60,24 +62,49 @@ def check_result(tests: list[str], row: dict[str, Any] | None) -> dict[str, Any]
             "tests": registry.results_for(tests, codes), "not_selected": (res.get("stats") or {}).get("not_selected", [])}
 
 
+def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
+    """Why this target may not run under the run's environment and account (D-69); None if it may."""
+    if not target:
+        return "not in targets.yaml"
+    env = d.get("environment")
+    if env and env["state"] != "active":
+        return f"environment {env['name']} is {env['state']}"
+    if env and config.env_of(target) != env["name"]:
+        return f"{target['name']} is in environment {config.env_of(target)}, not {env['name']}"
+    acc = d.get("account")
+    if acc and config.needs_login(target):
+        if not monitors.safe_session(acc["session_file"]):
+            return f"test account {acc['label']} has no usable session file"
+        if not (config.ROOT / acc["session_file"]).exists():
+            return f"test account {acc['label']} is not logged in (Logins & Test Accounts)"
+    return None
+
+
+def session_of(d: dict[str, Any]) -> str | None:
+    return (d.get("account") or {}).get("session_file")
+
+
 async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) -> dict[str, Any]:
     if it["kind"] == "check":
         from monitor import runner
 
-        names = {t["name"] for t in config.load_targets()}
-        if it["target"] not in names:
-            return {"state": "ERROR", "note": f"{it['target']} is not in targets.yaml"}
+        target = next((t for t in config.load_targets() if t["name"] == it["target"]), None)
+        if why := where(target, d):
+            return {"state": "ERROR", "note": why}
         want = registry.codes_for(it.get("tests") or [])
         if not want:
             return {"state": "ERROR", "note": "no runnable test selected"}
         rows: list[dict[str, Any]] = []
-        await runner.main([it["target"]], bool((d.get("alerts") or {}).get("slack")), want, d.get("window_s"), rows)
+        await runner.main([it["target"]], bool((d.get("alerts") or {}).get("slack")), want, d.get("window_s"), rows, session_of(d))
         return check_result(it["tests"], rows[0] if rows else None)
     if it["kind"] == "flow":
         pub = flowstore.published(int(it["flow"]))
         if not pub:
             return {"state": "ERROR", "note": f"flow {it['flow']} has no published version"}
-        r = await run_flow(int(it["flow"]), pub["version"], job_id)
+        target = next((t for t in config.load_targets() if t["name"] == pub["definition"].get("target")), None)
+        if why := where(target, d):
+            return {"state": "ERROR", "note": why}
+        r = await run_flow(int(it["flow"]), pub["version"], job_id, session_of(d))
         return {"state": {"passed": "PASSED", "failed": "FAILED"}.get(r["result"], "ERROR"), "name": r["name"],
                 "flow_run": r.get("flow_run"), "note": r.get("note", "")}
     if it["kind"] == "sweep":

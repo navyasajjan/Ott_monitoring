@@ -12,7 +12,7 @@ import asyncio
 import json
 import sys
 
-from monitor import config, flowstore, pause, state
+from monitor import config, flowstore, monitors, pause, state
 
 
 async def run_one(pw: object, rid: int) -> bool:
@@ -34,6 +34,9 @@ async def run_one(pw: object, rid: int) -> bool:
         print(f"flow run {rid}: not run: {why}")
         flowstore.finish_run(rid, "error", None, [f"NOT_RUN: {why}"[:200]], [], [])
         return False
+    chosen = ((r.get("snapshot") or {}).get("target") or {}).get("state")
+    if chosen and chosen != target.get("state") and monitors.safe_session(chosen):  # the monitor's test account (D-69)
+        target = {**target, "state": chosen}
     flowstore.start_run(rid)
     lines: list[str] = []
     print(f"flow run {rid}: {r['name']} v{r['version']} on {target['name']}", flush=True)

@@ -32,6 +32,11 @@ def needs_login(target: dict[str, Any]) -> bool:
     return target.get("auth", "none" if target.get("kind") in TEST_KINDS else "required") == "required"
 
 
+def env_of(target: dict[str, Any]) -> str:
+    """The environment a target belongs to (D-69): its `env:`, else `public` for test and lab streams."""
+    return target.get("env") or ("public" if target.get("source") in ("test", "lab") else "default")
+
+
 def project_of(target: dict[str, Any]) -> str:
     """The dashboard project a target belongs to (P1): its `project:`, else test-streams for public test and
     lab streams, else its own name."""

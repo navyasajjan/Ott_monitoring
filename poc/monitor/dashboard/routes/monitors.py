@@ -95,12 +95,21 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
     if body.mode == "scheduled" and not (body.live_every_min or body.vod_every_min):
         bad.append("a scheduled monitor needs at least one interval")
     con = db.connect()
-    if body.environment_id and not con.execute("SELECT 1 FROM environments WHERE id=%s AND project=%s",
-                                               (body.environment_id, project)).fetchone():
+    env = con.execute("SELECT * FROM environments WHERE id=%s AND project=%s", (body.environment_id, project)).fetchone()         if body.environment_id else None
+    acc = con.execute("SELECT * FROM test_accounts WHERE id=%s AND project=%s", (body.account_id, project)).fetchone()         if body.account_id else None
+    if body.environment_id and not env:
         bad.append("environment is not in this project")
-    if body.account_id and not con.execute("SELECT 1 FROM test_accounts WHERE id=%s AND project=%s",
-                                           (body.account_id, project)).fetchone():
+    if env and env["state"] != "active":
+        bad.append(f"environment {env['name']} is {env['state']}: nothing runs there")
+    if env:  # D-69: every target (checks and flows) must be in the chosen environment
+        tgt = {t["name"]: t for t in config.load_targets()}
+        names = [it.target for it in body.items if it.kind == "check"] +                 [((flowstore.published(it.flow) or {}).get("definition") or {}).get("target") for it in body.items if it.kind == "flow"]
+        if off := sorted({n for n in names if n in tgt and config.env_of(tgt[n]) != env["name"]}):
+            bad.append(f"not in environment {env['name']}: {off}")
+    if body.account_id and not acc:
         bad.append("test account is not in this project")
+    if acc and env and acc["environment_id"] not in (None, env["id"]):
+        bad.append(f"test account {acc['label']} belongs to another environment")
     if bad:
         raise HTTPException(422, "; ".join(bad[:4]))
     return [it.clean() for it in body.items]
@@ -152,7 +161,8 @@ def api_monitor_options(project: str) -> dict[str, Any]:
         "min_interval_min": p["min_interval_min"], "paused": p["paused"],
         "environments": con.execute("SELECT id, name, state FROM environments WHERE project=%s ORDER BY id", (project,)).fetchall(),
         "accounts": con.execute("SELECT id, label, environment_id FROM test_accounts WHERE project=%s ORDER BY id", (project,)).fetchall(),
-        "targets": [{"id": t["name"], "live": bool(t.get("live")), "source": t.get("source", "test"), "window_s": t.get("window_s")}
+        "targets": [{"id": t["name"], "live": bool(t.get("live")), "source": t.get("source", "test"), "window_s": t.get("window_s"),
+                     "env": config.env_of(t), "login": config.needs_login(t)}
                     for t in config.load_targets() if config.project_of(t) == project],
         "tests": [{k: t[k] for k in ("id", "name", "category", "status")} for t in registry.TESTS if t["status"] in registry.RUNNABLE],
         "flows": [{"id": f["id"], "name": f["name"]} for f in flowstore.all_flows()

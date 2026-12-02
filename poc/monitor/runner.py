@@ -12,7 +12,7 @@ from monitor.playback import browser
 
 
 async def main(names: list[str] | None, alert: bool, want: set[str] | None = None, window_s: int | None = None,
-               results: list[dict[str, Any]] | None = None) -> int:
+               results: list[dict[str, Any]] | None = None, session: str | None = None) -> int:
     """Check targets one by one. Returns the number of failing targets. A monitor (D-62) passes the result codes
     of its selected tests (`want`), its playback length and a list that receives one row per checked target."""
     from playwright.async_api import async_playwright
@@ -29,6 +29,8 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
             print(f"{t['name']} ...")
             if window_s:
                 t = {**t, "window_s": window_s}
+            if session and config.needs_login(t):  # the monitor's test account (D-69): its session, not the target's
+                t = {**t, "state": session}
             try:
                 v, out = await browser.check_target(pw, t, want)
             except Exception as e:  # monitor-side crash: report, never count as a channel failure

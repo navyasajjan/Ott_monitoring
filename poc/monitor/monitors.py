@@ -10,6 +10,7 @@ the kill switch (runs/PAUSE) holds every job."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import PurePosixPath
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -68,10 +69,26 @@ def interval_min(m: dict[str, Any], grp: str, floor: int) -> int | None:
     return max(every, floor) if every else None
 
 
-def enqueue(m: dict[str, Any], items: list[dict[str, Any]], by: str, grp: str = "all") -> int:
-    """One monitor run as one job. The run keeps exactly what was asked (snapshot)."""
+def context(m: dict[str, Any]) -> dict[str, Any]:
+    """The monitor's environment and test account as the run will use them (D-69): names and the session file name
+    only, never its contents."""
     con = db.connect()
-    definition = {"items": items, "group": grp, "window_s": m["window_s"], "alerts": m["alerts"]}
+    env = con.execute("SELECT name, state FROM environments WHERE id=%s", (m["environment_id"],)).fetchone()         if m.get("environment_id") else None
+    acc = con.execute("SELECT label, session_file FROM test_accounts WHERE id=%s", (m["account_id"],)).fetchone()         if m.get("account_id") else None
+    return {"environment": env, "account": acc}
+
+
+def safe_session(name: str | None) -> bool:
+    """A session file the run may use: a plain file under secrets/ (never a path outside it)."""
+    parts = PurePosixPath(str(name or "").replace("\\", "/")).parts
+    return len(parts) == 2 and parts[0] == "secrets" and parts[1] not in ("", ".", "..")
+
+
+def enqueue(m: dict[str, Any], items: list[dict[str, Any]], by: str, grp: str = "all") -> int:
+    """One monitor run as one job. The run keeps exactly what was asked (snapshot), including its environment and
+    test account (D-69)."""
+    con = db.connect()
+    definition = {"items": items, "group": grp, "window_s": m["window_s"], "alerts": m["alerts"], **context(m)}
     with con.transaction():
         rid = con.execute("INSERT INTO monitor_runs (monitor_id, definition, created_at) VALUES (%s,%s,%s) RETURNING id",
                           (m["id"], Jsonb(definition), _now())).fetchone()["id"]

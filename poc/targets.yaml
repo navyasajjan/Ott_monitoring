@@ -47,6 +47,7 @@ targets:
   # play_selector: a key from app_map.yaml (selectors live only there) or a raw selector.
   - name: myplex-stag          # aha staging, the only live channel in the catalogue (Tv9 Telugu)
     project: aha                # dashboard project (P1); test/lab streams belong to test-streams
+    env: staging                # the project's environment (Project Settings); test/lab streams are `public` (D-69)
     title: Tv9 Telugu (aha staging)   # shown on the dashboard
     expected: {title: Tv9 Telugu}     # TC-D1: the player's title bar must show this (PRD-15)
     kind: page
@@ -60,6 +61,7 @@ targets:
   # the allowlist is confirmed working (via Kondal).
   # - name: manorama
   #   project: manorama
+  #   env: production
   #   kind: page
   #   login_url: https://id.manoramaonline.com/login
   #   url: https://id.manoramaonline.com/login

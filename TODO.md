@@ -22,7 +22,7 @@
 - [ ] **User:** OK to lift the global kill switch for test-stream verification (aha stays paused)
 - [ ] Cards for Test Cases / Test Flows with real pass rate, journey page with 6 tabs (plan 2026-12-02 part C)
 - [ ] Overview full monitor setup: environment, account, targets, tests, flows, playback, Live TV / VOD, alerts, run once / schedule / continuous (part D)
-- [ ] Environment and test account change what actually runs (part B)
+- [x] Environment and test account change what actually runs (D-69)
 - [ ] inject.py full table after M2-M4 (rule 13: check.py `--tests` changed); paused today at your request, run before the push
 - [x] M5: Logins & Test Accounts page (D-66)
 - [ ] **User:** try Log in on aha from the Logins page once (window opens; you type the OTP)
