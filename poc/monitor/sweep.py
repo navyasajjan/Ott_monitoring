@@ -137,8 +137,10 @@ def report(rows: list[dict[str, Any]], total: int, checked: int) -> str:
     return "\n".join(lines)
 
 
-async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any]) -> tuple[rules.Verdict, Path | None, bool]:
-    """Play one item with check.check_once; also notice the 'not released' dialog while it runs."""
+async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any], want: set[str] | None = None, live: bool = False,
+                     window_s: int = WINDOW_S, prefix: str = "sweep") -> tuple[rules.Verdict, Path | None, bool]:
+    """Play one item with check.check_once; also notice the 'not released' dialog while it runs. A monitor's title
+    item (D-75) passes its selected tests' codes (`want`), live for a channel, its playback length and prefix "title"."""
     seen: list[bool] = []
     tasks: list[asyncio.Task[None]] = []
 
@@ -154,14 +156,14 @@ async def check_item(pw: Any, base: dict[str, Any], item: dict[str, Any]) -> tup
                 pass
         tasks.append(asyncio.create_task(wait()))
 
-    target = {**base, "name": f"sweep-{item['id']}", "url": urljoin(base["login_url"], item["path"]),
-              "live": False, "window_s": WINDOW_S, "play_selector": PLAY,
+    target = {**base, "name": f"{prefix}-{item['id']}", "url": urljoin(base["login_url"], item["path"]),
+              "live": live, "window_s": window_s, "play_selector": PLAY,
               "expected": {"title": item["title"]}}  # TC-D1
     try:
-        v, out = await browser.check_once(pw, target, watch)
+        v, out = await browser.check_once(pw, target, watch, want=want)
     except Exception as e:  # monitor-side crash (e.g. no play button): never an item verdict on its own
         v = rules.Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"])
-        out = max(config.RUNS.glob(f"*_sweep-{item['id']}"), default=None)  # check_once logged the error there
+        out = max(config.RUNS.glob(f"*_{prefix}-{item['id']}"), default=None)  # check_once logged the error there
         if out:
             shutil.rmtree(out / "pwvideo", ignore_errors=True)
     for t in tasks:

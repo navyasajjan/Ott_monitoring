@@ -36,7 +36,11 @@ export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
   NOT_AVAILABLE: ["b-idle", "i-clock", "Not available"], ERROR: ["b-warn", "i-alert", "Monitor error"],
 };
 
-export const TYPE_NAME: Record<string, string> = { movie: "Movie", tvEpisode: "Episode", trailer: "Trailer", shortVideo: "Short" };
+export const TYPE_NAME: Record<string, string> = {
+  movie: "Movie", tvEpisode: "Episode", trailer: "Trailer", shortVideo: "Short", live: "Live TV", tvSeries: "Series", tvSeason: "Season",
+  microDrama: "Micro drama", microSeries: "Micro series", microSeason: "Micro season", promotion: "Collection", story: "Story",
+  any: "Any type", series: "Series", episode: "Episode",  // a searched name's type hint (D-76)
+};
 
 export const PAGE = 50;
 
@@ -48,7 +52,7 @@ export const TEST_STATUS: Record<TestStatus, [string, string, string]> = {
 /** A test's result in a run: FAIL = its code was raised; CLEAR = not raised (not proof of a pass). */
 export const TEST_RESULT: Record<TestResult, [string, string, string]> = {
   FAIL: ["b-bad", "i-x", "Failed"], CLEAR: ["b-ok", "i-check", "No problem found"], NOT_RUN: ["b-idle", "i-minus", "Not run"],
-  PASS: ["b-ok", "i-check", "Passed"],
+  PASS: ["b-ok", "i-check", "Passed"], NOT_APPLICABLE: ["b-idle", "i-minus", "Not applicable"],
 };
 
 /** Step and flow-run states (ui.md §10): a step after a failure is Blocked, never Failed. */

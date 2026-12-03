@@ -74,7 +74,7 @@ Internal access is a realistic later ask: player telemetry (PRD-08 Phase 2), int
 
 | | POC (about 1 week) | Production (about 4 weeks after approval) |
 |---|---|---|
-| Content | Synthetic fault lab + public test streams (incl. 1 Widevine DRM stream), then 3–5 approved channels | All live channels, live sports, movie catalog, app pages |
+| Content | Synthetic fault lab + public test streams (incl. 1 Widevine DRM stream), then 3–5 approved channels; a monitor can also take typed channel, movie, series and episode names, find each through the app's search like a viewer (never a direct URL, never just the first result) and play it, at most 50 per monitor, each searched and checked again every round (D-76; the catalogue picker of D-75 is kept for saved monitors) | All live channels, live sports, movie catalog, app pages |
 | Account | None at first; then the Tech Ops monitoring account | Same account, automatic login (PRD-11) |
 | Checks | Start, buffering, frozen, black, silence, live stuck | + audio language, subtitles, wrong content, login/paywall, catalog, app health |
 | Schedule | saved monitors (D-62/D-63/D-72): every N minutes (Live TV and VOD each have their own interval, 15 min today), one time, daily, weekly or custom days and times in a timezone; never under the project's approved minimum, a missed slot runs once (no bursts); any run can be cancelled or aborted on its own; **one playback at a time, no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |

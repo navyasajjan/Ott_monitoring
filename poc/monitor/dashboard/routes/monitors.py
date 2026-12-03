@@ -1,7 +1,9 @@
 """Monitors from the Overview (plan v2 M3, D-64): list, create, edit, run once, start / pause / stop, archive,
 and their runs with per-item progress. The safety rules are checked here, never only in the UI:
 targets come from targets.yaml and must belong to the project; a catalogue batch is 1 to 200 titles (Safety 5);
-an interval is never under the project's approved minimum; nothing runs while paused or on an inactive project."""
+an interval is never under the project's approved minimum; nothing runs while paused or on an inactive project;
+catalogue titles (D-75) must be playable titles of the project's catalogue; searched names (D-76) need a page target
+of the project and a known language; titles and names together at most titles.MAX_TITLES per monitor."""
 
 from __future__ import annotations
 
@@ -14,22 +16,29 @@ from fastapi import APIRouter, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from monitor import config, db, flowstore, jobqueue, monitors, registry
+from monitor import config, db, flowstore, jobqueue, monitors, registry, search, titles
 from monitor.dashboard.services.readers import audit, status
 
 router = APIRouter()
 
 
 class Item(BaseModel):
-    kind: Literal["check", "flow", "sweep"]
+    kind: Literal["check", "flow", "search", "title", "sweep"]
     target: str | None = None
+    id: str | None = Field(None, max_length=40)  # a catalogue title's stable id (D-75)
+    name: str | None = Field(None, max_length=120)  # a searched name (D-76) and its optional hints
+    type: Literal["any", "live", "movie", "series", "episode"] = "any"
+    language: str | None = Field(None, max_length=20)
+    season: int | None = Field(None, ge=1, le=99)
+    episode: int | None = Field(None, ge=1, le=9999)
     tests: list[str] = Field(default_factory=list)
     flow: int | None = None
     limit: int | None = None
     on_fail: Literal["stop", "continue"] = "continue"
 
     def clean(self) -> dict[str, Any]:
-        keep = {"check": ("target", "tests"), "flow": ("flow",), "sweep": ("limit",)}[self.kind]
+        keep = {"check": ("target", "tests"), "flow": ("flow",), "title": ("id", "tests"), "sweep": ("limit",),
+                "search": ("target", "name", "type", "language", "season", "episode", "tests")}[self.kind]
         return {"kind": self.kind, **{k: getattr(self, k) for k in keep}, "on_fail": self.on_fail}
 
 
@@ -130,8 +139,47 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
     mine = {t["name"] for t in config.load_targets() if config.project_of(t) == project}
     known = registry.by_id()
     flows = {f["id"]: f for f in flowstore.all_flows() if f["project"] == project and not f["archived"]}
+    cat = titles.by_id(project)
     bad: list[str] = []
+    seen: set[str] = set()
+    keep: list[Item] = []
+    pages = {t["name"] for t in config.load_targets() if config.project_of(t) == project and t["kind"] == "page"}
     for n, it in enumerate(body.items, 1):
+        if it.kind == "search":
+            it.name = " ".join((it.name or "").split())
+            if it.language and not search.lang_name(it.language):
+                bad.append(f"item {n}: unknown language {it.language!r} (one of {', '.join(sorted(search.LANGS.values()))})")
+            it.language = search.lang_name(it.language) if it.language else None
+            k = search.key(it.model_dump())
+            if k in seen:  # the same name and hints typed twice: searched once
+                continue
+            seen.add(k)
+            if not it.name:
+                bad.append(f"item {n}: the name is empty")
+            elif it.target not in pages:
+                bad.append(f"item {n}: {it.target} is not a platform target of {project} (search needs the app's own pages)")
+            elif not it.tests:
+                bad.append(f"item {n}: pick at least one test")
+            elif off := [t for t in it.tests if t not in known or known[t]["status"] not in registry.RUNNABLE]:
+                bad.append(f"item {n}: not runnable {off}")
+            elif not registry.codes_for(it.tests, {"live": True, "any": None}.get(it.type, False)):
+                bad.append(f"item {n}: none of the chosen tests apply to {it.name} ({'Live TV' if it.type == 'live' else 'VOD'})")
+        if it.kind == "title":
+            if it.id in seen:  # picked twice (a series and one of its episodes): checked once
+                continue
+            seen.add(str(it.id))
+            r = cat.get(str(it.id))
+            if not r:
+                bad.append(f"item {n}: {it.id} is not a title in {project}'s catalogue")
+            elif not r["playable"]:
+                bad.append(f"item {n}: {r['title']} is {r['why']}")
+            elif not it.tests:
+                bad.append(f"item {n}: pick at least one test")
+            elif off := [t for t in it.tests if t not in known or known[t]["status"] not in registry.RUNNABLE]:
+                bad.append(f"item {n}: not runnable {off}")
+            elif not registry.codes_for(it.tests, r["type"] == "live"):
+                bad.append(f"item {n}: none of the chosen tests apply to {r['title']} ({'Live TV' if r['type'] == 'live' else 'VOD'})")
+        keep.append(it)
         if it.kind == "check":
             if it.target not in mine:
                 bad.append(f"item {n}: {it.target} is not a target of {project}")
@@ -142,8 +190,10 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
         elif it.kind == "flow":
             if it.flow not in flows or not flowstore.published(it.flow):
                 bad.append(f"item {n}: flow {it.flow} is not a published flow of {project}")
-        elif not (it.limit and 1 <= it.limit <= 200):  # CLAUDE.md Safety 5
+        elif it.kind == "sweep" and not (it.limit and 1 <= it.limit <= 200):  # CLAUDE.md Safety 5
             bad.append(f"item {n}: a catalogue batch is 1 to 200 titles")
+    if len(seen) > titles.MAX_TITLES:
+        bad.append(f"{len(seen)} titles and names: at most {titles.MAX_TITLES} per monitor (one stream at a time)")
     floor = p["min_interval_min"]
     for label, v in (("Live TV", body.live_every_min), ("Movies & episodes", body.vod_every_min)):
         if v is not None and v < floor:
@@ -166,7 +216,9 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
         bad.append(f"environment {env['name']} is {env['state']}: nothing runs there")
     if env:  # D-69: every target (checks and flows) must be in the chosen environment
         tgt = {t["name"]: t for t in config.load_targets()}
-        names = [it.target for it in body.items if it.kind == "check"] +                 [((flowstore.published(it.flow) or {}).get("definition") or {}).get("target") for it in body.items if it.kind == "flow"]
+        names = [it.target for it in body.items if it.kind in ("check", "search")] +                 [((flowstore.published(it.flow) or {}).get("definition") or {}).get("target") for it in body.items if it.kind == "flow"]
+        if any(it.kind == "title" for it in body.items) and (src := titles.source(project)):
+            names.append(src[0]["name"])
         if off := sorted({n for n in names if n in tgt and config.env_of(tgt[n]) != env["name"]}):
             bad.append(f"not in environment {env['name']}: {off}")
     if body.account_id and not acc:
@@ -175,7 +227,7 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
         bad.append(f"test account {acc['label']} belongs to another environment")
     if bad:
         raise HTTPException(422, "; ".join(bad[:4]))
-    return [it.clean() for it in body.items]
+    return [it.clean() for it in keep]
 
 
 def sched_of(body: Monitor) -> dict[str, Any] | None:
@@ -224,6 +276,8 @@ def api_monitor_options(project: str) -> dict[str, Any]:
     p = flowstore.project(project)
     if not p:
         raise HTTPException(404, "no such project")
+    from monitor import sweep
+
     con = db.connect()
     return {
         "min_interval_min": p["min_interval_min"], "paused": p["paused"],
@@ -232,10 +286,87 @@ def api_monitor_options(project: str) -> dict[str, Any]:
         "targets": [{"id": t["name"], "live": bool(t.get("live")), "source": t.get("source", "test"), "window_s": t.get("window_s"),
                      "env": config.env_of(t), "login": config.needs_login(t)}
                     for t in config.load_targets() if config.project_of(t) == project],
-        "tests": [{k: t[k] for k in ("id", "name", "category", "status")} for t in registry.TESTS if t["status"] in registry.RUNNABLE],
+        "tests": [{k: t[k] for k in ("id", "name", "category", "status", "only")} for t in registry.TESTS if t["status"] in registry.RUNNABLE],
         "flows": [{"id": f["id"], "name": f["name"]} for f in flowstore.all_flows()
                   if f["project"] == project and not f["archived"] and f["published"]],
+        "titles": _timing(project),
+        "search": {"max": titles.MAX_TITLES, "overhead_s": search.OVERHEAD_S, "vod_s": sweep.WINDOW_S,
+                   "languages": sorted(search.LANGS.values()), "stages": search.STAGES,
+                   "targets": [{"id": t["name"], "env": config.env_of(t), "live_s": t.get("window_s") or 25}
+                               for t in config.load_targets() if config.project_of(t) == project and t["kind"] == "page"]},
     }
+
+
+def _timing(project: str) -> dict[str, Any] | None:
+    """What the title picker needs besides the list (D-75): the limit and the seconds per title for the estimate."""
+    src = titles.source(project)
+    if not src:
+        return None
+    from monitor import sweep
+
+    return {"max": titles.MAX_TITLES, "overhead_s": titles.OVERHEAD_S, "vod_s": sweep.WINDOW_S, "live_s": src[0].get("window_s") or 25}
+
+
+@router.get("/api/projects/{project}/content")
+def api_content(project: str) -> dict[str, Any]:
+    """Every discovered title of the project (D-75), its series / season groups and when it was discovered."""
+    if not flowstore.project(project):
+        raise HTTPException(404, "no such project")
+    c = titles.load(project)
+    keys = ("id", "title", "type", "playable", "why", "series", "season", "inferred")
+    return {"discovered_at": c["discovered_at"], "file": c["file"], "items": [{k: r[k] for k in keys} for r in c["items"]],
+            "groups": titles.members(c["items"])}
+
+
+def _missing(project: str) -> list[dict[str, Any]]:
+    """Monitors of this project whose saved titles are no longer in the catalogue (they would be ERROR when run)."""
+    cat = titles.by_id(project)
+    out = []
+    for m in monitors.all_monitors(project):
+        gone = [i["id"] for i in m["items"] if i["kind"] == "title" and i["id"] not in cat]
+        if gone and not m["archived"]:
+            out.append({"monitor": m["id"], "name": m["name"], "ids": gone})
+    return out
+
+
+@router.post("/api/projects/{project}/content/reload")
+def api_content_reload(project: str, request: Request) -> dict[str, Any]:
+    """Read the catalogue file again (after a new discovery replaced it) and say which saved titles are gone.
+    Discovering from the platform itself is a separate, approved browse run; this never calls the platform."""
+    if not flowstore.project(project):
+        raise HTTPException(404, "no such project")
+    titles._cache.clear()
+    c = titles.load(project)
+    audit("content-reload", request, project=project, titles=len(c["items"]))
+    return {"discovered_at": c["discovered_at"], "count": len(c["items"]), "missing": _missing(project)}
+
+
+@router.get("/api/monitors/{mid}/titles")
+def api_monitor_titles(mid: int, limit: int = 10) -> list[dict[str, Any]]:
+    """Each title (D-75) or searched name (D-76) of the monitor with its own history: the last `limit` results, newest
+    first, with each test's result, the stage that failed, what search picked, reason and evidence folder."""
+    m = _get(mid)
+    cat = titles.by_id(m["project"])
+
+    def ident(i: dict[str, Any]) -> str:
+        return search.key(i) if i["kind"] == "search" else str(i["id"])
+    hist: dict[str, list[dict[str, Any]]] = {}
+    for r in monitors.runs(mid, 200):
+        for it in (r["results"] or {}).get("items") or []:
+            if it.get("kind") in ("title", "search") and it["state"] not in ("QUEUED", "RUNNING"):
+                h = hist.setdefault(ident(it["item"]), [])
+                if len(h) < min(limit, 50):
+                    h.append({"run": r["id"], "at": r["started_at"], "state": it["state"], "note": it.get("note", ""),
+                              "tests": it.get("tests") or {}, "run_id": it.get("run_id"), "stage": it.get("stage"),
+                              "found": it.get("found"), "method": it.get("method")})
+    out = []
+    for i in m["items"]:
+        if i["kind"] == "title":
+            c = cat.get(i["id"]) or {}
+            out.append({"id": i["id"], "title": c.get("title") or i["id"], "type": c.get("type"), "history": hist.get(i["id"], [])})
+        elif i["kind"] == "search":
+            out.append({"id": ident(i), "title": i["name"], "type": i.get("type"), "history": hist.get(ident(i), [])})
+    return out
 
 
 @router.post("/api/projects/{project}/monitors")

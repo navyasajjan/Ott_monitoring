@@ -126,7 +126,7 @@ export type TestStatus = "built" | "shadow" | "partial" | "none" | "blocked";
 /** One entry of the test registry (monitor/registry.py). */
 export interface TestDef { id: string; name: string; category: string; status: TestStatus; codes: string[]; measure: string; note: string }
 
-export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS";  // PASS: a flow whose steps all held
+export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS" | "NOT_APPLICABLE";  // PASS: a flow whose steps all held; NOT_APPLICABLE: a Live TV test on a movie (D-75)
 
 // ---------------------------------------------------------------- P1: projects, Action Library, test flows
 
@@ -203,6 +203,8 @@ export interface AppMapNames { kind: string; nav: Record<string, string>; elemen
 export type MonitorItem =
   | { kind: "check"; target: string; tests: string[]; on_fail: "stop" | "continue" }
   | { kind: "flow"; flow: number; on_fail: "stop" | "continue" }
+  | { kind: "title"; id: string; tests: string[]; on_fail: "stop" | "continue" }
+  | ({ kind: "search"; target: string; tests: string[]; on_fail: "stop" | "continue" } & SearchEntry)
   | { kind: "sweep"; limit: number; on_fail: "stop" | "continue" };
 
 export interface Monitor {
@@ -220,13 +222,36 @@ export interface MonitorOptions {
   environments: { id: number; name: string; state: string }[];
   accounts: { id: number; label: string; environment_id: number | null }[];
   targets: { id: string; live: boolean; source: string; window_s: number | null; env: string; login: boolean }[];
-  tests: { id: string; name: string; category: string; status: TestStatus }[];
+  tests: { id: string; name: string; category: string; status: TestStatus; only: "" | "live" | "vod" }[];
   flows: { id: number; name: string }[];
+  /** Catalogue titles (D-75): the per-monitor limit and seconds per title for the estimate; null = no catalogue. */
+  titles: { max: number; overhead_s: number; vod_s: number; live_s: number } | null;
+  /** Search monitors (D-76): platform targets to search on, languages, stage names, the limit and the estimate. */
+  search: { max: number; overhead_s: number; vod_s: number; languages: string[]; stages: Record<string, string>;
+    targets: { id: string; env: string; live_s: number }[] };
+}
+
+/** A discovered title (D-75). Series and seasons are groups (not playable); `inferred` = linked by code name. */
+/** A typed name a search monitor looks for (D-76), with optional hints that tell same-named results apart. */
+export interface SearchEntry {
+  name: string; type: "any" | "live" | "movie" | "series" | "episode"; language: string | null; season: number | null; episode: number | null;
+}
+
+export interface ContentItem {
+  id: string; title: string; type: string; playable: boolean; why: string | null;
+  series: string | null; season: string | null; inferred: boolean;
+}
+export interface Content { discovered_at: string | null; file: string | null; items: ContentItem[]; groups: Record<string, string[]> }
+export interface TitleHistory {
+  id: string; title: string; type: string | null;
+  history: { run: number; at: string | null; state: string; note: string; tests: Record<string, TestResult>; run_id: string | null;
+    stage?: string | null; found?: string | null; method?: string | null }[];
 }
 
 export interface MonitorRunItem {
   n: number; kind: string; item: MonitorItem; state: string; note?: string; run_id?: string | null; flow_run?: number | null;
-  name?: string; reasons?: string[]; tests?: Record<string, TestResult>;
+  name?: string; title?: string; reasons?: string[]; tests?: Record<string, TestResult>;
+  stage?: string | null; found?: string | null; method?: string | null;
 }
 
 /** When a scheduled monitor runs (D-72); null = every N minutes (Live TV / VOD). days: 0 = Monday. */

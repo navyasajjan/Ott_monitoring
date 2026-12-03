@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { sendJSON } from "../api/client";
-import type { Monitor, MonitorItem, MonitorOptions, Schedule } from "../api/types";
+import type { Monitor, MonitorItem, MonitorOptions, Schedule, SearchEntry } from "../api/types";
 import { dayTime } from "../utils/format";
+import { SearchEntries } from "./SearchEntries";
 
 type OnFail = "stop" | "continue";
 const flip = <T,>(s: Set<T>, v: T, set: (x: Set<T>) => void) => { const n = new Set(s); if (n.has(v)) n.delete(v); else n.add(v); set(n); };
@@ -24,11 +25,16 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
   const items = mon?.items ?? [];
   const checks = items.filter((i): i is Extract<MonitorItem, { kind: "check" }> => i.kind === "check");
   const sweep = items.find((i) => i.kind === "sweep");
+  const titleItems = items.filter((i): i is Extract<MonitorItem, { kind: "title" }> => i.kind === "title");
+  const searchItems = items.filter((i): i is Extract<MonitorItem, { kind: "search" }> => i.kind === "search");
   const [name, setName] = useState(mon?.name ?? (preset ? `Schedule · ${preset.tests.length + preset.flows.length} selected` : ""));
   const [env, setEnv] = useState<number | "">(mon?.environment_id ?? opts.environments.find((e) => e.state === "active")?.id ?? "");
   const [acc, setAcc] = useState<number | "">(mon?.account_id ?? "");
   const [targets, setTargets] = useState(new Set(preset ? opts.targets.map((t) => t.id) : checks.map((c) => c.target)));
-  const [tests, setTests] = useState(new Set(preset?.tests ?? checks.flatMap((c) => c.tests)));
+  const [tests, setTests] = useState(new Set(preset?.tests ?? [...checks, ...titleItems, ...searchItems].flatMap((c) => c.tests)));
+  const [picked, setPicked] = useState(new Set(titleItems.map((t) => t.id)));  // catalogue titles saved before D-76: kept, still run
+  const [entries, setEntries] = useState<SearchEntry[]>(searchItems.map(({ name, type, language, season, episode }) => ({ name, type, language, season, episode })));
+  const [where, setWhere] = useState(searchItems[0]?.target ?? "");  // the platform target searched on (D-76)
   const [flows, setFlows] = useState(new Set(preset?.flows ?? items.flatMap((i) => (i.kind === "flow" ? [i.flow] : []))));
   const [batch, setBatch] = useState(sweep?.kind === "sweep" ? sweep.limit : 0);
   const [win, setWin] = useState<number | "">(mon?.window_s ?? "");
@@ -53,8 +59,12 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
   const inEnv = opts.targets.filter((t) => !envName || t.env === envName);  // the environment decides the targets (D-69)
   const accounts = opts.accounts.filter((a) => !env || a.environment_id == null || a.environment_id === env);
   const needsLogin = inEnv.some((t) => targets.has(t.id) && t.login);
-  const hasLive = inEnv.some((t) => t.live && targets.has(t.id));
-  const hasVod = inEnv.some((t) => !t.live && targets.has(t.id)) || flows.size > 0;
+  const sx = opts.search;
+  const searchOn = sx.targets.filter((t) => !envName || t.env === envName);
+  const site = searchOn.find((t) => t.id === where) ?? searchOn[0];
+  // old catalogue titles: Live TV or not is unknown here, so both intervals stay open
+  const hasLive = inEnv.some((t) => t.live && targets.has(t.id)) || entries.some((e) => e.type === "live") || picked.size > 0;
+  const hasVod = inEnv.some((t) => !t.live && targets.has(t.id)) || flows.size > 0 || entries.some((e) => e.type !== "live") || picked.size > 0;
   const cats = [...new Set(opts.tests.map((t) => t.category))];
   const allTests = tests.size === opts.tests.length;
   const schedule: Schedule = stype === "interval" ? { type: "interval" } : stype === "once" ? { type: "once", tz, at: onceAt }
@@ -72,6 +82,8 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
     const pick = opts.tests.filter((t) => tests.has(t.id)).map((t) => t.id);
     const list: MonitorItem[] = [
       ...(pick.length ? keep.map((t) => ({ kind: "check" as const, target: t.id, tests: pick, on_fail: onFail })) : []),
+      ...(pick.length && site ? entries.filter((e) => e.name.trim()).map((e) => ({ kind: "search" as const, target: site.id, ...e, tests: pick, on_fail: onFail })) : []),
+      ...(pick.length ? [...picked].map((id) => ({ kind: "title" as const, id, tests: pick, on_fail: onFail })) : []),
       ...opts.flows.filter((f) => flows.has(f.id)).map((f) => ({ kind: "flow" as const, flow: f.id, on_fail: onFail })),
       ...(batch > 0 ? [{ kind: "sweep" as const, limit: batch, on_fail: onFail }] : []),
     ];
@@ -84,7 +96,17 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
     sendJSON<Monitor>(mon ? "PUT" : "POST", mon ? `/api/monitors/${mon.id}` : `/api/projects/${project}/monitors`, body)
       .then(onSaved).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false));
   };
-  const nothing = (!targets.size || !tests.size) && !flows.size && batch <= 0;
+  const nothing = (!(targets.size || picked.size || entries.length) || !tests.size) && !flows.size && batch <= 0;
+  // the estimate shown before saving (D-75): playback + page open per title and per target, one at a time
+  const tt = opts.titles;
+  const chosen = opts.tests.filter((t) => tests.has(t.id));
+  const fits = (live: boolean) => chosen.filter((t) => !t.only || t.only === (live ? "live" : "vod")).length;
+  const pairs = picked.size * chosen.length + entries.reduce((n, e) => n + (e.type === "any" ? chosen.length : fits(e.type === "live")), 0)
+    + inEnv.filter((t) => targets.has(t.id)).reduce((n, t) => n + fits(t.live), 0);
+  const roundS = (tt ? picked.size * ((num(win) ?? tt.vod_s) + tt.overhead_s) : 0)
+    + entries.reduce((n, e) => n + (num(win) ?? (e.type === "live" ? site?.live_s ?? 25 : sx.vod_s)) + sx.overhead_s, 0)
+    + inEnv.filter((t) => targets.has(t.id)).reduce((n, t) => n + (num(win) ?? t.window_s ?? 25) + 8, 0);
+  const gapMin = mode === "continuous" ? opts.min_interval_min : mode === "scheduled" && stype === "interval" ? Math.min(...[hasLive && live, hasVod && vod].filter((x): x is number => typeof x === "number")) : Infinity;
 
   return createPortal(  // outside any card: a card's backdrop-filter would trap the fixed dialog
     <div className="scrim on" role="dialog" aria-modal="true" aria-labelledby="monTitle" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -117,7 +139,17 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
             <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => setTests(allTests ? new Set() : new Set(opts.tests.map((t) => t.id)))}>{allTests ? "Clear" : "Select all"}</button></div>
           <div className="pick">{cats.map((c) => (
             <fieldset key={c}><legend>{c}</legend>{opts.tests.filter((t) => t.category === c).map((t) => (
-              <label key={t.id} className="check"><input type="checkbox" checked={tests.has(t.id)} onChange={() => flip(tests, t.id, setTests)} />{t.name}</label>))}</fieldset>))}</div>
+              <label key={t.id} className="check"><input type="checkbox" checked={tests.has(t.id)} onChange={() => flip(tests, t.id, setTests)} />{t.name}
+                {t.only && <span className="muted small">{t.only === "live" ? "Live TV only" : "VOD only"}</span>}</label>))}</fieldset>))}</div>
+          <div className="small muted">What to watch · found through the app's search, opened and played like a viewer, with the test cases above · searched again every round
+            {chosen.some((t) => t.only) && <> · Live-TV-only and VOD-only tests show "Not applicable" on the other kind</>}</div>
+          {searchOn.length ? <>
+            {searchOn.length > 1 && <label className="field">Search in
+              <select value={site?.id} onChange={(e) => setWhere(e.target.value)}>{searchOn.map((t) => <option key={t.id} value={t.id}>{t.id}</option>)}</select></label>}
+            <SearchEntries entries={entries} setEntries={setEntries} languages={sx.languages} max={sx.max - picked.size} />
+          </> : <p className="small muted" style={{ margin: 0 }}>No platform target{envName ? ` in ${envName}` : ""}: searching needs the app's own pages.</p>}
+          {picked.size > 0 && <p className="small notice" style={{ margin: 0 }}>{picked.size} catalogue title{picked.size === 1 ? "" : "s"} picked before search monitors (D-75): kept and still checked every round.
+            <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => setPicked(new Set())}>Remove them</button></p>}
           <div className="small muted">Test flows · published only · each on its own target, after the checks</div>
           <div className="pick">{opts.flows.length ? opts.flows.map((f) => (
             <label key={f.id} className="check"><input type="checkbox" checked={flows.has(f.id)} onChange={() => flip(flows, f.id, setFlows)} />{f.name}</label>
@@ -172,6 +204,12 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
           </div>
         </fieldset>
 
+        <div className="grid g4" aria-live="polite" style={{ margin: "6px 0" }}>
+          {([["Selected content", picked.size + entries.length + inEnv.filter((t) => targets.has(t.id)).length], ["Selected tests", tests.size],
+            ["Content × test (that apply)", pairs], ["One round takes about", roundS ? `${Math.max(1, Math.round(roundS / 60))} min` : "—"]] as [string, string | number][]).map(([l, v]) => (
+            <div key={l} className="glass card"><div className="small muted">{l}</div><div className="kpi-v">{v}</div></div>))}
+        </div>
+        {roundS / 60 > gapMin && <p className="small notice" style={{ margin: 0 }}>A round (~{Math.round(roundS / 60)} min) is longer than the {gapMin} min gap: the next round starts only after this one ends, never two at once, and other monitors' runs waiting in the queue go first.</p>}
         {err && <p className="err" role="alert">{err}</p>}
         <div className="row">
           <button className="btn" onClick={onClose}>Cancel</button>

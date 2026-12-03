@@ -44,7 +44,8 @@ def _check_runs(project: str) -> list[dict[str, Any]]:
 def _result(test: dict[str, Any], run: dict[str, Any], chosen: dict[str, dict[str, str]]) -> str | None:
     """CLEAR / FAIL for this test in this run; None if the test did not run in it."""
     if run["id"] in chosen:
-        return chosen[run["id"]].get(test["id"])
+        res = chosen[run["id"]].get(test["id"])
+        return None if res == "NOT_APPLICABLE" else res  # a Live TV test on a movie did not run (D-75)
     if test["status"] not in registry.RUNNABLE:
         return None
     return registry.test_result(test, registry.run_codes({"reasons": run["reasons"], "stats": run["stats"]}))

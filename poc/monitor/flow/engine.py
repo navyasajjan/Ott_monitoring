@@ -31,6 +31,15 @@ class StepFailed(Exception):
         self.expected, self.actual = expected, actual
 
 
+class JourneyFailed(StepFailed):
+    """The viewer could not get to playback (not found in search, needs a subscription ...): a result with its own
+    code, not a monitor error (D-76)."""
+
+    def __init__(self, code: str, message: str, expected: str = "", actual: str = "") -> None:
+        super().__init__(message, expected, actual)
+        self.code = code
+
+
 class NotTested(Exception):
     """The step could not tell (e.g. no subtitle track to check): not a failure, never a pass."""
 
@@ -96,6 +105,7 @@ async def run_steps(ctx: Any, steps: list[dict[str, Any]], records: list[dict[st
             rec["status"], rec["error"] = "NOT_TESTED", _short(e)
         except StepFailed as e:
             rec["status"], rec["error"], rec["expected"], rec["actual"] = "FAILED", _short(e), _short(e.expected), _short(e.actual)
+            error = error or e  # kept as raised: a JourneyFailed carries its stage code (D-76)
         except Exception as e:  # noqa: BLE001  # recorded, then handed back: the caller keeps its own crash handling
             rec["status"], rec["error"] = "FAILED", f"{type(e).__name__}: {e}"[:300]
             if isinstance(e, asyncio.TimeoutError) and st.get("timeout_s"):  # the step's own limit (or a timeout inside it)

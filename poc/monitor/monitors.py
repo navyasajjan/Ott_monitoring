@@ -1,7 +1,7 @@
 """Monitors (plan v2, D-62): a saved setup of what to check, how often and who is alerted, and its runs.
 
-A monitor is an ordered list of items: `check` (a target with selected tests), `flow` (a published test flow)
-or `sweep` (catalogue batch). Its items are split into two groups, Live TV and VOD, each with its own interval.
+A monitor is an ordered list of items: `check` (a target with selected tests), `flow` (a published test flow),
+`title` (one catalogue title with selected tests, checked again every cycle, D-75) or `sweep` (catalogue batch). Its items are split into two groups, Live TV and VOD, each with its own interval.
 The scheduler in worker.py calls tick(): due groups of running monitors are queued as one job each. Safety:
 one worker runs one job at a time; never closer than the project's minimum interval; a missed slot is skipped,
 never caught up (no automatic re-run, BR-001); a catalogue sweep only runs by hand (200 then review, Safety 5);
@@ -162,13 +162,20 @@ def duplicate(mid: int) -> int:
 
 
 def group(item: dict[str, Any], targets: dict[str, dict[str, Any]]) -> str:
-    """live: a check or flow on a Live TV target. vod: everything else (movies, episodes, catalogue)."""
+    """live: a check or flow on a Live TV target, or a live channel title. vod: everything else (movies, episodes, catalogue)."""
     if item["kind"] == "check":
         return "live" if (targets.get(item.get("target")) or {}).get("live") else "vod"
     if item["kind"] == "flow":
         pub = flowstore.published(int(item["flow"]))
         tname = (pub or {}).get("definition", {}).get("target")
         return "live" if (targets.get(tname) or {}).get("live") else "vod"
+    if item["kind"] == "search":  # D-76: an entry typed as Live TV follows the Live TV interval
+        return "live" if item.get("type") == "live" else "vod"
+    if item["kind"] == "title":  # D-75: a live channel from the catalogue follows the Live TV interval
+        from monitor import titles
+
+        hit = titles.find(item["id"])
+        return "live" if hit and hit[0]["type"] == "live" else "vod"
     return "vod"
 
 

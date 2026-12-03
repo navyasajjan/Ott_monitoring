@@ -56,6 +56,7 @@ targets:
     url: https://falcon-stagweb.myplex.com/live/tv9-telugu
     play_selector: play_button  # app_map.yaml
     state: secrets/state-myplex.json
+    catalog: runs/catalog-myplex.json  # titles a monitor can pick (D-75); listed 2026-11-23 from the carousel API
 
   # Disabled again 2026-11-30 (D-46): Akamai still shows "Access Denied" at login. No runs until
   # the allowlist is confirmed working (via Kondal).

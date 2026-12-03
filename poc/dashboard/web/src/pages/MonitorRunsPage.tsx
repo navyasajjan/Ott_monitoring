@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { getJSON } from "../api/client";
-import type { MonitorRun, Status } from "../api/types";
+import type { MonitorOptions, MonitorRun, Status, TitleHistory } from "../api/types";
 import { Badge } from "../components/Badge";
 import { JobControl, runWord } from "../components/JobControl";
 import { LiveStrip } from "../components/Monitors";
+import { STEP_STATUS, TEST_RESULT, TYPE_NAME } from "../constants/labels";
 import { useMonitorOptions, useMonitors } from "../hooks/useMonitors";
 import { dayTime } from "../utils/format";
 
@@ -59,7 +60,39 @@ export function MonitorRunPage({ id, project, status }: { id: number; project: s
         <p>{run ? `${run.name} · queued ${dayTime(run.created_at)} · took ${took(run)}` : err || "Loading…"}</p></div>
         <div className="actions"><a className="btn btn-sm" href="#monitorruns">All monitor runs</a></div></div>
       {run && run.state === "legacy" ? <LegacyRun run={run} /> : run && <div className="glass card"><LiveStrip run={run} status={status} opts={opts} /></div>}
+      {run && run.definition.items?.some((i) => i.kind === "title" || i.kind === "search") && <TitleHistoryCard monitor={run.monitor_id} opts={opts} />}
     </section>
+  );
+}
+
+const ITEM = (s: string) => STEP_STATUS[s] ?? (s === "ERROR" ? ["b-warn", "i-alert", "Could not run"] : ["b-idle", "i-minus", s]);
+
+/** Each catalogue title of the monitor with its own history (D-75): the last 10 results, newest first, with links
+ * to their evidence, and each test's latest result (Not applicable for a Live TV test on a movie and so on). */
+function TitleHistoryCard({ monitor, opts }: { monitor: number; opts: MonitorOptions | null }) {
+  const [rows, setRows] = useState<TitleHistory[] | null>(null);
+  useEffect(() => { getJSON<TitleHistory[]>(`/api/monitors/${monitor}/titles`).then(setRows).catch(() => setRows([])); }, [monitor]);
+  if (!rows?.length) return null;
+  const name = (id: string) => opts?.tests.find((t) => t.id === id)?.name ?? id;
+  return (
+    <div className="glass card" style={{ marginTop: 14 }}>
+      <h2>Each title's history<span className="sub">this monitor's last 10 runs per title or searched name, newest first</span></h2>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Title</th><th>Type</th><th>Found as</th><th>Last results</th><th>Tests (latest run)</th><th>Last reason</th></tr></thead>
+        <tbody>{rows.map((r) => { const last = r.history[0]; return (
+          <tr key={r.id}>
+            <td><b>{r.title}</b></td><td className="muted">{TYPE_NAME[r.type ?? ""] ?? r.type ?? "not in catalogue"}</td>
+            <td className="small">{last?.found ? <>{last.found} <span className="muted">via {last.method === "live_tv_section" ? "Live TV" : "search"}</span></>
+              : last?.stage ? <span className="muted">{opts?.search.stages[last.stage] ?? last.stage}</span> : <span className="muted">—</span>}</td>
+            <td>{r.history.length ? r.history.map((h) => { const s = ITEM(h.state); return (
+              <a key={h.run} href={h.run_id ? `#run/${h.run_id}` : `#monitorrun/${h.run}`} title={`run #${h.run} ${h.at ? dayTime(h.at) : ""}: ${s[2]}`} style={{ marginRight: 2 }}>
+                <Badge c={s[0]} i={s[1]}>{""}</Badge></a>); }) : <span className="muted">not run yet</span>}</td>
+            <td className="small">{last ? Object.entries(last.tests).map(([id, res]) => <span key={id} style={{ marginRight: 6 }}>
+              <Badge c={TEST_RESULT[res][0]} i={TEST_RESULT[res][1]}>{TEST_RESULT[res][2]}</Badge> {name(id)}</span>) : "—"}</td>
+            <td className="small muted">{last?.note || "—"}</td>
+          </tr>); })}</tbody>
+      </table></div>
+    </div>
   );
 }
 

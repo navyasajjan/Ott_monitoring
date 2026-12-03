@@ -3,6 +3,7 @@ result codes the engine uses for it. A test is not separate code: one playback p
 once, and a test's result for a run is read from that run's codes.
 
 status: built (alerts), shadow (checked, no alert yet), partial (some cases), none (not built), blocked (not allowed / not possible).
+only: "live" or "vod" when the test means nothing for the other kind (D-75); it is then NOT_APPLICABLE there, never FAIL.
 """
 
 from __future__ import annotations
@@ -13,9 +14,9 @@ from typing import Any
 RUNNABLE = ("built", "shadow", "partial")
 
 
-def _t(name: str, category: str, status: str, codes: str = "", note: str = "", measure: str = "") -> dict[str, Any]:
+def _t(name: str, category: str, status: str, codes: str = "", note: str = "", measure: str = "", only: str = "") -> dict[str, Any]:
     return {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "name": name, "category": category,
-            "status": status, "codes": codes.split() if codes else [], "measure": measure, "note": note}
+            "status": status, "codes": codes.split() if codes else [], "measure": measure, "note": note, "only": only}
 
 
 TESTS: list[dict[str, Any]] = [
@@ -24,7 +25,7 @@ TESTS: list[dict[str, Any]] = [
     _t("Session persistence", "Authentication", "built", "SESSION_EXPIRED SESSION_LIFETIME_DROP"),
     _t("Subscription entitlement", "Authentication", "built", "PLAN_EXPIRING ACCOUNT_EXPIRED"),
     _t("Premium content access", "Authentication", "built", "ENTITLEMENT_BROKEN"),
-    _t("VOD playback", "Playback", "built", "NO_START PLAYER_ERROR"),
+    _t("VOD playback", "Playback", "built", "NO_START PLAYER_ERROR", only="vod"),
     _t("Startup time", "Playback", "built", "NO_START", measure="start_s", note="Time to first frame on every run"),
     _t("Buffering detection", "Playback", "built", "BUFFERING"),
     _t("Freeze detection", "Playback", "built", "FROZEN"),
@@ -42,10 +43,10 @@ TESTS: list[dict[str, Any]] = [
     _t("Subtitle availability", "Content Validation", "built", "SUBS_NOT_REQUESTED SUBS_NOT_LOADING SUBS_EMPTY", note="Not yet proven on aha"),
     _t("Subtitle switching", "Content Validation", "partial", "SUBS_WRONG_LANG SUBS_STUCK_ON SUBS_MENU_MISMATCH"),
     _t("Subtitle rendering", "Content Validation", "built", "SUBS_NOT_RENDERED SUBS_OUT_OF_SYNC SUBS_FROZEN SUBS_BAD_TIMING", note="Not yet proven on aha"),
-    _t("Content metadata", "Content Validation", "partial", "DURATION_MISMATCH"),
-    _t("Channel availability", "Live TV & Sports", "built", "NO_START NOT_AVAILABLE"),
-    _t("Stream continuity", "Live TV & Sports", "built", "LIVE_STALLED"),
-    _t("Live edge latency", "Live TV & Sports", "built", "LIVE_NOT_LIVE"),
+    _t("Content metadata", "Content Validation", "partial", "DURATION_MISMATCH", only="vod"),
+    _t("Channel availability", "Live TV & Sports", "built", "NO_START NOT_AVAILABLE", only="live"),
+    _t("Stream continuity", "Live TV & Sports", "built", "LIVE_STALLED", only="live"),
+    _t("Live edge latency", "Live TV & Sports", "built", "LIVE_NOT_LIVE", only="live"),
     _t("Channel switching", "Live TV & Sports", "none"),
     _t("Event availability", "Live TV & Sports", "none"),
     _t("Pre-roll detection", "Advertisements", "shadow", "AD_STUCK", note="Ad breaks are counted; no alert yet"),
@@ -77,15 +78,22 @@ def expand(items: list[str]) -> list[str]:
     return [t["id"] for t in TESTS if t["status"] in RUNNABLE and (t["id"] in items or t["category"] in items)]
 
 
-def codes_for(ids: list[str]) -> set[str]:
-    """The result codes the selected tests own (D-62): what a monitor's check runs and fails on."""
-    return {c for t in TESTS if t["id"] in ids and t["status"] in RUNNABLE for c in t["codes"]}
+def applies(test: dict[str, Any], live: bool | None) -> bool:
+    """Does this test mean anything for this stream? live None = not known (every test applies)."""
+    return live is None or not test.get("only") or test["only"] == ("live" if live else "vod")
 
 
-def results_for(ids: list[str], codes: set[str]) -> dict[str, str]:
-    """Each selected test's own result for one run: FAIL / CLEAR (no problem found) / NOT_RUN (not built)."""
+def codes_for(ids: list[str], live: bool | None = None) -> set[str]:
+    """The result codes the selected tests own (D-62): what a monitor's check runs and fails on. With `live`, only
+    the tests that apply to that kind of stream (D-75)."""
+    return {c for t in TESTS if t["id"] in ids and t["status"] in RUNNABLE and applies(t, live) for c in t["codes"]}
+
+
+def results_for(ids: list[str], codes: set[str], live: bool | None = None) -> dict[str, str]:
+    """Each selected test's own result for one run: FAIL / CLEAR (no problem found) / NOT_RUN (not built) /
+    NOT_APPLICABLE (a Live TV test on a movie, or the other way round, D-75)."""
     tests = by_id()
-    return {i: test_result(tests[i], codes) for i in ids if i in tests}
+    return {i: test_result(tests[i], codes) if applies(tests[i], live) else "NOT_APPLICABLE" for i in ids if i in tests}
 
 
 def run_codes(result: dict[str, Any]) -> set[str]:

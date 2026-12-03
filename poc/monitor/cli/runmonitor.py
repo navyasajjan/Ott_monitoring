@@ -3,6 +3,8 @@
 The worker starts this. Items run one after another, as saved:
   check  one target, only its selected tests (check.py rules: lock, no retry on a platform, alerts as the monitor says)
   flow   the flow's published version (flow.py rules); its steps, logs and evidence are its flow run
+  search one typed name (D-76): searched for, opened and played like a viewer, every cycle again
+  title  one catalogue title (D-75, kept for monitors saved before D-76), every cycle again
   sweep  one catalogue batch (sweep.py rules, at most 200, no Slack)
 An item that fails with on_fail "stop" blocks every item after it (BLOCKED, not FAILED); "continue" carries on.
 The kill switch between items cancels the rest. Progress is saved after each item.
@@ -48,7 +50,7 @@ async def run_flow(fid: int, ver: int, job_id: int | None, session: str | None =
             "result": "passed" if ok else ("error" if r and r["state"] == "error" else "failed")}
 
 
-def check_result(tests: list[str], row: dict[str, Any] | None) -> dict[str, Any]:
+def check_result(tests: list[str], row: dict[str, Any] | None, live: bool | None = None) -> dict[str, Any]:
     """A check item's result from runner.main's row and the run folder: state, evidence folder, each test's result."""
     if row is None:
         return {"state": "ERROR", "note": "not checked (login expired or control stream failing: see the log)"}
@@ -59,7 +61,7 @@ def check_result(tests: list[str], row: dict[str, Any] | None) -> dict[str, Any]
     codes = registry.run_codes(res) if res else {str(r).split(":")[0] for r in row["reasons"]}
     st = "PASSED" if row["ok"] else "ERROR" if any(str(r).startswith("MONITOR_ERROR") for r in row["reasons"]) else "FAILED"
     return {"state": st, "run_id": folder.name if folder != config.RUNS else None, "reasons": row["reasons"],
-            "tests": registry.results_for(tests, codes), "not_selected": (res.get("stats") or {}).get("not_selected", [])}
+            "tests": registry.results_for(tests, codes, live), "not_selected": (res.get("stats") or {}).get("not_selected", [])}
 
 
 def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
@@ -84,6 +86,100 @@ def session_of(d: dict[str, Any]) -> str | None:
     return (d.get("account") or {}).get("session_file")
 
 
+async def run_title(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
+    """One catalogue title (D-75), played like a sweep item but every cycle (never skipped as 'already checked'),
+    with only the selected tests that apply to it (a Live TV test on a movie is NOT_APPLICABLE). No retry (BR-001);
+    alerts as the monitor says, after 2 failed runs in a row of that title."""
+    from playwright.async_api import async_playwright
+
+    from monitor import state, sweep, titles
+
+    hit = titles.find(it["id"])
+    if not hit:
+        return {"state": "ERROR", "note": f"title {it['id']} is no longer in the catalogue (reloaded since it was picked)"}
+    row, base = hit
+    if why := where(base, d):
+        return {"state": "ERROR", "note": why, "title": row["title"]}
+    if not row["playable"]:
+        return {"state": "ERROR", "note": f"{row['title']}: {row['why']}", "title": row["title"]}
+    live = row["type"] == "live"
+    want = registry.codes_for(it.get("tests") or [], live)
+    if not want:
+        return {"state": "ERROR", "note": "none of the selected tests apply to this title", "title": row["title"],
+                "tests": registry.results_for(it.get("tests") or [], set(), live)}
+    if session := session_of(d):
+        base = {**base, "state": session}
+    if not (config.ROOT / config.state_path(base)).exists():
+        return {"state": "ERROR", "note": f"no login file for {base['name']}: log in first (Logins & Test Accounts)", "title": row["title"]}
+    window = d.get("window_s") or ((base.get("window_s") or 25) if live else sweep.WINDOW_S)
+    async with async_playwright() as pw:
+        v, out, notice = await sweep.check_item(pw, base, row, want, live, window, prefix="title")
+    result, reason = sweep.classify(v, notice)
+    if out:
+        sweep.tidy(out, result)
+        state.update_state(f"title-{row['id']}", v, out, bool((d.get("alerts") or {}).get("slack")))
+    res: dict[str, Any] = {}
+    if out and (out / "result.json").exists():
+        res = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    codes = registry.run_codes(res) if res else {str(r).split(":")[0] for r in v.reasons}
+    st = {"PASS": "PASSED", "FAIL": "FAILED", "NOT_AVAILABLE": "FAILED"}.get(result, "ERROR")
+    return {"state": st, "title": row["title"], "run_id": out.name if out else None, "reasons": v.reasons,
+            "note": "" if st == "PASSED" else reason, "tests": registry.results_for(it.get("tests") or [], codes, live),
+            "login_expired": "SESSION_EXPIRED" in v.reasons}
+
+
+async def run_search(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
+    """One typed name (D-76): search for it, open the matching result, play, judge only the selected tests that apply.
+    A failure before playback (not found, ambiguous, needs a subscription ...) is FAILED with its stage, and the
+    tests are NOT_RUN. No retry (BR-001); alerts as the monitor says, after N failed runs in a row of that entry."""
+    from playwright.async_api import async_playwright
+
+    from monitor import search, sweep
+    from monitor.detection.rules import Verdict
+    from monitor.playback import browser
+
+    base = next((t for t in config.load_targets() if t["name"] == it.get("target")), None)
+    name = it["name"]
+    if why := where(base, d):
+        return {"state": "ERROR", "note": why, "title": name}
+    hint = {"live": True, "any": None}.get(it.get("type") or "any", False)  # movie / series / episode: VOD
+    tests = it.get("tests") or []
+    if not registry.codes_for(tests, hint):
+        return {"state": "ERROR", "note": "none of the selected tests apply to this entry", "title": name}
+    if session := session_of(d):
+        base = {**base, "state": session}  # type: ignore[dict-item]
+    if not (config.ROOT / config.state_path(base)).exists():  # type: ignore[arg-type]
+        return {"state": "ERROR", "note": f"no login file for {base['name']}: log in first (Logins & Test Accounts)", "title": name}  # type: ignore[index]
+    window = d.get("window_s") or ((base.get("window_s") or 25) if hint else sweep.WINDOW_S)  # type: ignore[union-attr]
+    target = search.target_for(base, it, bool(hint), window)  # type: ignore[arg-type]
+    want = registry.codes_for(tests, hint)
+    async with async_playwright() as pw:
+        try:
+            v, out = await browser.check_once(pw, target, want=want)
+        except Exception as e:  # monitor-side crash: never a verdict on the content
+            v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), max(config.RUNS.glob(f"*_{target['name']}"), default=None)
+    found = v.stats.get("search") or {}
+    live = bool(target["live"])  # find_content sets it when the picked card says live
+    stage = next((r for r in v.reasons if r in search.STAGES), None)
+    if out:
+        sweep.tidy(out, "PASS" if v.ok else "FAIL")
+        state.update_state(target["name"], v, out, bool((d.get("alerts") or {}).get("slack")))
+    row = {"title": name, "run_id": out.name if out else None, "reasons": v.reasons, "found": found.get("picked"),
+           "method": found.get("method"), "login_expired": "SESSION_EXPIRED" in v.reasons}
+    if stage:
+        return {**row, "state": "FAILED", "stage": stage, "note": f"{search.STAGES[stage]}: {v.stats.get('journey', '')}",
+                "tests": {t: "NOT_RUN" for t in tests}}
+    if any(r.startswith("MONITOR_ERROR") for r in v.reasons):
+        return {**row, "state": "ERROR", "note": "monitor error: " + v.reasons[0].partition(":")[2], "tests": {t: "NOT_RUN" for t in tests}}
+    res: dict[str, Any] = {}
+    if out and (out / "result.json").exists():
+        res = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    codes = registry.run_codes(res) if res else {str(r).split(":")[0] for r in v.reasons}
+    _, reason = sweep.classify(v, False)
+    return {**row, "state": "PASSED" if v.ok else "FAILED", "stage": None if v.ok else "PLAYBACK",
+            "note": "" if v.ok else f"Playback failed: {reason}", "tests": registry.results_for(tests, codes, live)}
+
+
 async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) -> dict[str, Any]:
     if it["kind"] == "check":
         from monitor import runner
@@ -91,12 +187,14 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) ->
         target = next((t for t in config.load_targets() if t["name"] == it["target"]), None)
         if why := where(target, d):
             return {"state": "ERROR", "note": why}
-        want = registry.codes_for(it.get("tests") or [])
+        live = bool(target.get("live"))  # type: ignore[union-attr]
+        want = registry.codes_for(it.get("tests") or [], live)
         if not want:
-            return {"state": "ERROR", "note": "no runnable test selected"}
+            return {"state": "ERROR", "note": "no selected test applies to this target",
+                    "tests": registry.results_for(it.get("tests") or [], set(), live)}
         rows: list[dict[str, Any]] = []
         await runner.main([it["target"]], bool((d.get("alerts") or {}).get("slack")), want, d.get("window_s"), rows, session_of(d))
-        return check_result(it["tests"], rows[0] if rows else None)
+        return check_result(it["tests"], rows[0] if rows else None, live)
     if it["kind"] == "flow":
         pub = flowstore.published(int(it["flow"]))
         if not pub:
@@ -107,6 +205,10 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) ->
         r = await run_flow(int(it["flow"]), pub["version"], job_id, session_of(d))
         return {"state": {"passed": "PASSED", "failed": "FAILED"}.get(r["result"], "ERROR"), "name": r["name"],
                 "flow_run": r.get("flow_run"), "note": r.get("note", "")}
+    if it["kind"] == "search":
+        return await run_search(it, d)
+    if it["kind"] == "title":
+        return await run_title(it, d)
     if it["kind"] == "sweep":
         from monitor import sweep
 
@@ -146,20 +248,26 @@ async def run(rid: int) -> bool:
     monitors.update_run(rid, state="running", started_at=monitors._now(), results={"items": out})
     print(f"monitor run {rid}: {r['name']} ({len(out)} items, group {d.get('group')})", flush=True)
     stopped_by: int | None = None
+    expired = False
     for row in out:
         it = row["item"]
         if config.PAUSE_FILE.exists():
             row.update(state="CANCELLED", note="paused (kill switch)")
+        elif expired:  # BR-003: one account incident, not one failure per title
+            row.update(state="BLOCKED", note="the login expired on an earlier item: log in again")
         elif stopped_by:
             row.update(state="BLOCKED", note=f"item {stopped_by} failed and is set to stop the run")
         else:
             row.update(state="RUNNING")
             monitors.update_run(rid, results={"items": out})
+            if config.LOCK_FILE.exists():
+                config.LOCK_FILE.touch()  # a 50-title round outlives the 30-min stale-lock rule: keep the lock fresh
             row.update(await run_item(it, d, r["job_id"]))
+            expired = bool(row.pop("login_expired", False))
             if row["state"] in ("FAILED", "ERROR") and it.get("on_fail", "stop") == "stop":
                 stopped_by = row["n"]
         monitors.update_run(rid, results={"items": out})
-        print(f"  {row['n']}. {it['kind']} {it.get('target') or it.get('flow') or it.get('limit')}: {row['state']}", flush=True)
+        print(f"  {row['n']}. {it['kind']} {it.get('name') or it.get('target') or it.get('flow') or it.get('id') or it.get('limit')}: {row['state']}", flush=True)
     final = final_state(out)
     monitors.update_run(rid, state=final, ended_at=monitors._now(), results={"items": out})
     print(f"monitor run {rid}: {final.upper()}", flush=True)

@@ -1,6 +1,11 @@
 # TODO
 
 ## Now
+- [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
+- [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all
+- [ ] D-75 title monitors: first real run on aha (one movie, one episode, Tv9) once you OK resuming the project; check "not released yet" titles and micro dramas play as expected
+- [ ] D-75: real catalogue refresh from aha (carousel + contentDetail API, browse only, records each episode's series / season ids): needs your OK for a browse run on staging
+- [ ] D-75: alerts for titles use the per-title 2-in-a-row count; decide whether 50 titles may send 50 Slack alerts or one grouped one
 - [ ] Backend audit 2026-12-02 (worklog entry 14), fixes waiting for OK:
   - [x] High: resuming aha needs only one POST, with no approval step: fixed, typed id + reason (D-74)
   - [ ] Medium: monitor alert settings "after N failures" / "recovery" are saved but never used (always 2, always recovery); flow items never alert

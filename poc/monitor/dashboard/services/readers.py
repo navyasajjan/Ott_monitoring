@@ -85,7 +85,7 @@ def source(name: str, has_fault: bool, platform: set[str]) -> str:
         return "sweep"
     if name == "lab-live" or has_fault:
         return "fault"
-    return "platform" if name in platform else "test"
+    return "platform" if name in platform or name.startswith(("title-", "search-")) else "test"  # a monitor's catalogue title (D-75) or searched name (D-76)
 
 
 def run_facts(folder: Path) -> dict[str, Any] | None:
@@ -235,6 +235,12 @@ def status() -> dict[str, Any]:
             if name.startswith("sweep-") and not title:  # not in results yet: look it up in the catalogue
                 cat = _json(config.RUNS / "catalog-myplex.json", []) or []
                 title = next((x.get("title") for x in cat if str(x.get("id")) == name[6:]), None)
+            if name.startswith("title-"):  # a monitor's catalogue title (D-75)
+                from monitor import titles
+
+                title = (titles.find(name[6:]) or ({"title": None},))[0]["title"]
+            if name.startswith("search-"):  # a monitor's searched name (D-76): the slug before the short hash
+                title = name[7:].rsplit("-", 1)[0].replace("-", " ")
             current = {"id": p.name, "target": name, "source": source(name, (p / "fault.json").exists(), platform), "title": title or name,
                        "started_at": _started(p.name).isoformat(),  # type: ignore[union-attr]
                        "elapsed_s": round(time.time() - p.stat().st_ctime), "log": run_log(p, [])[-15:]}

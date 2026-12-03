@@ -55,3 +55,18 @@ elements:                                       # name -> selector; flows use th
   player_title: *player_title
   player_meta: *player_meta
   more_like_this_tab: 'role=tab[name="More Like This"]'
+
+# --- search monitors (monitor/search.py, D-76): how a viewer finds a typed name. Source: guide §4, §6.
+search:
+  link: 'a[href="/search"]'                     # sidebar Search (guide §4); clicked like a viewer
+  box: 'input[placeholder="Search movies, shows & more"]'
+  results: 'text=Showing Results for'           # results header (guide §6)
+  no_results: "We don.t have that"              # regex: the "no results" text (guide §6, zzqxw)
+  card: '[class*="cardGrp"]'                    # unverified on the search page: a result card
+  live_link: ''                                 # Live TV section link; aha has none (Tv9 is only a card), so live = search only
+  live_card: '[class*="cardGrp"]'               # unverified: a channel card in the Live TV section
+  card_types:                                   # regex on a card's own text -> its type; no match = type not shown
+    live: '\blive\b'
+    episode: '\bepisode\b|\bep\.?\s*\d'
+    series: '\bseason\b|\bseries\b'
+    movie: '\bmovie\b'

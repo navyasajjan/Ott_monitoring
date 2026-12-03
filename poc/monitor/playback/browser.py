@@ -171,6 +171,7 @@ class Play:
     flow: bool = False  # a user-made flow (steps decide the result) rather than the built-in check
     want: set[str] | None = None  # result codes of the selected tests; None = all (D-62)
     step_id: str = ""  # set by the engine before each step
+    search: dict[str, Any] = field(default_factory=dict)  # how a search monitor found the title (D-76)
 
     async def on_step_failed(self, sid: str) -> list[str] | None:
         """Flows only: a screenshot of the moment a step failed (ui.md §4: evidence)."""
@@ -207,6 +208,8 @@ def split_reasons(reasons: list[str], want: set[str]) -> tuple[list[str], list[s
 # The built-in flow: what every check.py / sweep / inject.py check runs, in this order.
 PLAY_TARGET = [{"action": a} for a in ("open_app", "dismiss_popups", "start_playback", "watch_playback",
                                         "shadow_checks", "screenshot")]
+# A search monitor (D-76): the viewer searches for the typed name and opens the match before pressing Play.
+SEARCH_TARGET = PLAY_TARGET[:2] + [{"action": "find_content"}] + PLAY_TARGET[2:]
 
 
 async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
@@ -232,6 +235,13 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     )
     page = p.page = await ctx.new_page()
     p.t0 = time.monotonic()
+    if target.get("search") and flow is None:
+        from monitor import search  # registers find_content
+
+        flow_steps = SEARCH_TARGET
+    else:
+        flow_steps = flow or PLAY_TARGET
+    stopped: engine.JourneyFailed | None = None
 
     def on_request(r: Any) -> None:
         if AD_URL.search(r.url) and len(p.ad_reqs) < 20:
@@ -261,8 +271,10 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     try:
         if fault:
             await fault(page, "setup")
-        err = await engine.run_steps(p, flow or PLAY_TARGET, steps, lambda: round(time.monotonic() - p.t0, 2))
-        if err and not p.flow:  # the built-in check: a failed step is a monitor error, as before
+        err = await engine.run_steps(p, flow_steps, steps, lambda: round(time.monotonic() - p.t0, 2))
+        if isinstance(err, engine.JourneyFailed) and not p.flow:  # never got to playback: a result, not a crash
+            stopped = err
+        elif err and not p.flow:  # the built-in check: a failed step is a monitor error, as before
             raise err
         if p.flow and p.samples and not p.raw:  # the screenshot step was blocked or left out: still crop the clip
             with contextlib.suppress(Exception):
@@ -271,7 +283,21 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
     finally:
         await ctx.close()
         await browser.close()
+    if stopped:
+        return _stopped(p, stopped)
     return await _finish_flow(p, flow) if p.flow else await _judge(p)
+
+
+def _stopped(p: Play, e: engine.JourneyFailed) -> Verdict:
+    """The journey stopped before playback (D-76): its code is the reason; the page video is kept as evidence."""
+    v = Verdict(False, [e.code], {"journey": str(e), "search": p.search, "steps": p.steps,
+                                  **({"checks": p.shadow} if p.shadow else {})})
+    video = next((p.out / "pwvideo").glob("*.webm"), None) if (p.out / "pwvideo").exists() else None
+    if video:
+        shutil.move(str(video), p.out / "clip.webm")
+    shutil.rmtree(p.out / "pwvideo", ignore_errors=True)
+    (p.out / "result.json").write_text(json.dumps(asdict(v), indent=1), encoding="utf-8")
+    return v
 
 
 @engine.action("open_app", title="Open the app", group="App and pages", gives=("page",), public=True)
@@ -489,6 +515,8 @@ async def _judge(p: Play) -> Verdict:
     if p.shadow:
         v.stats["checks"] = p.shadow
     v.stats["steps"] = p.steps
+    if p.search:
+        v.stats["search"] = p.search
     (out / "samples.json").write_text(json.dumps(samples, indent=1), encoding="utf-8")
     (out / "result.json").write_text(json.dumps(asdict(v), indent=1), encoding="utf-8")
     if v.ok:  # keep disk small: clips are only evidence for failures
