@@ -16,16 +16,17 @@ export function FlowRunPage({ id }: { id: number }) {
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [cat, setCat] = useState("");
   const [q, setQ] = useState("");
+  const [tick, setTick] = useState(0);  // one per refresh: the live log follows the run
   const live = !run || run.state === "queued" || run.state === "running";
   useEffect(() => {
-    const load = () => getJSON<FlowRunDetail>(`/api/flow-runs/${id}`).then(setRun).catch(() => setRun(null));
+    const load = () => getJSON<FlowRunDetail>(`/api/flow-runs/${id}`).then((r) => { setRun(r); setTick((n) => n + 1); }).catch(() => setRun(null));
     load();
     if (!live) return;
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
   }, [id, live]);
   const qs = new URLSearchParams({ ...(cat ? { category: cat } : {}), ...(q ? { q } : {}) }).toString();
-  useEffect(() => { getJSON<LogLine[]>(`/api/flow-runs/${id}/logs?${qs}`).then(setLogs).catch(() => setLogs([])); }, [id, qs, run?.state]);
+  useEffect(() => { getJSON<LogLine[]>(`/api/flow-runs/${id}/logs?${qs}`).then(setLogs).catch(() => setLogs([])); }, [id, qs, run?.state, live ? tick : 0]);
 
   if (run === undefined || !actions) return <section className="view on"><div className="glass card">Loading…</div></section>;
   if (run === null) return <section className="view on"><div className="glass card"><h2>Run not found</h2><a href="#tests">Test Cases</a></div></section>;
@@ -90,7 +91,7 @@ export function FlowRunPage({ id }: { id: number }) {
         {logs.length ? (
           <pre className="mono small" style={{ margin: 0, maxHeight: 420, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
             {logs.map((l) => `${l.ts}  ${l.category.padEnd(14)} ${l.message}`).join("\n")}</pre>
-        ) : <p className="small muted" style={{ margin: 0 }}>{live ? "The log appears when the run ends." : "No lines match."}</p>}
+        ) : <p className="small muted" style={{ margin: 0 }}>{live ? "The log appears when the browser opens." : "No lines match."}</p>}
       </div>
     </section>
   );

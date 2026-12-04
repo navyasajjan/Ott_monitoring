@@ -118,6 +118,10 @@ export default function App() {
           </select>
           {current && <span className="env" title="Environment of this project">{current.environment}</span>}
           {current?.paused && <a className="badge b-warn" href="#settings" title="Nothing of this project runs until it is resumed"><Icon id="i-pause" /><span>Project paused</span></a>}
+          {status?.health && !status.health.db && (
+            <span className="badge b-bad" role="alert" title="Start Docker Desktop, then docker compose up -d in poc/. Nothing can be queued or scheduled."><Icon id="i-alert" /><span>Database down</span></span>)}
+          {status?.health?.worker === false && (
+            <a className="badge b-warn" href="#live" role="alert" title="Queued and scheduled runs wait until it runs: python worker.py in poc/"><Icon id="i-alert" /><span>Worker stopped</span></a>)}
           {status && (paused ? (
             <span className="badge b-idle"><Icon id="i-pause" /><span>Paused · {status.paused_since ? clock(status.paused_since) : ""}</span></span>
           ) : status.state === "running" ? (

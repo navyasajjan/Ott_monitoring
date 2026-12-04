@@ -60,6 +60,7 @@ export const TEST_RESULT: Record<TestResult, [string, string, string]> = {
 export const STEP_STATUS: Record<string, [string, string, string]> = {
   PASSED: ["b-ok", "i-check", "Passed"], FAILED: ["b-bad", "i-x", "Failed"], BLOCKED: ["b-idle", "i-lock", "Blocked"],
   SKIPPED: ["b-idle", "i-minus", "Skipped"], NOT_TESTED: ["b-warn", "i-alert", "Not tested"],
+  RUNNING: ["b-info", "i-play", "Running"], WAITING: ["b-idle", "i-clock", "Waiting"],  // while the flow plays
 };
 export const RUN_STATE: Record<string, [string, string, string]> = {
   queued: ["b-idle", "i-clock", "Queued"], running: ["b-info", "i-play", "Running"], passed: ["b-ok", "i-check", "Passed"],

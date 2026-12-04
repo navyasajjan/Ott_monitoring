@@ -46,7 +46,9 @@ async def run_flow(fid: int, ver: int, job_id: int | None, session: str | None =
     async with async_playwright() as pw:
         ok = await flow_cli.run_one(pw, rid)
     r = flowstore.run(rid) or {}
-    why = "; ".join(r.get("reasons") or []) or "see its steps"  # the failed step itself is on the flow run page
+    bad = next((x for x in flowstore.steps(rid) if x["status"] == "FAILED"), None)
+    why = (f"step {bad['n']} {bad['action']}: {bad['error'] or bad['actual'] or 'failed'}" if bad
+           else "; ".join(r.get("reasons") or []) or "see its steps")
     return {"kind": "flow", "id": fid, "version": ver, "name": name, "flow_run": rid, "note": "" if ok else why[:300],
             "result": "passed" if ok else ("error" if r.get("state") == "error" else "failed")}
 
@@ -101,6 +103,12 @@ def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
     return None
 
 
+def alert_rules(d: dict[str, Any]) -> tuple[bool, int, bool]:
+    """The monitor's alert settings as saved with the run: Slack on, alert after N failures in a row, recovery message."""
+    a = d.get("alerts") or {}
+    return bool(a.get("slack")), int(a.get("after") or 2), bool(a.get("recovery", True))
+
+
 def session_of(d: dict[str, Any]) -> str | None:
     return (d.get("account") or {}).get("session_file")
 
@@ -136,7 +144,7 @@ async def run_title(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
     result, reason = sweep.classify(v, notice)
     if out:
         sweep.tidy(out, result)
-        state.update_state(f"title-{row['id']}", v, out, bool((d.get("alerts") or {}).get("slack")))
+        state.update_state(f"title-{row['id']}", v, out, *alert_rules(d))
     res: dict[str, Any] = {}
     if out and (out / "result.json").exists():
         res = json.loads((out / "result.json").read_text(encoding="utf-8"))
@@ -182,7 +190,7 @@ async def run_search(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
     stage = next((r for r in v.reasons if r in search.STAGES), None)
     if out:
         sweep.tidy(out, "PASS" if v.ok else "FAIL")
-        state.update_state(target["name"], v, out, bool((d.get("alerts") or {}).get("slack")))
+        state.update_state(target["name"], v, out, *alert_rules(d))
     row = {"title": name, "run_id": out.name if out else None, "reasons": v.reasons, "found": found.get("picked"),
            "method": found.get("method"), "login_expired": "SESSION_EXPIRED" in v.reasons}
     if stage:
@@ -212,7 +220,8 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) ->
             return {"state": "ERROR", "note": "no selected test applies to this target",
                     "tests": registry.results_for(it.get("tests") or [], set(), live)}
         rows: list[dict[str, Any]] = []
-        await runner.main([it["target"]], bool((d.get("alerts") or {}).get("slack")), want, d.get("window_s"), rows, session_of(d))
+        slack, after, recovery = alert_rules(d)
+        await runner.main([it["target"]], slack, want, d.get("window_s"), rows, session_of(d), after, recovery)
         return check_result(it["tests"], rows[0] if rows else None, live)
     if it["kind"] == "flow":
         pub = flowstore.published(int(it["flow"]))

@@ -47,6 +47,13 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
     raise ValueError(f"unknown job kind {kind!r}")
 
 
+def child_env(kind: str) -> dict[str, str]:
+    """A run's environment. Chrome is hidden unless HEADLESS=0 is set: a visible window can be closed by hand, which
+    ends the check as a monitor error (audit 2026-12-04, #6). Login always shows its window (the OTP is typed there)."""
+    hidden = {} if kind == "login" else {"HEADLESS": os.environ.get("HEADLESS", "1")}
+    return {**os.environ, "PYTHONUNBUFFERED": "1", **hidden}
+
+
 def job_project(job: dict[str, Any]) -> str | None:
     """The project a job would run on (for the per-project pause, D-68)."""
     a = job["args"]
@@ -131,7 +138,7 @@ def run_next() -> bool:
     for cmd in cmds:
         with log.open("ab") as out:  # the child keeps its own copy of the handle
             proc = subprocess.Popen(cmd, cwd=config.ROOT, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=os.name != "nt")
+                                    env=child_env(job["kind"]), start_new_session=os.name != "nt")
         owner_path(job["id"]).write_text(f"{proc.pid} {procs.ident(proc.pid)}", encoding="utf-8")
         size, moved = -1, time.time()
         while proc.poll() is None:

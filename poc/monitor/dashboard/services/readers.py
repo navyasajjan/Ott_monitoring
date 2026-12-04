@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request
 
 from monitor import config, evidence, state, sweep
 from monitor.dashboard.services import runindex
-from monitor.dashboard.services.jobs import job_info
+from monitor.dashboard.services.jobs import job_info, services
 from monitor.detection import rules
 
 
@@ -246,8 +246,9 @@ def status() -> dict[str, Any]:
                        "elapsed_s": round(time.time() - p.stat().st_ctime), "log": run_log(p, [])[-15:]}
     paused = (config.RUNS / "PAUSE").exists()
     since = datetime.fromtimestamp((config.RUNS / "PAUSE").stat().st_mtime).isoformat() if paused else None
-    return {"state": "paused" if paused else "running" if running else "idle",
-            "paused_since": since, "current": current, "now": datetime.now().isoformat(), "job": job_info()}
+    health = services()  # one database try: when it is down, job_info would only wait for the same timeout again
+    return {"state": "paused" if paused else "running" if running else "idle", "paused_since": since, "current": current,
+            "now": datetime.now().isoformat(), "job": job_info() if health["db"] else None, "health": health}
 
 
 def health(runs: list[dict[str, Any]]) -> dict[str, Any]:

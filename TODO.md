@@ -4,9 +4,10 @@
 - [ ] Dashboard audit 2026-12-04 ([docs/dashboard-audit-2026-12-04.md](docs/dashboard-audit-2026-12-04.md)), fixes waiting for OK:
   - [x] High: Active Runs shows Check live TV / Sweep next N (both aha) on every project, Test streams included (#37): bound to the project in UI, API, worker and runner (D-77)
   - [x] High: a monitor-error item loses its evidence link and reason, and its tests are saved as CLEAR (#4, #5): kept, ERROR (Could not run), no alert count (D-77)
-  - [ ] Medium: a second Run now / Run selected / card Run is refused while one waits or plays (shared "Run now" monitor) (#9)
-  - [ ] Medium: checks open a visible Chrome on Windows; closing it ends the run (#6)
-  - [ ] Low: worker-down warning only on Active Runs (#39); raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36); no false alarm on incidents (#30)
+  - [x] Medium: a second Run now / Run selected / card Run is refused while one waits or plays (shared "Run now" monitor) (#9): ad-hoc runs queue (D-79)
+  - [x] Medium: checks open a visible Chrome on Windows; closing it ends the run (#6): worker hides Chrome by default (D-79)
+  - [x] Low: worker-down warning only on Active Runs (#39): Database down / Worker stopped on every page (D-79)
+  - [ ] Low: raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36); no false alarm on incidents (#30)
   - [ ] Decide: aha is resumed since 2026-12-03 14:53 ("ok to test"); README still says paused
   - [ ] Blocked: no Slack webhook in .env (#45); reports page not built (#49)
 - [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)
@@ -19,7 +20,8 @@
 - [ ] D-75: alerts for titles use the per-title 2-in-a-row count; decide whether 50 titles may send 50 Slack alerts or one grouped one
 - [ ] Backend audit 2026-12-02 (worklog entry 14), fixes waiting for OK:
   - [x] High: resuming aha needs only one POST, with no approval step: fixed, typed id + reason (D-74)
-  - [ ] Medium: monitor alert settings "after N failures" / "recovery" are saved but never used (always 2, always recovery); flow items never alert
+  - [x] Medium: monitor alert settings "after N failures" / "recovery" are saved but never used: obeyed (D-79)
+  - [ ] Medium: flow items never alert; alert counts are per target, shared by monitors
   - [ ] Medium: body-less POSTs (kill-switch resume, Run now, Abort) can be fired by any web page open in the same browser (no Origin check)
   - [ ] Medium: scheduler does not tick while a job plays: interval slots drift (seen: 1.6 min); Live TV waits behind VOD
   - [ ] Low: worker crashes if taskkill leaves the tree up >15 s (TimeoutExpired not caught); a DB error at job end leaves the job "running" until restart

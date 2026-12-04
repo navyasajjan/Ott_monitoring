@@ -384,6 +384,33 @@ def api_monitor_create(project: str, body: Monitor, request: Request) -> dict[st
     return _view(_get(mid), None)
 
 
+RUN_NOW = "Run now"  # the hidden run-once monitor per project that ad-hoc runs belong to (Run selected, card Run)
+
+
+@router.post("/api/projects/{project}/run-now")
+def api_run_now(project: str, body: Monitor, request: Request) -> dict[str, Any]:
+    """Queue the chosen items once, as a run of the project's "Run now" monitor, without editing that monitor (an edit
+    would stop it and cancel its waiting runs). Several can wait; the worker plays them one at a time."""
+    if status()["state"] == "paused":
+        raise HTTPException(409, "monitor is paused: no new run")
+    body = body.model_copy(update={"name": RUN_NOW, "mode": "once"})
+    items = check(project, body)
+    con = db.connect()
+    m = con.execute("SELECT id FROM monitors WHERE project=%s AND name=%s AND mode='once' AND NOT archived ORDER BY id LIMIT 1",
+                    (project, RUN_NOW)).fetchone()
+    if not m:
+        now = monitors._now()
+        m = con.execute("INSERT INTO monitors (project, name, items, alerts, mode, schedule, created_at, updated_at) "
+                        "VALUES (%s,%s,%s,%s,'once',%s,%s,%s) RETURNING id",
+                        (project, RUN_NOW, Jsonb(items), Jsonb(body.alerts), Jsonb(sched_of(body)), now, now)).fetchone()
+    try:
+        rid = monitors.run_now(m["id"], request.client.host if request.client else "?", items, queue=True)
+    except jobqueue.Refused as e:
+        raise HTTPException(409, str(e)) from None
+    audit("monitor-run", request, monitor=m["id"], run=rid, adhoc=len(items))
+    return {"run": rid}
+
+
 @router.put("/api/monitors/{mid}")
 def api_monitor_edit(mid: int, body: Monitor, request: Request) -> dict[str, Any]:
     m = _get(mid)

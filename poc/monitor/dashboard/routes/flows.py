@@ -4,6 +4,7 @@ one stream at a time, never retried, refused while paused, only on active projec
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -240,12 +241,36 @@ def _flow_run(rid: int) -> dict[str, Any]:
 def api_flow_run_detail(rid: int) -> dict[str, Any]:
     """One run: the definition that ran, each step (expected, actual, status, evidence), log categories."""
     r = _run_view(_flow_run(rid))
-    return {**r, "steps": flowstore.steps(rid), "categories": flowstore.CATEGORIES}
+    steps = flowstore.steps(rid) or (_live_steps(r) if r["state"] == "running" else [])
+    return {**r, "steps": steps, "categories": flowstore.CATEGORIES}
+
+
+def _live_steps(r: dict[str, Any]) -> list[dict[str, Any]]:
+    """While a flow plays: its steps so far from the run folder's steps.json (RUNNING = started, not ended), the
+    rest WAITING. Stored as step_results when the run ends."""
+    f = config.RUNS / (r.get("run_id") or "-") / "steps.json"
+    try:
+        done = {s["n"]: s for s in json.loads(f.read_text(encoding="utf-8"))} if r.get("run_id") and f.exists() else {}
+    except (OSError, ValueError):  # caught mid-write: the next refresh reads it
+        done = {}
+    out = []
+    for n, st in enumerate(r["definition"].get("steps") or [], 1):
+        s = done.get(n, {})
+        out.append({"n": n, "step_id": st.get("id", f"s{n}"), "action": st["action"],
+                    "status": s.get("status") or ("RUNNING" if s else "WAITING"), "start_s": s.get("start_s"),
+                    "end_s": s.get("end_s"), "expected": s.get("expected"), "actual": s.get("actual"),
+                    "error": s.get("error"), "note": s.get("note"), "evidence": s.get("evidence") or []})
+    return out
 
 
 @router.get("/api/flow-runs/{rid}/logs")
 def api_flow_run_logs(rid: int, category: str | None = None, q: str | None = None) -> list[dict[str, Any]]:
-    _flow_run(rid)
+    r = _flow_run(rid)
+    if r["state"] == "running" and r.get("run_id") and not flowstore.logs(rid):  # still playing: the live log.txt
+        f = config.RUNS / r["run_id"] / "log.txt"
+        rows = [{"ts": ln[:8], "category": flowstore.category(ln[10:]), "message": ln[10:]}
+                for ln in (f.read_text(encoding="utf-8", errors="replace").splitlines() if f.exists() else [])]
+        return [x for x in rows if (not category or x["category"] == category) and (not q or q.lower() in x["message"].lower())]
     return flowstore.logs(rid, category, q)
 
 
