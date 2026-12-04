@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 
 VIEW_W, VIEW_H = 1280, 720
+SCREEN_W, SCREEN_H = 1280, 1024  # Docker's Xvfb screen (entrypoint.sh): the page sits below Chrome's bar, so record it all
 
 HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
 
@@ -451,9 +452,9 @@ async def watch_playback(p: Play, params: dict[str, Any]) -> dict[str, str] | No
     say("recording screen + audio (ffmpeg)" if p.capture else "recording video only (Playwright, no audio check)")
     # shortcut: the Linux clip covers window_s only, so film after a long ad gets no black/silence check;
     # record longer once ads are seen on the platform (Windows' Playwright video covers the whole watch)
-    if p.capture:  # screen + audio, same 1280x720 Xvfb display Chrome is drawing on
+    if p.capture:  # screen + audio, the whole Xvfb screen Chrome draws on (page below its bar)
         p.rec = asyncio.create_task(run(
-            "ffmpeg", "-y", "-hide_banner", "-f", "x11grab", "-video_size", f"{VIEW_W}x{VIEW_H}",
+            "ffmpeg", "-y", "-hide_banner", "-f", "x11grab", "-video_size", f"{SCREEN_W}x{SCREEN_H}",
             "-framerate", "15", "-i", os.environ["DISPLAY"], "-f", "pulse", "-i",
             os.getenv("PULSE_SOURCE", "default"), "-t", str(window),
             "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(out / "clip.mp4")))

@@ -46,8 +46,9 @@ def longest(log: str, kind: str, total: float) -> float:
 
 
 def intervals(log: str, name: str) -> list[tuple[float, float]]:
-    """(start, end) periods printed by the ffmpeg filter instance blackdetect@<name>."""
-    pat = rf"\[blackdetect@{name} @[^\]]*\] black_start:([\d.]+) black_end:([\d.]+)"
+    """(start, end) periods printed by the ffmpeg filter instance blackdetect@<name>. ffmpeg < 7 (the Docker
+    image's 6.1) prints the line without the name, so give this a log with one blackdetect only."""
+    pat = rf"\[blackdetect(?:@{name})? @[^\]]*\] black_start:([\d.]+) black_end:([\d.]+)"
     return [(float(a), float(b)) for a, b in re.findall(pat, log)]
 
 
@@ -66,15 +67,16 @@ async def detect(clip: Path, rect: dict[str, float], skip: float,
     black = dark AND still at the same time: a dead screen (D-19).
     """
     crop = f"crop={rect['w']}:{rect['h']}:{rect['x']}:{rect['y']}"  # already even ints (crop_area)
-    cmd = ["ffmpeg", "-hide_banner", "-ss", f"{skip:.2f}", "-i", str(clip),
-           "-vf", f"{crop},split[a][b];[a]blackdetect@pic=d=1:pic_th=0.98,nullsink;"
-                  "[b]tblend=all_mode=difference,blackdetect@still=d=1:pix_th=0.10:pic_th=1.0"]
-    cmd += ["-af", "silencedetect=n=-50dB:d=1"] if has_audio else ["-an"]
-    log = await run(*cmd, "-f", "null", "-")
-    (clip.parent / "ffmpeg.log").write_text(log, encoding="utf-8")
+    src = ["ffmpeg", "-hide_banner", "-ss", f"{skip:.2f}", "-i", str(clip)]
+    # one blackdetect per pass: ffmpeg < 7 does not name the instance in its log, so pic and still would mix
+    log = await run(*src, "-vf", f"{crop},blackdetect@pic=d=1:pic_th=0.98",
+                    *(["-af", "silencedetect=n=-50dB:d=1"] if has_audio else ["-an"]), "-f", "null", "-")
+    still_log = await run(*src, "-an", "-vf", f"{crop},tblend=all_mode=difference,"
+                          "blackdetect@still=d=1:pix_th=0.10:pic_th=1.0", "-f", "null", "-")
+    (clip.parent / "ffmpeg.log").write_text(log + still_log, encoding="utf-8")
     times = re.findall(r"time=(\d+):(\d+):([\d.]+)", log)  # last progress line = clip length
     total = int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
     silence = longest(log, "silence", total) if has_audio else None
-    dark, still = intervals(log, "pic"), intervals(log, "still")
+    dark, still = intervals(log, "pic"), intervals(still_log, "still")
     longest_of = lambda ps: max((e - s for s, e in ps), default=0.0)  # noqa: E731
     return longest_overlap(dark, still), silence, longest_of(still), longest_of(dark)

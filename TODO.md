@@ -11,8 +11,11 @@
   - [ ] Decide: aha is resumed since 2026-12-03 14:53 ("ok to test"); README still says paused
   - [ ] Blocked: no Slack webhook in .env (#45); reports page not built (#49)
 - [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)
-- [ ] D-78 in Docker: prove a closed item leaves no window or sound in the next item's screen + sound recording (needs the monitor image built: your OK, it downloads base images)
-- [ ] D-78: tune `BROWSER_RESTART_EVERY` from a long run (memory of the shared Chrome after 20 / 50 items)
+- [x] D-78 in Docker: no window or playing sound carried into the next item (mute_audio after an audible item still AUDIO_SILENT; Chrome's leftover audio stream is corked), restarts on count and on a left-open window (2026-12-04)
+- [x] D-78: long run in Docker, 45 items on 3 Chromes: memory 802 → 843 MB per 20 items, item time flat, so 20 stays (2026-12-04)
+- [x] Docker image builds and judges the picture (D-80): all 25 fault rows CAUGHT incl. mute_audio
+- [ ] Docker: a single 1 s start-up stall trips the 5 % stall ratio on short windows (subs lab 8 s, Widevine starting at 13 s): 3 clean lab rows BUFFERING over 2 runs. Look at the ratio on short windows with `tune-detector` (rule 11)
+- [ ] Docker image has check.py, sweep.py, inject.py only: add worker.py, runmonitor.py, flow.py (and the dashboard) when the VM runs the queue
 - [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
 - [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all
 - [ ] D-75 title monitors: first real run on aha (one movie, one episode, Tv9) once you OK resuming the project; check "not released yet" titles and micro dramas play as expected

@@ -1,0 +1,46 @@
+  1 control-apple-bipbop     PASS            28.9s chrome=  801 MB procs=10 chrome#1 used= 1 contexts=0 sound=1 shared Chrome #1 started
+  2 apple-bipbop-16x9        BUFFERING       27.9s chrome=  806 MB procs=10 chrome#1 used= 2 contexts=0 sound=1 
+  3 shaka-angel-one-widevine BUFFERING       27.7s chrome=  939 MB procs=10 chrome#1 used= 3 contexts=0 sound=1 
+  4 control-apple-bipbop     PASS            29.3s chrome=  813 MB procs=10 chrome#1 used= 4 contexts=0 sound=1 
+  5 apple-bipbop-16x9        BUFFERING       27.6s chrome=  809 MB procs=10 chrome#1 used= 5 contexts=0 sound=1 
+  6 shaka-angel-one-widevine PASS            33.9s chrome=  936 MB procs=10 chrome#1 used= 6 contexts=0 sound=1 
+  7 control-apple-bipbop     PASS            27.4s chrome=  806 MB procs=10 chrome#1 used= 7 contexts=0 sound=1 
+  8 apple-bipbop-16x9        PASS            27.3s chrome=  806 MB procs=10 chrome#1 used= 8 contexts=0 sound=1 
+  9 shaka-angel-one-widevine PASS            27.1s chrome=  936 MB procs=11 chrome#1 used= 9 contexts=0 sound=1 
+ 10 control-apple-bipbop     PASS            27.7s chrome=  833 MB procs= 9 chrome#1 used=10 contexts=0 sound=1 
+ 11 apple-bipbop-16x9        PASS            27.0s chrome=  835 MB procs=10 chrome#1 used=11 contexts=0 sound=1 
+ 12 shaka-angel-one-widevine PASS            27.9s chrome=  968 MB procs=11 chrome#1 used=12 contexts=0 sound=1 
+ 13 control-apple-bipbop     PASS            27.9s chrome=  837 MB procs=10 chrome#1 used=13 contexts=0 sound=1 
+ 14 apple-bipbop-16x9        BUFFERING       27.1s chrome=  837 MB procs=10 chrome#1 used=14 contexts=0 sound=1 
+ 15 shaka-angel-one-widevine PASS            26.9s chrome=  969 MB procs=11 chrome#1 used=15 contexts=0 sound=1 
+ 16 control-apple-bipbop     PASS            26.7s chrome=  836 MB procs=10 chrome#1 used=16 contexts=0 sound=1 
+ 17 apple-bipbop-16x9        PASS            27.1s chrome=  837 MB procs= 9 chrome#1 used=17 contexts=0 sound=1 
+ 18 shaka-angel-one-widevine PASS            28.2s chrome=  969 MB procs=11 chrome#1 used=18 contexts=0 sound=1 
+ 19 control-apple-bipbop     PASS            27.4s chrome=  839 MB procs=10 chrome#1 used=19 contexts=0 sound=1 
+ 20 apple-bipbop-16x9        PASS            29.4s chrome=  837 MB procs=10 chrome#1 used=20 contexts=0 sound=1 
+ 21 shaka-angel-one-widevine PASS            28.5s chrome=  930 MB procs=15 chrome#2 used= 1 contexts=0 sound=1 shared Chrome #2 started (20 items done)
+ 22 control-apple-bipbop     PASS            29.1s chrome=  802 MB procs=14 chrome#2 used= 2 contexts=0 sound=1 
+ 23 apple-bipbop-16x9        PASS            29.5s chrome=  812 MB procs=14 chrome#2 used= 3 contexts=0 sound=1 
+ 24 shaka-angel-one-widevine PASS            29.1s chrome=  948 MB procs=15 chrome#2 used= 4 contexts=0 sound=1 
+ 25 control-apple-bipbop     PASS            27.6s chrome=  841 MB procs=14 chrome#2 used= 5 contexts=0 sound=1 
+ 26 apple-bipbop-16x9        PASS            27.3s chrome=  837 MB procs=14 chrome#2 used= 6 contexts=0 sound=1 
+ 27 shaka-angel-one-widevine PASS            27.1s chrome=  969 MB procs=15 chrome#2 used= 7 contexts=0 sound=1 
+ 28 control-apple-bipbop     PASS            27.3s chrome=  841 MB procs=14 chrome#2 used= 8 contexts=0 sound=1 
+ 29 apple-bipbop-16x9        BUFFERING       26.8s chrome=  841 MB procs=14 chrome#2 used= 9 contexts=0 sound=1 
+ 30 shaka-angel-one-widevine PASS            30.9s chrome=  974 MB procs=14 chrome#2 used=10 contexts=0 sound=1 
+ 31 control-apple-bipbop     PASS            28.9s chrome=  842 MB procs=13 chrome#2 used=11 contexts=0 sound=1 
+ 32 apple-bipbop-16x9        PASS            27.2s chrome=  843 MB procs=14 chrome#2 used=12 contexts=0 sound=1 
+ 33 shaka-angel-one-widevine PASS            27.8s chrome=  975 MB procs=15 chrome#2 used=13 contexts=0 sound=1 
+ 34 control-apple-bipbop     PASS            27.8s chrome=  843 MB procs=14 chrome#2 used=14 contexts=0 sound=1 
+ 35 apple-bipbop-16x9        PASS            27.4s chrome=  843 MB procs=14 chrome#2 used=15 contexts=0 sound=1 
+ 36 shaka-angel-one-widevine PASS            27.0s chrome=  976 MB procs=15 chrome#2 used=16 contexts=0 sound=1 
+ 37 control-apple-bipbop     PASS            27.1s chrome=  841 MB procs=14 chrome#2 used=17 contexts=0 sound=1 
+ 38 apple-bipbop-16x9        PASS            26.8s chrome=  844 MB procs=14 chrome#2 used=18 contexts=0 sound=1 
+ 39 shaka-angel-one-widevine PASS            27.0s chrome=  975 MB procs=15 chrome#2 used=19 contexts=0 sound=1 
+ 40 control-apple-bipbop     PASS            27.2s chrome=  843 MB procs=14 chrome#2 used=20 contexts=0 sound=1 
+ 41 apple-bipbop-16x9        PASS            28.1s chrome=  802 MB procs=18 chrome#3 used= 1 contexts=0 sound=1 shared Chrome #3 started (20 items done)
+ 42 shaka-angel-one-widevine PASS            28.4s chrome=  933 MB procs=19 chrome#3 used= 2 contexts=0 sound=1 
+ 43 control-apple-bipbop     PASS            27.3s chrome=  830 MB procs=18 chrome#3 used= 3 contexts=0 sound=1 
+ 44 apple-bipbop-16x9        PASS            27.6s chrome=  830 MB procs=18 chrome#3 used= 4 contexts=0 sound=1 
+ 45 shaka-angel-one-widevine PASS            27.1s chrome=  967 MB procs=19 chrome#3 used= 5 contexts=0 sound=1 
+DONE 45 items, 5 not PASS

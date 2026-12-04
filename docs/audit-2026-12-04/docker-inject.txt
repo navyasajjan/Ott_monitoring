@@ -1,0 +1,25 @@
+none                     CAUGHT  expected=PASS got=PASS  /app/runs/20261204-081402_control-apple-bipbop
+block_playlist           CAUGHT  expected=NO_START got=PLAYER_ERROR:manifestLoadError,NO_START  /app/runs/20261204-081430_control-apple-bipbop
+delay_segments           CAUGHT  expected=BUFFERING got=BUFFERING  /app/runs/20261204-081457_control-apple-bipbop
+mute_audio               CAUGHT  expected=AUDIO_SILENT got=AUDIO_SILENT  /app/runs/20261204-081524_control-apple-bipbop
+black_stream             CAUGHT  expected=BLACK got=BLACK  /app/runs/20261204-081551_control-apple-bipbop
+player_hidden            CAUGHT  expected=BLACK got=BLACK  /app/runs/20261204-081618_control-apple-bipbop
+live_none                CAUGHT  expected=PASS got=PASS  /app/runs/20261204-081653_lab-live
+live_stalled             CAUGHT  expected=LIVE_STALLED got=BUFFERING,LIVE_STALLED,AUDIO_SILENT  /app/runs/20261204-081732_lab-live
+video_gap                CAUGHT  expected=BUFFERING got=BUFFERING  /app/runs/20261204-081811_lab-live
+video_only               CAUGHT  expected=AUDIO_SILENT got=AUDIO_SILENT  /app/runs/20261204-081851_lab-live
+audio_only               CAUGHT  expected=BLACK got=FROZEN,BLACK  /app/runs/20261204-081930_lab-live
+session_expired          CAUGHT  expected=SESSION_EXPIRED got=SESSION_EXPIRED  /app/runs/20261204-082010_lab-live
+dark_scene               CAUGHT  expected=PASS got=PASS  /app/runs/20261204-082049_lab-live
+static_scene             CAUGHT  expected=PASS got=PASS  /app/runs/20261204-082129_lab-live
+silence_gap              CAUGHT  expected=PASS got=PASS  /app/runs/20261204-082208_lab-live
+subs_none                CAUGHT  expected=PASS got=PASS  /app/runs/20261204-082243_lab-subs
+subs_404                 CAUGHT  expected=SUBS_NOT_LOADING got=PASS +checks:SUBS_NOT_LOADING,SUBS_NOT_RENDERED  /app/runs/20261204-082333_lab-subs
+subs_empty               CAUGHT  expected=SUBS_EMPTY got=PASS +checks:SUBS_EMPTY,SUBS_NOT_RENDERED  /app/runs/20261204-082423_lab-subs
+subs_bad_timing          CAUGHT  expected=SUBS_BAD_TIMING got=BUFFERING +checks:SUBS_BAD_TIMING,SUBS_NOT_RENDERED  /app/runs/20261204-082514_lab-subs
+subs_wrong_lang          CAUGHT  expected=SUBS_WRONG_LANG got=BUFFERING +checks:SUBS_WRONG_LANG  /app/runs/20261204-082607_lab-subs
+ads_preroll_pod          CAUGHT  expected=PASS got=PASS  /app/runs/20261204-082659_lab-ads
+ads_midroll              CAUGHT  expected=PASS got=PASS  /app/runs/20261204-082741_lab-ads
+ad_stuck                 CAUGHT  expected=AD_STUCK got=PASS +checks:AD_STUCK  /app/runs/20261204-082823_lab-ads
+ad_no_resume             CAUGHT  expected=CONTENT_NOT_RESUMED got=PASS +checks:CONTENT_NOT_RESUMED  /app/runs/20261204-083102_lab-ads
+ad_restarts_film         CAUGHT  expected=CONTENT_WRONG_POSITION got=PASS +checks:CONTENT_WRONG_POSITION  /app/runs/20261204-083130_lab-ads

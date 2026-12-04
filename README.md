@@ -2,7 +2,7 @@
 
 A viewer-side monitor for an OTT platform. It plays channels in real Google Chrome (with DRM), watches each one for `window_s` seconds ([targets.yaml](poc/targets.yaml)), and alerts Slack when a channel won't start, buffers, freezes, goes black, goes silent, or the live stream stops.
 
-**Status: POC.** Public test streams and aha staging (`myplex-stag`) are checked on Windows; Docker/Linux is still to prove (see [Status](#status)). Rules for Claude Code and the map of where each fact lives: [CLAUDE.md](CLAUDE.md).
+**Status: POC.** Public test streams and aha staging (`myplex-stag`) are checked on Windows; Docker/Linux: test streams, Widevine and all fault rows proven 2026-12-04 (D-80), aha not yet run there (see [Status](#status)). Rules for Claude Code and the map of where each fact lives: [CLAUDE.md](CLAUDE.md).
 
 ## What it checks
 
@@ -160,21 +160,21 @@ The four POC pass criteria are in [docs/PRD.md](docs/PRD.md#poc-pass-criteria).
 
 | Criterion | Status |
 |---|---|
-| 1. DRM plays, real frames | 🟡 Widevine plays and real frames are recorded on Windows Chrome (`shaka-angel-one-widevine`, 2026-11-23); VM/Docker still to prove |
-| 2. Faults caught and alerted | 🟡 All 14 run rows CAUGHT / PASS on Windows; mute_audio needs Docker; Slack not configured yet |
+| 1. DRM plays, real frames | 🟡 Widevine plays and real frames are recorded on Windows Chrome (2026-11-23) and in Docker (2026-12-04, D-80); VM still to prove |
+| 2. Faults caught and alerted | 🟡 All 25 rows CAUGHT in Docker incl. mute_audio (2026-12-04, D-80); Slack not configured yet |
 | 3. Zero false alerts in 48 h | ⏳ not started |
 | 4. Every alert has a clip | 🟡 clips saved on FAIL; Slack upload not tested yet |
 
 ### Fault results (re-run `inject.py` after every build step)
 
-Latest full run: **2026-12-04, after one Chrome per run (D-78), Windows, exit 0: all 24 run rows CAUGHT, mute_audio skipped** (before: 2026-12-01, after the engine became flow steps (D-56): all 25 rows CAUGHT) (the 14 below + 5 subtitle + 5 ad lab rows + clean; mute_audio skipped, needs Docker). First run of the 5 ad lab cases: all as expected (pre-roll pod and mid-roll PASS; AD_STUCK, CONTENT_NOT_RESUMED, CONTENT_WRONG_POSITION caught in shadow checks).
+Latest full run: **2026-12-04, Docker (first time, D-80), exit 0: all 25 rows CAUGHT incl. mute_audio** (before the D-80 fixes black_stream, player_hidden and audio_only were MISSED in Docker; a 1 s start-up stall sometimes makes a clean subtitle-lab row BUFFERING there, see TODO). Earlier: 2026-12-04, after one Chrome per run (D-78), Windows, exit 0: all 24 run rows CAUGHT, mute_audio skipped (before: 2026-12-01, after the engine became flow steps (D-56): all 25 rows CAUGHT) (the 14 below + 5 subtitle + 5 ad lab rows + clean; mute_audio skipped, needs Docker). First run of the 5 ad lab cases: all as expected (pre-roll pod and mid-roll PASS; AD_STUCK, CONTENT_NOT_RESUMED, CONTENT_WRONG_POSITION caught in shadow checks).
 
 | Fault (expected result: `fault-test` skill) | Got |
 |---|---|
 | none (clean) | PASS ✅ |
 | block_playlist | NO_START ✅ |
 | delay_segments | BUFFERING ✅ |
-| mute_audio | skipped: needs Docker |
+| mute_audio | AUDIO_SILENT ✅ (Docker) |
 | black_stream | BLACK ✅ |
 | player_hidden | BLACK ✅ |
 | live_none (lab) | PASS ✅ |
@@ -185,7 +185,7 @@ Latest full run: **2026-12-04, after one Chrome per run (D-78), Windows, exit 0:
 | session_expired (lab) | SESSION_EXPIRED ✅ |
 | dark_scene (hard negative) | PASS ✅ (`DARK_SCENE`) |
 | static_scene (hard negative) | PASS ✅ (`STATIC_SCENE`) |
-| silence_gap (hard negative) | PASS ✅ (silence rule unit-tested; Linux proof needs Docker) |
+| silence_gap (hard negative) | PASS ✅ (Docker) |
 
 Real hard negative: the Angel One DRM intro (7 s dark starfield) now PASSes with no `skip_s` (was BLACK).
 
@@ -200,12 +200,14 @@ History:
 | 2026-11-23 | 4. Local live lab | 4/4 (+ 2 clean PASS) | live edge flat 26.3 s / 20 s |
 | 2026-11-23 | 5a. Lab faults (no Docker) | 9/9 (+ 2 clean PASS) | Chaos Stream Proxy faults wait for Docker |
 | 2026-11-23 | 6. Hard negatives | 9/9 + 3/3 hard negatives PASS (+ 2 clean PASS) | BLACK needs black + motionless; silence needs 80 % of the window |
+| 2026-12-04 | Docker image (D-80) | 25/25 | first Docker run; mute_audio proven; black / dark / still fixed for ffmpeg 6.1 and Chrome's bar |
 
 ## Contributing
 
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-04:** **The Docker image builds and catches black screens** (D-80). First Docker run: the image did not build (no `playwright` command before pip, pydantic missing) and, once built, black, dark and frozen picture were never detected (ffmpeg 6.1 log without filter names; Chrome's 85-px bar pushed the page below the 720-px virtual screen). Fixed: one ffmpeg pass per picture detector, a 1280x1024 virtual screen recorded whole. inject.py in Docker: all 25 rows CAUGHT incl. mute_audio. One Chrome per run (D-78) in Docker: no window or sound carried into the next item, restarts every 20 items, 45-item run with flat memory and item time. Merged with Phase 1+2 (D-77, D-79). tests/test_decide.py +1.
 - **2026-12-04:** **Runs queue up, flows show their steps live, alert settings work** (D-79, dashboard audit Phase 2). Run selected and a card's Run can be pressed again while a run waits or plays: each waits its turn, one stream at a time. A test flow run shows each step as Passed, Running or Waiting and its log while it plays. A monitor's *alert after N failures* and *recovery message* settings now work. The worker hides Chrome unless `HEADLESS=0` (a visible window closed by hand ended checks). Every page shows *Database down* or *Worker stopped* in the top bar. Failed flow items name the failed step. tests/test_phase2.py (10). Verified on test streams and a local mock OTT site: 5 typed names searched one after another, each with its own result and evidence.
 - **2026-12-04:** **One Chrome per run, a fresh context per item** (D-78). Monitor runs, scheduled checks and the sweep keep Chrome open between items instead of starting it for every item; each item still starts clean (its own cookies, storage, window, login, video and run folder). A new Chrome starts after a crash (that item stays *Could not run*, no retry), when a window of the last item is still open, and every 20 items (`BROWSER_RESTART_EVERY`). `BROWSER_REUSE=0` brings back the old way. Single checks, fault runs and test flows are unchanged. Proven on test streams (incl. Widevine), a killed Chrome, and two aha Tv9 Telugu checks; not yet in Docker. tests/test_browser_reuse.py (9).
 - **2026-12-04:** **Runs stay in their own project; a crash of our browser is never a pass** (D-77, dashboard audit Phase 1). Check live TV and Sweep next N show only in the project that owns the catalogue (aha) and the API, worker and monitor runner refuse them, or any item of another project, everywhere else. When our Chrome crashes or closes, the item says *Could not run* with the step and the error and keeps its evidence link; its tests show *Could not run* (not *No problem found*), stay out of the rate, and never count towards a DOWN alert; a run with only such errors is *Could not run*, not *Failed*. Failed checks and flows now say why in the run list. tests/test_phase1_safety.py (20).

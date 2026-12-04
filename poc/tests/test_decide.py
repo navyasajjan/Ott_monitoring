@@ -283,6 +283,12 @@ def test_intervals_reads_one_named_detector() -> None:
     assert intervals(LOG, "still") == [(6.0, 9.0), (20.0, 30.0)]
 
 
+def test_intervals_reads_ffmpeg_6_lines_without_the_name() -> None:
+    # Docker's ffmpeg 6.1 printed this for a black_stream fault and the check said "black 0.0 s" (2026-12-04)
+    old = "[blackdetect @ 0x57505c61f1c0] black_start:0.836654 black_end:22.4367 black_duration:21.6\n"
+    assert intervals(old, "pic") == intervals(old, "still") == [(0.836654, 22.4367)]
+
+
 def test_longest_overlap_of_black_and_motionless() -> None:
     assert longest_overlap(intervals(LOG, "pic"), intervals(LOG, "still")) == 3.0
     assert longest_overlap([(0, 5)], [(5, 9)]) == 0.0
