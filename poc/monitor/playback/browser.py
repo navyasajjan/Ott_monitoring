@@ -281,7 +281,10 @@ SHARED: contextvars.ContextVar[Chrome | None] = contextvars.ContextVar("shared_c
 
 
 def restart_every() -> int:
-    return int(os.getenv("BROWSER_RESTART_EVERY") or 20)
+    try:
+        return int(os.getenv("BROWSER_RESTART_EVERY") or 20)
+    except ValueError:  # a typo in .env must not stop every run
+        return 20
 
 
 @contextlib.asynccontextmanager
@@ -373,9 +376,15 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         ok = True
     finally:
         if shared:
-            with contextlib.suppress(Exception):  # Chrome already gone: the crash itself is reported
+            gone = False
+            try:
                 await ctx.close()  # closes this item's window and saves its page video
-            shared.release(ok and browser.is_connected())
+            except Exception:
+                gone = True
+            gone = gone or not browser.is_connected()
+            shared.release(ok and not gone)
+            if ok and gone:  # Chrome died after the last step: a monitor error, never judged (D-77)
+                raise RuntimeError("Chrome closed before this item's window could be closed")
         else:
             await ctx.close()
             await browser.close()

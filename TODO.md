@@ -14,7 +14,8 @@
 - [x] D-78 in Docker: no window or playing sound carried into the next item (mute_audio after an audible item still AUDIO_SILENT; Chrome's leftover audio stream is corked), restarts on count and on a left-open window (2026-12-04)
 - [x] D-78: long run in Docker, 45 items on 3 Chromes: memory 802 → 843 MB per 20 items, item time flat, so 20 stays (2026-12-04)
 - [x] Docker image builds and judges the picture (D-80): all 25 fault rows CAUGHT incl. mute_audio
-- [ ] Docker: a single 1 s start-up stall trips the 5 % stall ratio on short windows (subs lab 8 s, Widevine starting at 13 s): 3 clean lab rows BUFFERING over 2 runs. Look at the ratio on short windows with `tune-detector` (rule 11)
+- [ ] Docker: a single 1 s start-up stall trips the 5 % stall ratio on short windows (subs lab 8 s, Widevine starting at 13 s): 3 clean lab rows BUFFERING over 2 runs. Look at the ratio on short windows with `tune-detector` (rule 11). Same cause: Widevine in Docker starts at 13-19 s (page 6 s to open), once over the 15 s NO_START limit
+- [ ] Docker (review 2026-12-04, low): the whole-page crop fallback (page already gone) ignores Chrome's 85-px bar; title / search / flow items still start a Playwright driver per item inside a shared-Chrome run (speed only)
 - [ ] Docker image has check.py, sweep.py, inject.py only: add worker.py, runmonitor.py, flow.py (and the dashboard) when the VM runs the queue
 - [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
 - [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all

@@ -16,6 +16,7 @@ from typing import Any
 from psycopg import Error as DbError
 
 from monitor import config, flowstore, jobqueue, monitors, pause, procs, state, sweep
+from monitor.detection.media import linux_capture
 
 POLL_S = 2  # how often an idle worker looks for a new job
 STUCK_S = 1800  # a runner with no output this long is stuck: aborted so it cannot hold the queue forever (D-73)
@@ -50,7 +51,8 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
 def child_env(kind: str) -> dict[str, str]:
     """A run's environment. Chrome is hidden unless HEADLESS=0 is set: a visible window can be closed by hand, which
     ends the check as a monitor error (audit 2026-12-04, #6). Login always shows its window (the OTP is typed there)."""
-    hidden = {} if kind == "login" else {"HEADLESS": os.environ.get("HEADLESS", "1")}
+    # Docker records the Xvfb screen (D-80): a hidden Chrome would leave every clip blank, so it shows there
+    hidden = {} if kind == "login" else {"HEADLESS": os.environ.get("HEADLESS", "0" if linux_capture() else "1")}
     return {**os.environ, "PYTHONUNBUFFERED": "1", **hidden}
 
 

@@ -137,6 +137,12 @@ def test_worker_hides_chrome_by_default_but_never_the_login_window(monkeypatch: 
     assert worker.child_env("monitor")["HEADLESS"] == "0"
 
 
+def test_in_docker_the_worker_shows_chrome_on_the_recorded_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HEADLESS", raising=False)
+    monkeypatch.setattr(worker, "linux_capture", lambda: True)  # Xvfb + ffmpeg: a hidden Chrome = blank clips
+    assert worker.child_env("monitor")["HEADLESS"] == "0"
+
+
 def test_health_shows_worker_and_database_even_with_an_empty_queue(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     h = client.get("/api/status").json()["health"]
     assert h["db"] is True and h["worker"] is False  # never checked in

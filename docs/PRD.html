@@ -701,7 +701,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt   # playwright, faster-whisper, pyyaml, requests, rapidfuzz
 COPY . .
-CMD [&quot;sh&quot;,&quot;-c&quot;,&quot;Xvfb :99 -screen 0 1280x720x24 &amp; pulseaudio -D --exit-idle-time=-1 &amp;&amp; pactl load-module module-null-sink sink_name=mon &amp;&amp; cron -f&quot;]
+CMD [&quot;sh&quot;,&quot;-c&quot;,&quot;Xvfb :99 -screen 0 1280x1024x24 &amp; pulseaudio -D --exit-idle-time=-1 &amp;&amp; pactl load-module module-null-sink sink_name=mon &amp;&amp; cron -f&quot;]
 </code></pre>
 <h3 id="building-the-vendored-sdk">Building the vendored SDK</h3>
 <pre><code>git submodule add https://github.com/openqoe/openqoe-dev openqoe

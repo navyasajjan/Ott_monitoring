@@ -1408,7 +1408,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt   # playwright, faster-whisper, pyyaml, requests, rapidfuzz
 COPY . .
-CMD ["sh","-c","Xvfb :99 -screen 0 1280x720x24 & pulseaudio -D --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=mon && cron -f"]
+CMD ["sh","-c","Xvfb :99 -screen 0 1280x1024x24 & pulseaudio -D --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=mon && cron -f"]
 ```
 
 ### Building the vendored SDK

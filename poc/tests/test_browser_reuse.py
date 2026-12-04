@@ -134,6 +134,20 @@ def test_a_crash_is_an_error_for_that_item_only_and_the_next_item_gets_a_new_chr
     assert (config.RUNS / next(p.name for p in config.RUNS.iterdir() if (p / "result.json").exists())).is_dir()
 
 
+def test_chrome_dying_after_the_last_step_is_an_error_never_a_pass(fake: dict[str, Any]) -> None:
+    def die(s: dict[str, Any]) -> None:
+        if s["item"] == 2:
+            s["browsers"][-1].connected = False  # every step done, then Chrome goes before the window closes
+    fake["on_item"] = die
+    assert asyncio.run(_items(3)) == ["PASS", "ERROR", "PASS"]  # review 2026-12-04: was judged (could PASS)
+    assert [b.made for b in fake["browsers"]] == [2, 1]
+
+
+def test_a_typo_in_the_restart_setting_keeps_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BROWSER_RESTART_EVERY", "20 items")
+    assert browser.restart_every() == 20
+
+
 def test_a_window_left_open_by_the_last_item_means_a_new_chrome(fake: dict[str, Any]) -> None:
     def stick(s: dict[str, Any]) -> None:
         s["browsers"][-1].stuck = s["item"] == 1  # item 1's context will not close
