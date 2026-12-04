@@ -10,6 +10,7 @@
   - [ ] Low: raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36); no false alarm on incidents (#30)
   - [ ] Decide: aha is resumed since 2026-12-03 14:53 ("ok to test"); README still says paused
   - [ ] Blocked: no Slack webhook in .env (#45); reports page not built (#49)
+  - [ ] Review 2026-12-04 (low): live steps.json is rewritten only on a log line, so a silent step can show Running after it ended; the live log shows the log-cap line with a junk time; live / sweep jobs queued before D-77 fail in the new worker (fail safe, queue was empty)
 - [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)
 - [x] D-78 in Docker: no window or playing sound carried into the next item (mute_audio after an audible item still AUDIO_SILENT; Chrome's leftover audio stream is corked), restarts on count and on a left-open window (2026-12-04)
 - [x] D-78: long run in Docker, 45 items on 3 Chromes: memory 802 → 843 MB per 20 items, item time flat, so 20 stays (2026-12-04)

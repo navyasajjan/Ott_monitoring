@@ -142,13 +142,36 @@ def test_a_crashed_check_keeps_its_folder_reason_and_failed_step(crashing: None)
     assert "watch_playback" in r["note"] and "browser has been closed" in r["note"] and "not the stream" in r["note"]
 
 
+def test_a_crash_message_never_keeps_a_query_string(crashing: None, monkeypatch, capsys) -> None:
+    async def watch(*a: Any) -> None:
+        raise TimeoutError("Timeout 30000ms exceeded navigating to https://cdn.example/play.m3u8?token=SECRET123")
+    monkeypatch.setattr(browser, "_watch", watch)
+    rows: list[dict[str, Any]] = []
+    asyncio.run(runner.main(["test"], False, None, None, rows))
+    assert "SECRET123" not in json.dumps(rows) + capsys.readouterr().out  # review 2026-12-04 (Safety 8)
+    assert "https://cdn.example/play.m3u8" in rows[0]["error"]
+    from monitor.flow import engine
+    assert "SECRET123" not in engine._short("goto https://x/a?token=SECRET123 failed")
+
+
+def test_a_failed_live_view_link_never_stops_the_check(crashing: None) -> None:
+    def broken(out: Path) -> None:
+        raise OSError("database is down")
+    with pytest.raises(RuntimeError) as e:  # the fixture's own browser crash, not the link
+        asyncio.run(browser.check_once(None, {"name": "test", "kind": "hls", "window_s": 5}, on_start=broken))  # type: ignore[arg-type]
+    log = (e.value.run_folder / "log.txt").read_text(encoding="utf-8")  # type: ignore[attr-defined]
+    assert "could not link this run folder" in log and "Target page" in log
+
+
 def test_monitor_errors_never_raise_a_down_alert(crashing: None, monkeypatch) -> None:
     sent: list[str] = []
     monkeypatch.setattr(state.alerts, "slack", lambda text, evidence=None: sent.append(text))
     for _ in range(3):
         asyncio.run(runner.main(["test"], True, None, None, []))
     f = config.STATE_FILE
-    assert sent == [] and "test" not in (json.loads(f.read_text()) if f.exists() else {})  # not counted as a fail
+    assert "test" not in json.loads(f.read_text())  # not counted as the stream's fail
+    # review 2026-12-04: but the maintainer hears of it once (BR-004), never as DOWN
+    assert len(sent) == 1 and sent[0].startswith(":warning: MONITOR ERROR") and "DOWN `test`" not in sent[0]
 
 
 def test_a_monitor_error_between_failures_does_not_reset_the_count(tmp_path: Path, monkeypatch) -> None:

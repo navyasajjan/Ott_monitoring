@@ -11,15 +11,29 @@ from monitor import alerts, config, procs
 from monitor.detection.rules import Verdict, summary
 
 
+MONITOR_KEY = "_monitor"  # state.json entry for our own browser's errors, apart from every target
+
+
 def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, recovery: bool = True) -> None:
     """Fail `after` times in a row (a monitor's "alert after N", default 2, BR-001) -> DOWN alert. First PASS after
     DOWN -> RESOLVED alert, unless the monitor turned recovery messages off. A monitor error (our browser crashed,
-    not the stream) is neither a failure nor a pass: the count stays as it was."""
-    if any(str(r).startswith("MONITOR_ERROR") for r in v.reasons):
-        return
+    not the stream) is neither a failure nor a pass for the target: its count stays as it was. Monitor errors have
+    their own count (MONITOR_KEY): `after` in a row -> one maintainer alert (BR-004), reset by any real result."""
     state = json.loads(config.STATE_FILE.read_text()) if config.STATE_FILE.exists() else {}
-    s = state.setdefault(name, {"fails": 0, "down": False})
+    mon = state.setdefault(MONITOR_KEY, {"fails": 0, "down": False})
     msg = None
+    if any(str(r).startswith("MONITOR_ERROR") for r in v.reasons):
+        mon["fails"] += 1
+        if mon["fails"] >= max(1, after) and not mon["down"]:
+            mon["down"] = True
+            msg = (f":warning: MONITOR ERROR: our browser failed {mon['fails']} checks in a row, last on `{name}` "
+                   f"({', '.join(v.reasons)}). Not a stream problem; nothing is alerted as DOWN. Evidence: `{out}`")
+        config.STATE_FILE.write_text(json.dumps(state, indent=1))
+        if msg and alert:
+            alerts.slack(msg, out)
+        return
+    mon.update(fails=0, down=False)  # a real result: the monitor works again
+    s = state.setdefault(name, {"fails": 0, "down": False})
     if v.ok:
         if s["down"] and recovery:
             msg = f":white_check_mark: RESOLVED `{name}` is playing again"

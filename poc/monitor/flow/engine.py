@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from monitor.evidence import scrub
+
 Handler = Callable[[Any, dict[str, Any]], Awaitable[Any]]
 
 ACTIONS: dict[str, Handler] = {}
@@ -66,7 +68,7 @@ def action(name: str, *, title: str = "", group: str = "Internal", params: type[
 
 
 def _short(x: Any) -> str:
-    return str(x)[:300]
+    return scrub(str(x))[:300]  # errors reach result.json, the DB and run notes: no query strings (Safety 8)
 
 
 async def run_steps(ctx: Any, steps: list[dict[str, Any]], records: list[dict[str, Any]],
@@ -107,10 +109,10 @@ async def run_steps(ctx: Any, steps: list[dict[str, Any]], records: list[dict[st
             rec["status"], rec["error"], rec["expected"], rec["actual"] = "FAILED", _short(e), _short(e.expected), _short(e.actual)
             error = error or e  # kept as raised: a JourneyFailed carries its stage code (D-76)
         except Exception as e:  # noqa: BLE001  # recorded, then handed back: the caller keeps its own crash handling
-            rec["status"], rec["error"] = "FAILED", f"{type(e).__name__}: {e}"[:300]
+            rec["status"], rec["error"] = "FAILED", _short(f"{type(e).__name__}: {e}")
             if isinstance(e, asyncio.TimeoutError) and st.get("timeout_s"):  # the step's own limit (or a timeout inside it)
                 rec["expected"], rec["actual"] = f"done within {st['timeout_s']} s", "timed out"
-                rec["error"] = str(e) or f"no result within {st['timeout_s']} s"
+                rec["error"] = _short(e) or f"no result within {st['timeout_s']} s"
             error = error or e
         if rec["status"] == "FAILED":
             if error is None:

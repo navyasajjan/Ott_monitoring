@@ -121,8 +121,6 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     `on_start` gets the run folder as soon as it exists (a flow run links it, so its steps show while it plays)."""
     out = config.RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
-    if on_start:
-        on_start(out)
     log: list[str] = []
     shadow: list[dict[str, Any]] = []  # PRD-15 check results: recorded, never change the verdict (BR-1503)
     steps: list[dict[str, Any]] = []  # one row per flow step (P1): which step ran, failed or was blocked
@@ -138,6 +136,11 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
     say(f"check {target['name']} ({target['kind']}{', live' if target.get('live') else ''}), "
         + (f"flow of {len(flow)} steps" if flow is not None else f"watching {target['window_s']} s")
         + ("" if want is None else f", selected tests own {len(want)} result codes"))
+    if on_start:
+        try:
+            on_start(out)
+        except Exception as e:  # noqa: BLE001  # only the live view's link (e.g. a database blip): the check goes on
+            say(f"could not link this run folder for the live view ({type(e).__name__}); the check goes on")
     try:
         v = await _watch(pw, target, fault, out, say, shadow, steps, flow, want)
     except BaseException as e:  # a crash still leaves a log and a result, so the dashboard can show it

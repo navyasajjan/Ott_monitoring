@@ -269,7 +269,8 @@ def api_monitors(project: str) -> list[dict[str, Any]]:
     last: dict[int, dict[str, Any]] = {}
     for r in monitors.runs(limit=500):  # newest first: the first per monitor is its latest
         last.setdefault(r["monitor_id"], r)
-    return [_view(m, last.get(m["id"])) for m in monitors.all_monitors(project)]
+    return [_view(m, last.get(m["id"])) for m in monitors.all_monitors(project)
+            if not (m["name"] == RUN_NOW and m["mode"] == "once")]  # ad-hoc runs' holder: its runs show, not a card
 
 
 @router.get("/api/projects/{project}/monitor-options")
@@ -373,6 +374,7 @@ def api_monitor_titles(mid: int, limit: int = 10) -> list[dict[str, Any]]:
 
 @router.post("/api/projects/{project}/monitors")
 def api_monitor_create(project: str, body: Monitor, request: Request) -> dict[str, Any]:
+    reserved(body)
     items = check(project, body)
     now = monitors._now()
     mid = db.connect().execute(
@@ -387,6 +389,11 @@ def api_monitor_create(project: str, body: Monitor, request: Request) -> dict[st
 RUN_NOW = "Run now"  # the hidden run-once monitor per project that ad-hoc runs belong to (Run selected, card Run)
 
 
+def reserved(body: Monitor) -> None:
+    if body.mode == "once" and body.name.lower() == RUN_NOW.lower():
+        raise HTTPException(422, f'"{RUN_NOW}" is the name of ad-hoc runs: pick another name')
+
+
 @router.post("/api/projects/{project}/run-now")
 def api_run_now(project: str, body: Monitor, request: Request) -> dict[str, Any]:
     """Queue the chosen items once, as a run of the project's "Run now" monitor, without editing that monitor (an edit
@@ -394,17 +401,21 @@ def api_run_now(project: str, body: Monitor, request: Request) -> dict[str, Any]
     if status()["state"] == "paused":
         raise HTTPException(409, "monitor is paused: no new run")
     body = body.model_copy(update={"name": RUN_NOW, "mode": "once"})
-    items = check(project, body)
+    items = check(project, body)  # also: the environment and account belong to this project
     con = db.connect()
-    m = con.execute("SELECT id FROM monitors WHERE project=%s AND name=%s AND mode='once' AND NOT archived ORDER BY id LIMIT 1",
-                    (project, RUN_NOW)).fetchone()
-    if not m:
-        now = monitors._now()
-        m = con.execute("INSERT INTO monitors (project, name, items, alerts, mode, schedule, created_at, updated_at) "
-                        "VALUES (%s,%s,%s,%s,'once',%s,%s,%s) RETURNING id",
-                        (project, RUN_NOW, Jsonb(items), Jsonb(body.alerts), Jsonb(sched_of(body)), now, now)).fetchone()
+    with con.transaction():  # two first clicks at once make one "Run now" monitor, not two
+        con.execute("SELECT pg_advisory_xact_lock(%s)", (monitors.TICK_LOCK,))
+        m = con.execute("SELECT id FROM monitors WHERE project=%s AND name=%s AND mode='once' AND NOT archived ORDER BY id LIMIT 1",
+                        (project, RUN_NOW)).fetchone()
+        if not m:
+            now = monitors._now()
+            m = con.execute("INSERT INTO monitors (project, name, items, alerts, mode, schedule, created_at, updated_at) "
+                            "VALUES (%s,%s,%s,%s,'once',%s,%s,%s) RETURNING id",
+                            (project, RUN_NOW, Jsonb(items), Jsonb(body.alerts), Jsonb(sched_of(body)), now, now)).fetchone()
+    settings = {"environment_id": body.environment_id, "account_id": body.account_id, "window_s": body.window_s,
+                "alerts": body.alerts}  # this run's own, not the shared monitor's
     try:
-        rid = monitors.run_now(m["id"], request.client.host if request.client else "?", items, queue=True)
+        rid = monitors.run_now(m["id"], request.client.host if request.client else "?", items, queue=True, settings=settings)
     except jobqueue.Refused as e:
         raise HTTPException(409, str(e)) from None
     audit("monitor-run", request, monitor=m["id"], run=rid, adhoc=len(items))
@@ -414,6 +425,7 @@ def api_run_now(project: str, body: Monitor, request: Request) -> dict[str, Any]
 @router.put("/api/monitors/{mid}")
 def api_monitor_edit(mid: int, body: Monitor, request: Request) -> dict[str, Any]:
     m = _get(mid)
+    reserved(body)
     items = check(m["project"], body)
     db.connect().execute(
         "UPDATE monitors SET name=%s, environment_id=%s, account_id=%s, items=%s, live_every_min=%s, vod_every_min=%s, "
