@@ -55,7 +55,8 @@ def api_projects() -> list[dict[str, Any]]:
                     "published": sum(f["project"] == p["id"] and bool(f["published"]) and not f["archived"] for f in flows),
                     "last_run": mine[0]["started_at"] if mine else None,
                     "runs_24h": sum(r["started_at"] >= since for r in mine),
-                    "failures_24h": sum(r["started_at"] >= since and r["result"] == "FAIL" for r in mine)})
+                    "failures_24h": sum(r["started_at"] >= since and r["result"] == "FAIL" for r in mine),
+                    "catalogue": of.get(sweep.TARGET) == p["id"]})  # Check live TV / sweep run only in this project
     return out
 
 

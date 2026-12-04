@@ -1,6 +1,14 @@
 # TODO
 
 ## Now
+- [ ] Dashboard audit 2026-12-04 ([docs/dashboard-audit-2026-12-04.md](docs/dashboard-audit-2026-12-04.md)), fixes waiting for OK:
+  - [x] High: Active Runs shows Check live TV / Sweep next N (both aha) on every project, Test streams included (#37): bound to the project in UI, API, worker and runner (D-77)
+  - [x] High: a monitor-error item loses its evidence link and reason, and its tests are saved as CLEAR (#4, #5): kept, ERROR (Could not run), no alert count (D-77)
+  - [ ] Medium: a second Run now / Run selected / card Run is refused while one waits or plays (shared "Run now" monitor) (#9)
+  - [ ] Medium: checks open a visible Chrome on Windows; closing it ends the run (#6)
+  - [ ] Low: worker-down warning only on Active Runs (#39); raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36); no false alarm on incidents (#30)
+  - [ ] Decide: aha is resumed since 2026-12-03 14:53 ("ok to test"); README still says paused
+  - [ ] Blocked: no Slack webhook in .env (#45); reports page not built (#49)
 - [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
 - [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all
 - [ ] D-75 title monitors: first real run on aha (one movie, one episode, Tv9) once you OK resuming the project; check "not released yet" titles and micro dramas play as expected

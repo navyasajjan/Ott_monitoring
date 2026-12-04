@@ -24,6 +24,10 @@ STUCK_S = 1800  # a runner with no output this long is stuck: aborted so it cann
 def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
     """The exact terminal commands (README), run one after another. Flows are flow run ids (flow.py validates
     each again before it runs); a monitor run checks its targets against targets.yaml again (runmonitor.py)."""
+    if kind in ("live", "sweep"):  # queued from one project: refuse if the catalogue target is not that project's
+        t = next((t for t in config.load_targets() if t["name"] == sweep.TARGET), None)
+        if not t or args.get("project") != config.project_of(t):
+            raise ValueError(f"{sweep.TARGET} is not a target of project {args.get('project')}")
     if kind == "live":
         return [[sys.executable, "check.py", "--target", sweep.TARGET, "--no-alert"]]
     if kind == "sweep":

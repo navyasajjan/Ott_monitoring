@@ -90,8 +90,8 @@ def codes_for(ids: list[str], live: bool | None = None) -> set[str]:
 
 
 def results_for(ids: list[str], codes: set[str], live: bool | None = None) -> dict[str, str]:
-    """Each selected test's own result for one run: FAIL / CLEAR (no problem found) / NOT_RUN (not built) /
-    NOT_APPLICABLE (a Live TV test on a movie, or the other way round, D-75)."""
+    """Each selected test's own result for one run: FAIL / CLEAR (no problem found) / ERROR (our side broke, the
+    stream was not judged) / NOT_RUN (not built) / NOT_APPLICABLE (a Live TV test on a movie, or the other way round, D-75)."""
     tests = by_id()
     return {i: test_result(tests[i], codes) if applies(tests[i], live) else "NOT_APPLICABLE" for i in ids if i in tests}
 
@@ -104,7 +104,10 @@ def run_codes(result: dict[str, Any]) -> set[str]:
 
 
 def test_result(test: dict[str, Any], codes: set[str]) -> str:
-    """FAIL if the run raised one of the test's codes, CLEAR if not. Never PASS: a missing code is not proof."""
+    """FAIL if the run raised one of the test's codes, CLEAR if not. Never PASS: a missing code is not proof.
+    ERROR if the monitor itself broke: the stream was never judged, so neither CLEAR nor a stream FAIL."""
     if test["status"] not in RUNNABLE:
         return "NOT_RUN"
+    if "MONITOR_ERROR" in codes:
+        return "ERROR"
     return "FAIL" if codes & set(test["codes"]) else "CLEAR"

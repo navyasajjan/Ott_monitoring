@@ -29,7 +29,7 @@ export function MonitorRunsPage({ project }: { project: string }) {
                   <td><a href={`#monitorrun/${r.id}`}>#{r.id}</a></td>
                   <td>{r.name}</td>
                   <td><Badge c={w[0]} i={w[1]}>{w[2]}</Badge></td>
-                  <td className="small">{items.length ? `${n("PASSED")} passed · ${n("FAILED") + n("ERROR")} failed · ${n("BLOCKED")} blocked${n("ABORTED") + n("CANCELLED") ? ` · ${n("ABORTED")} aborted · ${n("CANCELLED")} cancelled` : ""}` : `${r.definition.items?.length ?? 0} items`}</td>
+                  <td className="small">{items.length ? `${n("PASSED")} passed · ${n("FAILED")} failed · ${n("ERROR") ? `${n("ERROR")} could not run · ` : ""}${n("BLOCKED")} blocked${n("ABORTED") + n("CANCELLED") ? ` · ${n("ABORTED")} aborted · ${n("CANCELLED")} cancelled` : ""}` : `${r.definition.items?.length ?? 0} items`}</td>
                   <td className="small muted">{dayTime(r.started_at ?? r.created_at)}</td>
                   <td className="small muted">{took(r)}</td>
                   <td><JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} /></td>

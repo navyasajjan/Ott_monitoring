@@ -182,7 +182,7 @@ export function LiveStrip({ run, status, opts, toast, next }: { run: MonitorRun;
       <div className="mon-top"><b>{run.name}</b><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
         <Badge c={w[0]} i={w[1]}>{w[2]}</Badge><JobControl job={run.job_id} state={run.state} aborting={run.job_cancel} toast={toast} /></span></div>
       <div className="progress" aria-label={`${finished} of ${items.length} done`}><i style={{ width: `${(100 * finished) / Math.max(1, items.length)}%` }} /></div>
-      <p className="small" style={{ margin: "4px 0" }}>{finished} done · {items.length - finished} left · {count("PASSED")} passed · {count("FAILED") + count("ERROR")} failed
+      <p className="small" style={{ margin: "4px 0" }}>{finished} done · {items.length - finished} left · {count("PASSED")} passed · {count("FAILED")} failed{count("ERROR") ? ` · ${count("ERROR")} could not run` : ""}
         {next ? <span className="muted"> · next scheduled run {dayTime(next)}</span> : null}</p>
       {now && run.state === "running" && <p className="small" style={{ margin: "0 0 4px" }}><b>Now:</b> {itemLabel(now.item, opts, cur?.title)}
         {nowTests.length > 0 && <span className="muted"> · tests (one playback checks them all): {nowTests.slice(0, 4).join(", ")}{nowTests.length > 4 ? ` +${nowTests.length - 4}` : ""}</span>}

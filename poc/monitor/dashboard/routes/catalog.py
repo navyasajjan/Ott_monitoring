@@ -52,6 +52,7 @@ def _result(test: dict[str, Any], run: dict[str, Any], chosen: dict[str, dict[st
 
 
 def _rate(words: list[str], good: str) -> float | None:
+    words = [w for w in words if w != "ERROR"]  # our browser broke: the stream was not judged, so not in the rate
     return round(100 * sum(w == good for w in words) / len(words), 1) if words else None
 
 

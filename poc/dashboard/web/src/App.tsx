@@ -150,7 +150,7 @@ export default function App() {
                 </div>
               )}
               {view === "overview" && <OverviewPage project={project} status={status} toast={toast} />}
-              {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} />}
+              {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} project={current} />}
               {view === "runs" && pov && <RunsPage ov={pov} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
               {view === "incidents" && pov && <IncidentsPage ov={pov} />}

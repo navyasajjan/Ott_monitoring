@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from monitor import config, db, flowstore, jobqueue, monitors, registry, search, titles
+from monitor import config, db, flowstore, jobqueue, monitors, registry, search, sweep, titles
 from monitor.dashboard.services.readers import audit, status
 
 router = APIRouter()
@@ -192,6 +192,8 @@ def check(project: str, body: Monitor) -> list[dict[str, Any]]:
                 bad.append(f"item {n}: flow {it.flow} is not a published flow of {project}")
         elif it.kind == "sweep" and not (it.limit and 1 <= it.limit <= 200):  # CLAUDE.md Safety 5
             bad.append(f"item {n}: a catalogue batch is 1 to 200 titles")
+        elif it.kind == "sweep" and sweep.TARGET not in mine:  # the sweep plays this target's catalogue only
+            bad.append(f"item {n}: the catalogue sweep plays {sweep.TARGET}, which is not a target of {project}")
     if len(seen) > titles.MAX_TITLES:
         bad.append(f"{len(seen)} titles and names: at most {titles.MAX_TITLES} per monitor (one stream at a time)")
     floor = p["min_interval_min"]

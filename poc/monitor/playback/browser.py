@@ -139,6 +139,10 @@ async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | 
         crashed = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"],
                           {**({"checks": shadow} if shadow else {}), **({"steps": steps} if steps else {})})
         (out / "result.json").write_text(json.dumps(asdict(crashed)), encoding="utf-8")
+        try:
+            e.run_folder = out  # type: ignore[attr-defined]  # callers keep the evidence link of a crashed check
+        except AttributeError:  # an exception type without a __dict__: the caller falls back to the newest folder
+            pass
         raise
     say(f"verdict: {'PASS' if v.ok else 'FAIL ' + ', '.join(v.reasons)}"
         + (f" (suspect: {', '.join(v.stats['suspect'])})" if v.stats.get("suspect") else ""))

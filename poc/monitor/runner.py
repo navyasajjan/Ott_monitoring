@@ -35,10 +35,11 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
                 v, out = await browser.check_target(pw, t, want)
             except Exception as e:  # monitor-side crash: report, never count as a channel failure
                 print(f"  MONITOR_ERROR {type(e).__name__}: {e}")
-                v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), config.RUNS
+                v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"], {"error": str(e).splitlines()[0][:200] if str(e) else ""}),                     getattr(e, "run_folder", config.RUNS)  # check_once's own folder: its log and result.json
             print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
             if results is not None:
-                results.append({"target": t["name"], "ok": v.ok, "reasons": v.reasons, "out": str(out)})
+                results.append({"target": t["name"], "ok": v.ok, "reasons": v.reasons, "out": str(out),
+                                "error": v.stats.get("error", "")})
             if "SESSION_EXPIRED" in v.reasons:  # BR-003: one account incident, channels BLOCKED, not DOWN
                 print("  login expired: skipping channel checks (re-run --login)")
                 if life := account.record_expiry(state_path(t), config.RUNS / "session_lifetimes.jsonl"):

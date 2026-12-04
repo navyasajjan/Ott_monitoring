@@ -1,4 +1,4 @@
-import type { Overview, Status } from "../api/types";
+import type { Overview, Project, Status } from "../api/types";
 import { SourceBadge } from "../components/Badge";
 import { Spark } from "../components/Charts";
 import { Icon } from "../components/Icon";
@@ -10,7 +10,7 @@ import { useRun } from "../hooks/useRun";
 import { ago, clock } from "../utils/format";
 import { fpsSeries } from "../utils/samples";
 
-export function LivePage({ ov, status, toast, setStatus }: { ov: Overview; status: Status | null; toast: (m: string) => void; setStatus: (s: Status) => void }) {
+export function LivePage({ ov, status, toast, setStatus, project }: { ov: Overview; status: Status | null; toast: (m: string) => void; setStatus: (s: Status) => void; project?: Project }) {
   const cur = status?.current;
   const last = ov.runs[0];
   const { data } = useRun(cur ? undefined : last?.id);
@@ -35,7 +35,7 @@ export function LivePage({ ov, status, toast, setStatus }: { ov: Overview; statu
           <span className="badge b-info"><Icon id="i-clock" /><span className="num">{cur ? `${cur.elapsed_s} s` : data?.duration_s != null ? `${data.duration_s} s` : "—"}</span>&nbsp;/ {win} s</span>
         </div>
       </div>
-      <RunPanel status={status} toast={toast} setStatus={setStatus} />
+      <RunPanel status={status} toast={toast} setStatus={setStatus} project={project} />
       {!cur && !last ? (
         <div className="glass card"><h2>No runs yet</h2><p className="small muted" style={{ margin: 0 }}>Start one: <span className="mono">python check.py --target control-apple-bipbop --no-alert</span></p></div>
       ) : (

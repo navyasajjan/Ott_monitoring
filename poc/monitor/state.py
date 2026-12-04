@@ -12,7 +12,10 @@ from monitor.detection.rules import Verdict, summary
 
 
 def update_state(name: str, v: Verdict, out: Path, alert: bool) -> None:
-    """Fail twice in a row -> DOWN alert. First PASS after DOWN -> RESOLVED alert."""
+    """Fail twice in a row -> DOWN alert. First PASS after DOWN -> RESOLVED alert. A monitor error (our browser
+    crashed, not the stream) is neither a failure nor a pass: the count stays as it was."""
+    if any(str(r).startswith("MONITOR_ERROR") for r in v.reasons):
+        return
     state = json.loads(config.STATE_FILE.read_text()) if config.STATE_FILE.exists() else {}
     s = state.setdefault(name, {"fails": 0, "down": False})
     msg = None

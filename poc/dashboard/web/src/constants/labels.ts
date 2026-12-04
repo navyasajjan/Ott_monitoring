@@ -53,6 +53,7 @@ export const TEST_STATUS: Record<TestStatus, [string, string, string]> = {
 export const TEST_RESULT: Record<TestResult, [string, string, string]> = {
   FAIL: ["b-bad", "i-x", "Failed"], CLEAR: ["b-ok", "i-check", "No problem found"], NOT_RUN: ["b-idle", "i-minus", "Not run"],
   PASS: ["b-ok", "i-check", "Passed"], NOT_APPLICABLE: ["b-idle", "i-minus", "Not applicable"],
+  ERROR: ["b-warn", "i-alert", "Could not run"],  // our browser broke: the stream was not judged
 };
 
 /** Step and flow-run states (ui.md §10): a step after a failure is Blocked, never Failed. */

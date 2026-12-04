@@ -60,8 +60,8 @@ def test_manual_runs_refused_for_a_paused_project(client: TestClient) -> None:
     r = client.post(f"/api/monitors/{aha}/run")
     assert r.status_code == 409 and "paused" in r.json()["detail"]
     assert client.post(f"/api/monitors/{aha}/state", json={"state": "running"}).status_code == 409
-    assert client.post("/api/run/start", json={"kind": "live"}).status_code == 409  # Check live TV = aha
-    assert client.post("/api/run/start", json={"kind": "sweep", "limit": 5}).status_code == 409
+    assert client.post("/api/run/start", json={"kind": "live", "project": "aha"}).status_code == 409  # Check live TV = aha
+    assert client.post("/api/run/start", json={"kind": "sweep", "limit": 5, "project": "aha"}).status_code == 409
     assert client.post("/api/projects/aha/accounts/chan/login").status_code == 409
     assert jobqueue.recent() == []
     ts = mon("test-streams", "test")

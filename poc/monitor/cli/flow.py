@@ -43,7 +43,7 @@ async def run_one(pw: object, rid: int) -> bool:
     try:
         v, out = await browser.check_once(pw, target, flow=clean["steps"], lines=lines)  # type: ignore[arg-type]
     except Exception as e:  # noqa: BLE001  # monitor-side crash: check_once wrote the log and a MONITOR_ERROR result
-        out = max((p for p in config.RUNS.glob(f"*_{target['name']}") if p.is_dir()), default=None)
+        out = getattr(e, "run_folder", None) or max((p for p in config.RUNS.glob(f"*_{target['name']}") if p.is_dir()), default=None)
         res = json.loads((out / "result.json").read_text()) if out and (out / "result.json").exists() else {}
         flowstore.finish_run(rid, "error", out.name if out else None, [f"MONITOR_ERROR:{type(e).__name__}"],
                              res.get("stats", {}).get("steps", []), lines)

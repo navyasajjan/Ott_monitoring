@@ -16,14 +16,25 @@ router = APIRouter()
 
 class Start(BaseModel):
     kind: Literal["live", "sweep"]
+    project: str  # the project the person is in: these runs play the catalogue target, so only its own project may start them
     limit: int = Field(200, ge=1, le=200)  # one batch at most, then a human review (CLAUDE.md Safety 5)
+
+
+def catalogue_project() -> str | None:
+    """The project that owns the catalogue target (sweep.TARGET): the only one whose Check live TV / sweep may run."""
+    t = next((t for t in config.load_targets() if t["name"] == sweep.TARGET), None)
+    return config.project_of(t) if t else None
 
 
 @router.post("/api/run/start")
 def api_run_start(body: Start, request: Request) -> dict[str, Any]:
-    """Queue one run. It waits while another one runs; refused while paused."""
-    t = next((t for t in config.load_targets() if t["name"] == sweep.TARGET), {"name": sweep.TARGET})
-    enqueue(body.kind, {"limit": body.limit} if body.kind == "sweep" else {}, request, project=config.project_of(t))
+    """Queue one run. It waits while another one runs; refused while paused or from another project."""
+    owner = catalogue_project()
+    if body.project != owner:
+        raise HTTPException(409, f"Check live TV and the catalogue sweep play {sweep.TARGET}, which belongs to "
+                                 f"{owner or 'no project'}, not {body.project}: nothing is queued")
+    args: dict[str, Any] = {"project": owner, **({"limit": body.limit} if body.kind == "sweep" else {})}
+    enqueue(body.kind, args, request, project=owner)
     return status()
 
 

@@ -45,9 +45,10 @@ async def run_flow(fid: int, ver: int, job_id: int | None, session: str | None =
         flowstore.link_job([rid], job_id)
     async with async_playwright() as pw:
         ok = await flow_cli.run_one(pw, rid)
-    r = flowstore.run(rid)
-    return {"kind": "flow", "id": fid, "version": ver, "name": name, "flow_run": rid,
-            "result": "passed" if ok else ("error" if r and r["state"] == "error" else "failed")}
+    r = flowstore.run(rid) or {}
+    why = "; ".join(r.get("reasons") or []) or "see its steps"  # the failed step itself is on the flow run page
+    return {"kind": "flow", "id": fid, "version": ver, "name": name, "flow_run": rid, "note": "" if ok else why[:300],
+            "result": "passed" if ok else ("error" if r.get("state") == "error" else "failed")}
 
 
 def check_result(tests: list[str], row: dict[str, Any] | None, live: bool | None = None) -> dict[str, Any]:
@@ -60,14 +61,32 @@ def check_result(tests: list[str], row: dict[str, Any] | None, live: bool | None
         res = json.loads((folder / "result.json").read_text(encoding="utf-8"))
     codes = registry.run_codes(res) if res else {str(r).split(":")[0] for r in row["reasons"]}
     st = "PASSED" if row["ok"] else "ERROR" if any(str(r).startswith("MONITOR_ERROR") for r in row["reasons"]) else "FAILED"
-    return {"state": st, "run_id": folder.name if folder != config.RUNS else None, "reasons": row["reasons"],
-            "tests": registry.results_for(tests, codes, live), "not_selected": (res.get("stats") or {}).get("not_selected", [])}
+    return {"state": st, "run_id": folder.name if folder.is_dir() and folder != config.RUNS else None, "reasons": row["reasons"],
+            "note": why_not(st, row, res), "tests": registry.results_for(tests, codes, live),
+            "not_selected": (res.get("stats") or {}).get("not_selected", [])}
+
+
+def why_not(st: str, row: dict[str, Any], res: dict[str, Any]) -> str:
+    """The plain reason of an unsuccessful check item, with the step it stopped at; empty when it passed."""
+    if st == "PASSED":
+        return ""
+    from monitor.detection.rules import Verdict, summary
+
+    stats = res.get("stats") or {}
+    step = next((s for s in stats.get("steps") or [] if s.get("status") in ("FAILED", "ERROR")), None)
+    at = f" at step {step['action']}" if step else ""
+    if st == "ERROR":
+        err = row.get("error") or ""
+        return f"Monitor error{at} (our browser, not the stream): {row['reasons'][0].partition(':')[2]}" + (f": {err}" if err else "")
+    return f"Failed{at}: {summary(Verdict(False, row['reasons'], stats))}"
 
 
 def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
     """Why this target may not run under the run's environment and account (D-69); None if it may."""
     if not target:
         return "not in targets.yaml"
+    if d.get("project") and config.project_of(target) != d["project"]:  # checked again at run time, never trusted from the save
+        return f"{target['name']} is not a target of project {d['project']}"
     env = d.get("environment")
     if env and env["state"] != "active":
         return f"environment {env['name']} is {env['state']}"
@@ -157,7 +176,7 @@ async def run_search(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
         try:
             v, out = await browser.check_once(pw, target, want=want)
         except Exception as e:  # monitor-side crash: never a verdict on the content
-            v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), max(config.RUNS.glob(f"*_{target['name']}"), default=None)
+            v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), getattr(e, "run_folder", None) or max(config.RUNS.glob(f"*_{target['name']}"), default=None)
     found = v.stats.get("search") or {}
     live = bool(target["live"])  # find_content sets it when the picked card says live
     stage = next((r for r in v.reasons if r in search.STAGES), None)
@@ -215,6 +234,8 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) ->
         limit = int(it.get("limit", 0))
         if not 1 <= limit <= 200:  # CLAUDE.md Safety 5
             return {"state": "ERROR", "note": "a catalogue batch is 1 to 200 titles"}
+        if why := where(next((t for t in config.load_targets() if t["name"] == sweep.TARGET), None), d):
+            return {"state": "ERROR", "note": f"catalogue sweep: {why}"}
         bad = await sweep.main(limit, sweep.TYPES)
         return {"state": "PASSED" if not bad else "FAILED", "note": "results: Run History > Catalogue sweep"}
     return {"state": "ERROR", "note": f"unknown item kind {it['kind']!r}"}
@@ -226,6 +247,8 @@ def final_state(items: list[dict[str, Any]]) -> str:
         return "passed"
     if "CANCELLED" in states and not {"FAILED", "ERROR"} & set(states):
         return "cancelled"
+    if "FAILED" not in states and "ERROR" in states:  # only our side broke: could not run, not a stream failure
+        return "error"
     return "failed"
 
 
@@ -243,7 +266,7 @@ async def run(rid: int) -> bool:
         monitors.update_run(rid, state="cancelled", ended_at=monitors._now(),
                             results={"items": [], "note": f"project {r['project']} is paused"})
         return True
-    d = r["definition"]
+    d = {**r["definition"], "project": r["project"]}
     out: list[dict[str, Any]] = [{"n": n, "kind": it["kind"], "item": it, "state": "QUEUED"} for n, it in enumerate(d["items"], 1)]
     monitors.update_run(rid, state="running", started_at=monitors._now(), results={"items": out})
     print(f"monitor run {rid}: {r['name']} ({len(out)} items, group {d.get('group')})", flush=True)
