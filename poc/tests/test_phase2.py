@@ -57,6 +57,21 @@ def test_ad_hoc_run_is_checked_like_a_monitor(client: TestClient) -> None:
     assert client.post("/api/projects/test-streams/run-now", json={"name": "x", "items": [CHECK]}).status_code == 409
 
 
+def test_each_ad_hoc_run_keeps_its_own_settings_and_the_holder_stays_hidden(client: TestClient) -> None:
+    rules = {"slack": True, "after": 3, "recovery": False}
+    a = client.post("/api/projects/test-streams/run-now", json={"name": "x", "items": [CHECK], "window_s": 60, "alerts": rules}).json()["run"]
+    b = client.post("/api/projects/test-streams/run-now", json={"name": "x", "items": [CHECK]}).json()["run"]
+    da, db_ = monitors.run(a)["definition"], monitors.run(b)["definition"]
+    assert (da["window_s"], da["alerts"]) == (60, rules) and db_["window_s"] is None and db_["alerts"]["after"] == 2
+    assert monitors.get(monitors.run(a)["monitor_id"])["window_s"] is None  # the shared holder was not edited
+    assert "Run now" not in [m["name"] for m in client.get("/api/projects/test-streams/monitors").json()]
+
+
+def test_nobody_can_name_their_monitor_like_the_ad_hoc_holder(client: TestClient) -> None:
+    r = client.post("/api/projects/test-streams/monitors", json={"name": "run now", "items": [CHECK], "mode": "once"})
+    assert r.status_code == 422 and "ad-hoc" in json.dumps(r.json())
+
+
 @pytest.mark.parametrize("mode", ["scheduled", "once"])
 def test_a_monitors_own_run_now_still_never_piles_up_runs(client: TestClient, mode: str) -> None:
     mid = db.connect().execute("INSERT INTO monitors (project, name, items, live_every_min, mode, state, created_at, updated_at) "
@@ -109,6 +124,16 @@ def test_recovery_message_only_when_asked(sent: list[str], tmp_path: Path) -> No
             state.update_state(name, v, tmp_path, True, after=2, recovery=rec)
     assert [m.split()[0] for m in sent] == [":red_circle:", ":white_check_mark:", ":red_circle:"]
     assert json.loads((tmp_path / "state.json").read_text())["b"] == {"fails": 0, "down": False}  # still recovered
+
+
+def test_repeated_monitor_errors_tell_the_maintainer_once_and_a_real_result_resets(sent: list[str], tmp_path: Path) -> None:
+    err, bad = Verdict(False, ["MONITOR_ERROR:TargetClosedError"]), Verdict(False, ["BLACK"])
+    for name in ("a", "b", "c"):  # crashes on different channels add up: it is our browser, not them
+        state.update_state(name, err, tmp_path, True, after=2)
+    assert len(sent) == 1 and sent[0].startswith(":warning: MONITOR ERROR") and "`b`" in sent[0]
+    state.update_state("a", bad, tmp_path, True, after=2)  # a real result: the monitor works again
+    s = json.loads((tmp_path / "state.json").read_text())
+    assert s[state.MONITOR_KEY] == {"fails": 0, "down": False} and s["a"]["fails"] == 1 and "b" not in s
 
 
 def test_monitor_alert_settings_reach_the_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

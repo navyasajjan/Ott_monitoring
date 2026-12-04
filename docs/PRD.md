@@ -190,10 +190,10 @@ MUTED → previous    Trigger: mute expiry
 ```
 
 ### 📐 Global Business Rules
-- **BR-001** **Production (POC phase): no automatic retries.** A target is alerted only after **2 consecutive scheduled runs** fail. Test/lab streams may retry once. After the POC, one immediate retry may be enabled **only** with Tech Ops' written agreement (it then still counts toward the run caps in BR-1004). *Rationale:* honours the scope promised to Tech Ops; consecutive runs give the same flake protection more slowly.
+- **BR-001** **Production (POC phase): no automatic retries.** A target is alerted only after **2 consecutive scheduled runs** fail (default; a monitor may set its own number, at least 1, D-79). Test/lab streams may retry once. After the POC, one immediate retry may be enabled **only** with Tech Ops' written agreement (it then still counts toward the run caps in BR-1004). *Rationale:* honours the scope promised to Tech Ops; consecutive runs give the same flake protection more slowly.
 - **BR-002** Concurrent streams ≤ `plan_screens − 1`, enforced by a file lock / semaphore. *Edge:* "too many devices" → all checks in that run are `BLOCKED` (not FAIL) + one AUTH alert.
 - **BR-003** If the account check fails (login / subscription), **all** content checks pause as `BLOCKED`. Prevents 30 false "channel down" alerts.
-- **BR-004** If a known-good public test stream also fails → `MONITOR_ERROR`, alert the maintainer only.
+- **BR-004** If a known-good public test stream also fails → `MONITOR_ERROR`, alert the maintainer only. Our own browser crashing is also `MONITOR_ERROR`: it never counts toward a target's DOWN; the same number of them in a row alerts the maintainer once (D-77, D-81).
 - **BR-005** Evidence retention: PASS 14 days (screenshot only); FAIL 90 days (clip + HAR + screenshot + console + QoE events).
 - **BR-006** Strip `Authorization` headers, cookies and licence request bodies from HAR files.
 - **BR-007** A detector can't send alerts until it passes PRD-07 gates; until then it runs in `shadow` mode.

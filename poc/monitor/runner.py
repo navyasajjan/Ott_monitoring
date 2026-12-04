@@ -8,6 +8,7 @@ from monitor import config, pause, state
 from monitor.checks import account
 from monitor.config import state_path
 from monitor.detection.rules import Verdict
+from monitor.evidence import scrub
 from monitor.playback import browser
 
 
@@ -34,8 +35,10 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
             try:
                 v, out = await browser.check_target(pw, t, want)
             except Exception as e:  # monitor-side crash: report, never count as a channel failure
-                print(f"  MONITOR_ERROR {type(e).__name__}: {e}")
-                v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"], {"error": str(e).splitlines()[0][:200] if str(e) else ""}),                     getattr(e, "run_folder", config.RUNS)  # check_once's own folder: its log and result.json
+                print(f"  MONITOR_ERROR {type(e).__name__}: {scrub(str(e))}")
+                err = scrub(str(e).splitlines()[0])[:200] if str(e) else ""  # no query strings in the DB (Safety 8)
+                v = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"], {"error": err})
+                out = getattr(e, "run_folder", config.RUNS)  # check_once's own folder: its log and result.json
             print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
             if results is not None:
                 results.append({"target": t["name"], "ok": v.ok, "reasons": v.reasons, "out": str(out),
