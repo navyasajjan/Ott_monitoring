@@ -24,7 +24,7 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
               else f"skipped, pause state unknown (database not reachable): {', '.join(held)}")
         targets = [t for t in targets if t["name"] not in held]
     failed = 0
-    async with async_playwright() as pw:
+    async with async_playwright() as pw, browser.reuse():  # one Chrome, a fresh context per target (D-78)
         for t in targets:
             print(f"{t['name']} ...")
             if window_s:

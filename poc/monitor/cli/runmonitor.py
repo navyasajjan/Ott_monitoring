@@ -297,6 +297,14 @@ async def run(rid: int) -> bool:
     return final == "passed"
 
 
+async def run_shared(rid: int) -> bool:
+    """The run's items share one Chrome, each in its own fresh context (D-78)."""
+    from monitor.playback import browser
+
+    async with browser.reuse():
+        return await run(rid)
+
+
 def cli() -> None:
     from dotenv import load_dotenv
 
@@ -311,6 +319,6 @@ def cli() -> None:
         print("Another check is running. Exiting.")
         sys.exit(0)
     try:
-        sys.exit(0 if asyncio.run(run(a.run)) else 1)
+        sys.exit(0 if asyncio.run(run_shared(a.run)) else 1)
     finally:
         config.LOCK_FILE.unlink(missing_ok=True)

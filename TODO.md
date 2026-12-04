@@ -9,6 +9,9 @@
   - [ ] Low: worker-down warning only on Active Runs (#39); raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36); no false alarm on incidents (#30)
   - [ ] Decide: aha is resumed since 2026-12-03 14:53 ("ok to test"); README still says paused
   - [ ] Blocked: no Slack webhook in .env (#45); reports page not built (#49)
+- [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)
+- [ ] D-78 in Docker: prove a closed item leaves no window or sound in the next item's screen + sound recording (needs the monitor image built: your OK, it downloads base images)
+- [ ] D-78: tune `BROWSER_RESTART_EVERY` from a long run (memory of the shared Chrome after 20 / 50 items)
 - [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
 - [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all
 - [ ] D-75 title monitors: first real run on aha (one movie, one episode, Tv9) once you OK resuming the project; check "not released yet" titles and micro dramas play as expected

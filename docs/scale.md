@@ -39,6 +39,7 @@ Help the manual OTT monitoring team: the product catches what they now find by h
 | What | Why |
 |---|---|
 | **Watchdog:** a hung browser is killed and the run moves to the next title | One stuck stream never blocks the day. Not a retry on the platform (BR-001) |
+| **One Chrome per run** (done, D-78): a fresh context per item, a new Chrome after a crash or every 20 items | Saves the Chrome start, about 1.3 s per item on Windows; adds up over 200-item batches |
 | **"Monitor is alive" alert:** Slack message if no check finished in the last 30 minutes | A silent monitor is worse than no monitor |
 | **Tests on every pull request** (GitHub Actions) | A broken change can't be merged |
 | **One Docker image for every machine** | Same setup everywhere |

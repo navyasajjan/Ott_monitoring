@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import os
 import re
 import shutil
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TYPE_CHECKING
@@ -27,7 +28,7 @@ from monitor.flow import engine
 from monitor.playback import player_api
 
 if TYPE_CHECKING:
-    from playwright.async_api import Page, Playwright
+    from playwright.async_api import Browser, Page, Playwright
 
 
 VIEW_W, VIEW_H = 1280, 720
@@ -216,14 +217,8 @@ PLAY_TARGET = [{"action": a} for a in ("open_app", "dismiss_popups", "start_play
 SEARCH_TARGET = PLAY_TARGET[:2] + [{"action": "find_content"}] + PLAY_TARGET[2:]
 
 
-async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
-                 say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]],
-                 flow: list[dict[str, Any]] | None = None, want: set[str] | None = None) -> Verdict:
-    """check_once's work: open one browser session, run the Play target flow (or a user flow), then judge."""
-    p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps, flow=flow is not None, want=want)
-    state = state_path(target)
-
-    browser = await pw.chromium.launch(
+async def launch(pw: Playwright) -> Browser:
+    return await pw.chromium.launch(
         channel=os.getenv("CHROME_CHANNEL", "chrome"),  # real Chrome: Widevine DRM; bundled Chromium has none
         headless=os.getenv("HEADLESS") == "1",
         # Playwright's --disable-component-update stops Chrome loading its Widevine CDM (SHAKA_6001)
@@ -231,13 +226,98 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         args=["--autoplay-policy=no-user-gesture-required", "--disable-dev-shm-usage",
               "--kiosk", f"--window-size={VIEW_W},{VIEW_H}", "--window-position=0,0"],
     )
-    ctx = await browser.new_context(
-        viewport={"width": VIEW_W, "height": VIEW_H},
-        storage_state=str(state) if target["kind"] == "page" and state.exists() else None,
-        record_video_dir=None if p.capture else str(out / "pwvideo"),
-        record_video_size={"width": VIEW_W, "height": VIEW_H},
-    )
-    page = p.page = await ctx.new_page()
+
+
+class Chrome:
+    """One Chrome shared by the items of a run (D-78); every item still gets its own fresh context (cookies, storage,
+    cache, window). A new Chrome starts after `every` items, after an item that crashed, if Chrome is gone, and if
+    a window of the last item is still open (the Docker recording grabs the whole screen and sound)."""
+
+    def __init__(self, every: int) -> None:
+        self.every, self.used, self.pw, self.browser, self.why = max(1, every), 0, None, None, ""
+        self.starts = 0
+
+    async def get(self, say: Callable[[str], None]) -> Browser:
+        b = self.browser
+        why = self.why or ("Chrome has gone" if b and not b.is_connected() else
+                           "a window of the last item is still open" if b and b.contexts else
+                           f"{self.every} items done" if b and self.used >= self.every else "")
+        if b and why:
+            await self.close()
+        if not self.browser:
+            from playwright.async_api import async_playwright
+
+            self.pw = self.pw or await async_playwright().start()
+            self.browser, self.used, self.why = await launch(self.pw), 0, ""
+            self.starts += 1
+            say(f"shared Chrome #{self.starts} started" + (f" ({why})" if why else ""))
+        self.used += 1
+        say(f"shared Chrome #{self.starts}, item {self.used} of at most {self.every}, fresh context")
+        return self.browser  # type: ignore[return-value]
+
+    def release(self, ok: bool) -> None:
+        if not ok:  # a crashed item may have broken Chrome: the next item gets a new one
+            self.why = "the last item crashed"
+
+    async def close(self) -> None:
+        with contextlib.suppress(Exception):  # already dead
+            await self.browser.close()  # type: ignore[union-attr]
+        self.browser = None
+
+    async def stop(self) -> None:
+        await self.close()
+        with contextlib.suppress(Exception):
+            await self.pw.stop()  # type: ignore[union-attr]
+        self.pw = None
+
+
+SHARED: contextvars.ContextVar[Chrome | None] = contextvars.ContextVar("shared_chrome", default=None)
+
+
+def restart_every() -> int:
+    return int(os.getenv("BROWSER_RESTART_EVERY") or 20)
+
+
+@contextlib.asynccontextmanager
+async def reuse() -> AsyncIterator[None]:
+    """Checks inside share one Chrome (D-78). BROWSER_REUSE=0: a fresh Chrome per check, as before. Nested: the
+    outer run's Chrome is kept."""
+    if SHARED.get() or os.getenv("BROWSER_REUSE", "1") == "0":
+        yield
+        return
+    chrome = Chrome(restart_every())
+    token = SHARED.set(chrome)
+    try:
+        yield
+    finally:
+        SHARED.reset(token)
+        await chrome.stop()
+
+
+async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
+                 say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]],
+                 flow: list[dict[str, Any]] | None = None, want: set[str] | None = None) -> Verdict:
+    """check_once's work: open one browser session, run the Play target flow (or a user flow), then judge."""
+    p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps, flow=flow is not None, want=want)
+    state = state_path(target)
+
+    shared = SHARED.get()
+    browser = await shared.get(say) if shared else await launch(pw)
+    ok = False
+    try:
+        ctx = await browser.new_context(
+            viewport={"width": VIEW_W, "height": VIEW_H},
+            storage_state=str(state) if target["kind"] == "page" and state.exists() else None,
+            record_video_dir=None if p.capture else str(out / "pwvideo"),
+            record_video_size={"width": VIEW_W, "height": VIEW_H},
+        )
+        page = p.page = await ctx.new_page()
+    except BaseException:
+        if shared:
+            shared.release(False)
+        else:
+            await browser.close()
+        raise
     p.t0 = time.monotonic()
     if target.get("search") and flow is None:
         from monitor import search  # registers find_content
@@ -284,9 +364,15 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
             with contextlib.suppress(Exception):
                 p.raw = await page.evaluate(RECT_JS)
             p.raw = p.raw or {"x": 0, "y": 0, "w": VIEW_W, "h": VIEW_H, "ox": 0, "oy": 0}  # whole page
+        ok = True
     finally:
-        await ctx.close()
-        await browser.close()
+        if shared:
+            with contextlib.suppress(Exception):  # Chrome already gone: the crash itself is reported
+                await ctx.close()  # closes this item's window and saves its page video
+            shared.release(ok and browser.is_connected())
+        else:
+            await ctx.close()
+            await browser.close()
     if stopped:
         return _stopped(p, stopped)
     return await _finish_flow(p, flow) if p.flow else await _judge(p)

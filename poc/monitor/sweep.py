@@ -202,7 +202,7 @@ async def main(limit: int, types: tuple[str, ...]) -> int:
     rows: list[dict[str, Any]] = []
     cap_warned = False
     streak: list[dict[str, Any]] = []  # refused items in a row
-    async with async_playwright() as pw:
+    async with async_playwright() as pw, browser.reuse():  # one Chrome, a fresh context per title (D-78)
         for i, item in enumerate(todo, 1):
             if config.PAUSE_FILE.exists():
                 print("Paused (runs/PAUSE). Stopping; the next run continues from here.")
