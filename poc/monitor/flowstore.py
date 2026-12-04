@@ -148,6 +148,11 @@ def start_run(rid: int) -> None:
     db.connect().execute("UPDATE flow_runs SET state='running', started_at=%s WHERE id=%s", (_now(), rid))
 
 
+def set_folder(rid: int, run_id: str) -> None:
+    """The run folder of a playing flow run, so the dashboard can read its steps and log while it plays."""
+    db.connect().execute("UPDATE flow_runs SET run_id=%s WHERE id=%s AND state='running'", (run_id, rid))
+
+
 def finish_run(rid: int, state: str, run_id: str | None, reasons: list[str], steps: list[dict[str, Any]],
                lines: list[str]) -> None:
     con = db.connect()

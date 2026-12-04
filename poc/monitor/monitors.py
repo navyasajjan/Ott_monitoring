@@ -261,8 +261,10 @@ def _tick(con: Any, now: datetime) -> list[int]:
     return made
 
 
-def run_now(mid: int, by: str) -> int:
-    """Run every item once now (also a catalogue sweep), whatever the monitor's mode or state."""
+def run_now(mid: int, by: str, items: list[dict[str, Any]] | None = None, queue: bool = False) -> int:
+    """Run every item once now (also a catalogue sweep), whatever the monitor's mode or state. `items`: these
+    (already validated) instead of the saved ones. `queue`: ad-hoc runs (Run selected, card Run) may wait behind each
+    other, one stream at a time; a monitor's own Run now never queues a second run while one waits or plays (D-72)."""
     m = get(mid)
     if not m or m["archived"]:
         raise jobqueue.Refused("monitor not found or archived")
@@ -274,9 +276,9 @@ def run_now(mid: int, by: str) -> int:
     con = db.connect()
     with con.transaction():
         con.execute("SELECT pg_advisory_xact_lock(%s)", (TICK_LOCK,))
-        if open_groups(mid):  # any run of it waiting or running: never two at once (D-72)
+        if not queue and open_groups(mid):  # a double click or a schedule never piles up runs (D-72)
             raise jobqueue.Refused("this monitor already has a run waiting or running")
-        return enqueue(m, m["items"], by)
+        return enqueue(m, m["items"] if items is None else items, by)
 
 
 def set_state(mid: int, state: str) -> None:

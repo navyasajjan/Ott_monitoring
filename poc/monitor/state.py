@@ -11,24 +11,25 @@ from monitor import alerts, config, procs
 from monitor.detection.rules import Verdict, summary
 
 
-def update_state(name: str, v: Verdict, out: Path, alert: bool) -> None:
-    """Fail twice in a row -> DOWN alert. First PASS after DOWN -> RESOLVED alert. A monitor error (our browser
-    crashed, not the stream) is neither a failure nor a pass: the count stays as it was."""
+def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, recovery: bool = True) -> None:
+    """Fail `after` times in a row (a monitor's "alert after N", default 2, BR-001) -> DOWN alert. First PASS after
+    DOWN -> RESOLVED alert, unless the monitor turned recovery messages off. A monitor error (our browser crashed,
+    not the stream) is neither a failure nor a pass: the count stays as it was."""
     if any(str(r).startswith("MONITOR_ERROR") for r in v.reasons):
         return
     state = json.loads(config.STATE_FILE.read_text()) if config.STATE_FILE.exists() else {}
     s = state.setdefault(name, {"fails": 0, "down": False})
     msg = None
     if v.ok:
-        if s["down"]:
+        if s["down"] and recovery:
             msg = f":white_check_mark: RESOLVED `{name}` is playing again"
         s.update(fails=0, down=False)
     else:
         s["fails"] += 1
-        if s["fails"] >= 2 and not s["down"]:
+        if s["fails"] >= max(1, after) and not s["down"]:
             s["down"] = True
             msg = (f":red_circle: DOWN `{name}`: {', '.join(v.reasons)}\n{summary(v)}\n"
-                   f"Failed 2 checks in a row. Evidence: `{out}`")
+                   f"Failed {s['fails']} checks in a row. Evidence: `{out}`")
     config.STATE_FILE.write_text(json.dumps(state, indent=1))
     if msg and alert:
         alerts.slack(msg, None if v.ok else out)

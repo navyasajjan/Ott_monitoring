@@ -109,28 +109,33 @@ FaultHook = Callable[["Page", str], Awaitable[None]]
 
 async def check_once(pw: Playwright, target: dict[str, Any], fault: FaultHook | None = None,
                      flow: list[dict[str, Any]] | None = None, lines: list[str] | None = None,
-                     want: set[str] | None = None) -> tuple[Verdict, Path]:
+                     want: set[str] | None = None, on_start: Callable[[Path], None] | None = None) -> tuple[Verdict, Path]:
     """Open one target, watch it for window_s, and decide. Evidence goes to runs/<time>_<name>/, with
     log.txt: one line per step, kept up to date while the check runs (the dashboard shows it).
     `flow`: a user-made flow's validated steps instead of the built-in PLAY_TARGET; its steps decide the
     result (a failed step is a FAIL, not a monitor error). `lines` receives every log line (log.txt is capped).
     `want`: the result codes of the tests a monitor selected (D-62). None = every test, exactly as before. Otherwise
-    optional checks of other tests are not run, and a problem no selected test owns does not fail the check."""
+    optional checks of other tests are not run, and a problem no selected test owns does not fail the check.
+    `on_start` gets the run folder as soon as it exists (a flow run links it, so its steps show while it plays)."""
     out = config.RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}_{target['name']}"
     out.mkdir(parents=True, exist_ok=True)
+    if on_start:
+        on_start(out)
     log: list[str] = []
+    shadow: list[dict[str, Any]] = []  # PRD-15 check results: recorded, never change the verdict (BR-1503)
+    steps: list[dict[str, Any]] = []  # one row per flow step (P1): which step ran, failed or was blocked
 
     def say(msg: str) -> None:
         log.append(f"{time.strftime('%H:%M:%S')}  {scrub(msg)}")
         if lines is not None:
             lines.append(log[-1])
         write_log(out / "log.txt", log)
+        if steps:  # live step progress for the dashboard (steps.json), rewritten with every log line
+            (out / "steps.json").write_text(json.dumps(steps), encoding="utf-8")
 
     say(f"check {target['name']} ({target['kind']}{', live' if target.get('live') else ''}), "
         + (f"flow of {len(flow)} steps" if flow is not None else f"watching {target['window_s']} s")
         + ("" if want is None else f", selected tests own {len(want)} result codes"))
-    shadow: list[dict[str, Any]] = []  # PRD-15 check results: recorded, never change the verdict (BR-1503)
-    steps: list[dict[str, Any]] = []  # one row per flow step (P1): which step ran, failed or was blocked
     try:
         v = await _watch(pw, target, fault, out, say, shadow, steps, flow, want)
     except BaseException as e:  # a crash still leaves a log and a result, so the dashboard can show it

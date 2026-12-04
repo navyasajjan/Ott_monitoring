@@ -82,6 +82,8 @@ export interface Status {
   now: string;
   /** The dashboard's job (D-48, B2): the running one, else the last one that started, else the next queued one. */
   job: Job | null;
+  /** Database up; worker checked in within 30 s (null: unknown while the database is down). */
+  health?: { db: boolean; worker: boolean | null; worker_seen_s: number | null };
 }
 
 export interface Job {
@@ -185,7 +187,7 @@ export interface FlowRow {
   published: number | null; definition: FlowDefinition; last: FlowRunRow | null;
 }
 
-export type StepStatus = "PASSED" | "FAILED" | "BLOCKED" | "SKIPPED" | "NOT_TESTED";
+export type StepStatus = "PASSED" | "FAILED" | "BLOCKED" | "SKIPPED" | "NOT_TESTED" | "RUNNING" | "WAITING";
 
 export interface StepResult {
   n: number; step_id: string; action: string; status: StepStatus; start_s: number | null; end_s: number | null;

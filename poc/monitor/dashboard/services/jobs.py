@@ -11,6 +11,16 @@ from monitor import config, jobqueue, sweep, worker
 WORKER_LATE_S = 30  # no check-in for this long: the worker is shown as not running
 
 
+def services() -> dict[str, Any]:
+    """Database up, and the worker checked in within WORKER_LATE_S (None when the database is down: unknown). Shown
+    on every page, even with an empty queue."""
+    try:
+        seen = jobqueue.worker_seen_s()
+    except DbError:
+        return {"db": False, "worker": None, "worker_seen_s": None}
+    return {"db": True, "worker": seen is not None and seen < WORKER_LATE_S, "worker_seen_s": seen}
+
+
 def limit(job: dict[str, Any]) -> int:
     a = job["args"]
     return int(a.get("limit", 1))

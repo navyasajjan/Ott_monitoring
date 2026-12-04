@@ -12,7 +12,7 @@ from monitor.playback import browser
 
 
 async def main(names: list[str] | None, alert: bool, want: set[str] | None = None, window_s: int | None = None,
-               results: list[dict[str, Any]] | None = None, session: str | None = None) -> int:
+               results: list[dict[str, Any]] | None = None, session: str | None = None, after: int = 2, recovery: bool = True) -> int:
     """Check targets one by one. Returns the number of failing targets. A monitor (D-62) passes the result codes
     of its selected tests (`want`), its playback length and a list that receives one row per checked target."""
     from playwright.async_api import async_playwright
@@ -44,10 +44,10 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
                 print("  login expired: skipping channel checks (re-run --login)")
                 if life := account.record_expiry(state_path(t), config.RUNS / "session_lifetimes.jsonl"):
                     print(f"  session lifetime: {life['status']} {life['reason']}")  # TC-A3, shadow
-                state.update_state("account", v, out, alert)
+                state.update_state("account", v, out, alert, after, recovery)
                 failed += 1
                 break
-            state.update_state(t["name"], v, out, alert)
+            state.update_state(t["name"], v, out, alert, after, recovery)
             failed += not v.ok
             if t.get("control") and not v.ok:
                 print("  control stream failing: monitor problem, skipping channel checks")
