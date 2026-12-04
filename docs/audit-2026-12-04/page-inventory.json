@@ -1,0 +1,609 @@
+{
+ "projects": {
+  "h": [
+   "Projects",
+   "aha\nActive",
+   "Test streams\nActive",
+   "ManoramaMAX\nBlocked",
+   "Add new project\nPhase P4"
+  ],
+  "buttons": [
+   "Pause",
+   "Open project",
+   "Open (current)",
+   "Open project [disabled]"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [],
+  "text": "Projects\n\nPick a project. Monitors, tests and runs then work inside it. One stream at a time on every project, never an automatic retry on a platform.\n\naha\nActive\n\nCleared: one playback at a time, no retries (D-23)\n\nEnvironment\nstaging\nDevices\nWeb Chrome\nTargets\nmyplex-stag\nTest flows\n0 (0 published)\nRuns, 24 h\n203 \u00b7 8 failed\nLast run\n3 Dec, 16:35:38\nOpen project\nTest streams\nActive\n\nPublic test streams: no platform load\n\nEnvironment\npublic test + lab streams\nDevices\nWeb Chrome\nTargets\ncontrol-apple-bipbop, apple-bipbop-16x9, shaka-angel-one-widevine\nTest flows\n2 (2 published)\nRuns, 24 h\n0\nLast run\n2 Dec, 14:50:26\nOpen (current)\nManoramaMAX\nBlocked\n\nBlocked by Akamai at login (D-46): no runs\n\nEnvironment\nproduction\nDevices\nWeb Chrome\nTargets\nnone\nTest flows\n0 (0 published)\nRuns, 24 h\n0\nLast run\nnever\nOpen project\nAdd new project\nPhase P4\n\nThe onboarding wizard (app details, login, discovery, page and player mapping, smoke test) comes in P4. A new platform also needs the platform team's written OK and a non-personal account before anything runs (CLAUDE.md Safety 3).",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "overview": {
+  "h": [
+   "Overview",
+   "Test cases and flows\n0 of 35 selected \u00b7 on every target of t",
+   "Schedules and monitors\n5\nShow deleted\nNew",
+   "Recent runs\nall"
+  ],
+  "buttons": [
+   "Pause",
+   "Run now [disabled]",
+   "Schedule\u2026 [disabled]",
+   "New",
+   "Run now",
+   "Edit",
+   "Duplicate",
+   "Delete",
+   "Run now",
+   "Edit",
+   "Duplicate",
+   "Delete",
+   "Run now",
+   "Edit",
+   "Duplicate",
+   "Delete",
+   "Run now",
+   "Edit",
+   "Duplicate",
+   "Delete",
+   "Run now",
+   "Edit",
+   "Duplicate",
+   "Delete"
+  ],
+  "inputs": [
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on",
+   "checkbox:on"
+  ],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [
+   "#overview",
+   "#live",
+   "#monitorrun/4",
+   "#monitorrun/5",
+   "#monitorrun/8",
+   "#monitorrun/7",
+   "#monitorrun/9",
+   "#monitorruns",
+   "#monitorrun/29",
+   "#monitorrun/28",
+   "#monitorrun/27",
+   "#monitorrun/26",
+   "#monitorrun/25",
+   "#monitorrun/24",
+   "#monitorrun/21",
+   "#monitorrun/20"
+  ],
+  "text": "Monitors\nActive Runs\nOverview\n\nSet up what to watch, where and how often; run it once, on a schedule or continuously.\n\nTest cases and flows\n0 of 35 selected \u00b7 on every target of the project\nSelect all\nAuthentication\nSession persistence\nSubscription entitlement\nPremium content access\nPlayback\nVOD playback\nStartup time\nBuffering detection\nFreeze detection\nUnexpected termination\nPause and resume\nSeek validation\nAudio & Video\nMissing audio\nBlack screen\nUnexpected silence\nContent Validation\nIncorrect content playback\nMissing content\nSubtitle availability\nSubtitle switching\nSubtitle rendering\nContent metadata\nLive TV & Sports\nChannel availability\nStream continuity\nLive edge latency\nAdvertisements\nPre-roll detection\nMid-roll detection\nContent resumption\nAd failure\nAd-free entitlement\nAPI & DRM\nManifest availability\nSegment download\nWidevine errors\nNetwork timeout\nUI & Navigation\nCategory browsing\nContent details\nTest flows\nApple test stream: plays, pauses and seeks\nFailure path: watch step over its time limit\nRun now\nSchedule\u2026\none stream at a time \u00b7 no retries on a platform\nSchedules and monitors\n5\nShow deleted\nNew\nTest streams (no platform load)\nRun by hand \u00b7 no Slack\npublic \u00b7 targets' own login\nStopped\nTests: VOD playback, Startup time, Buffering detection +3 \u00b7 apple-bipbop-16x9 \u00b7 6 tests\nLast \nConverted (old run) 3 d ago\nRun now\nEdit\nDuplicate\nDelete\nP1 check: built-in + flow (test streams)\nRun by hand \u00b7 no Slack\npublic \u00b7 targets' own login\nStopped\nTests: Black screen \u00b7 control-a",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "live": {
+  "h": [
+   "Live now",
+   "Run a check\nqueued \u00b7 one at a time \u00b7 same commands as the te",
+   "Check log\n20 lines",
+   "Fault: ad restarts film\nFault lab\n20261203-165812_lab-ads",
+   "What Playwright did\n7 steps",
+   "Check log\n50 lines"
+  ],
+  "buttons": [
+   "Pause",
+   "Check live TV",
+   "Sweep next 200 titles",
+   "Abort [disabled]"
+  ],
+  "inputs": [
+   "number:How many titles to sweep (1 to 200)"
+  ],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [
+   "#overview",
+   "#live"
+  ],
+  "text": "Monitors\nActive Runs\nLive now\n\nIdle. Showing the most recent run (17 h ago).\n\n37.9 s\n\u00a0/ 25 s\nRun a check\nqueued \u00b7 one at a time \u00b7 same commands as the terminal\nCheck live TV\nTitles\nSweep next 200 titles\nAbort\n\nLast run: Catalogue sweep \u00b7 200 of 200 titles \u00b7 finished, some failures or errors (see Runs / Catalogue).\n\nCheck log\n20 lines\n[198/200] NOT_AVAILABLE trailer    Kothapallilo Okappudu Trailer            not released yet\n[199/200] NOT_AVAILABLE tvEpisode  Boycott juniors                          not released yet\n[200/200] NOT_AVAILABLE trailer    Laggam Trailer                           not released yet\n\ntype                   PASS           FAIL  NOT_AVAILABLE          ERROR\nmovie                     0              0              3              0\nshortVideo                2              4             35              0\ntrailer                   1              0             77              0\ntvEpisode                 4              2             72              0\nall                       7              6            187              0\n\nFailed items:\n  FAIL   shortVideo Dose                                     won't start  (/shortVideo/Dose-1)\n  FAIL   shortVideo Gedela Raju Kakinada Taluka              won't start  (/shortVideo/gedela-raju-kakinada-taluka)\n  FAIL   shortVideo Shorts - Ep2                             won't start  (/shortVideo/shorts-ep2)\n  FAIL   shortVideo Shorts - Ep3                             won't start  (/shortVideo/shorts-ep3)\n  FAIL   tvEpisode  Be",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "tests": {
+  "h": [
+   "Test Cases"
+  ],
+  "buttons": [
+   "Pause",
+   "Run selected [disabled]",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run",
+   "Run"
+  ],
+  "inputs": [
+   "search:Search",
+   "checkbox:on",
+   "checkbox:Select Session persistence",
+   "checkbox:Select Subscription entitlement",
+   "checkbox:Select Premium content access",
+   "checkbox:Select VOD playback",
+   "checkbox:Select Startup time",
+   "checkbox:Select Buffering detection",
+   "checkbox:Select Freeze detection",
+   "checkbox:Select Unexpected termination",
+   "checkbox:Select Pause and resume",
+   "checkbox:Select Seek validation",
+   "checkbox:Select Missing audio",
+   "checkbox:Select Black screen",
+   "checkbox:Select Unexpected silence",
+   "checkbox:Select Incorrect content playback",
+   "checkbox:Select Missing content",
+   "checkbox:Select Subtitle availability",
+   "checkbox:Select Subtitle switching",
+   "checkbox:Select Subtitle rendering",
+   "checkbox:Select Content metadata",
+   "checkbox:Select Channel availability",
+   "checkbox:Select Stream continuity",
+   "checkbox:Select Live edge latency",
+   "checkbox:Select Pre-roll detection",
+   "checkbox:Select Mid-roll detection",
+   "checkbox:Select Content resumption",
+   "checkbox:Select Ad failure",
+   "checkbox:Select Ad-free entitlement",
+   "checkbox:Select Manifest availability",
+   "checkbox:Select Segment download",
+   "checkbox:Select Widevine errors",
+   "checkbox:Select Network timeout",
+   "checkbox:Select Category browsing",
+   "checkbox:Select Content details"
+  ],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)",
+   "Category: All|Authentication|Playback|Audio & Video|Content Validation|Live TV & Sports|Advertisements|API & DRM",
+   "Last result: Any last result|Last run failed|Last run fine|Never run"
+  ],
+  "links": [
+   "#tests",
+   "#rules",
+   "#flow/new",
+   "#journey/test/session-persistence",
+   "#journey/test/subscription-entitlement",
+   "#journey/test/premium-content-access",
+   "#journey/test/vod-playback",
+   "#journey/test/startup-time",
+   "#journey/test/buffering-detection",
+   "#journey/test/freeze-detection",
+   "#journey/test/unexpected-termination",
+   "#journey/test/pause-and-resume",
+   "#journey/test/seek-validation",
+   "#journey/test/missing-audio",
+   "#journey/test/black-screen",
+   "#journey/test/unexpected-silence",
+   "#journey/test/incorrect-content-playback",
+   "#journey/test/missing-content",
+   "#journey/test/subtitle-availability",
+   "#journey/test/subtitle-switching",
+   "#journey/test/subtitle-rendering",
+   "#journey/test/content-metadata",
+   "#journey/test/channel-availability",
+   "#journey/test/stream-continuity",
+   "#journey/test/live-edge-latency",
+   "#journey/test/pre-roll-detection",
+   "#journey/test/mid-roll-detection",
+   "#journey/test/content-resumption",
+   "#journey/test/ad-failure",
+   "#journey/test/ad-free-entitlement",
+   "#journey/test/manifest-availability",
+   "#journey/test/segment-download",
+   "#journey/test/widevine-errors",
+   "#journey/test/network-timeout",
+   "#journey/test/category-browsing",
+   "#journey/test/content-details"
+  ],
+  "text": "Test Cases\nDetection rules\nTest Cases\n\nBuilt-in checks that run on every playback. Open one to see its journey; duplicate it to make an editable flow.\n\nNew test case\nAll\nAuthentication\nPlayback\nAudio & Video\nContent Validation\nLive TV & Sports\nAdvertisements\nAPI & DRM\nUI & Navigation\nAny last result\nLast run failed\nLast run fine\nNever run\nSelect all\n0 selected \u00b7 33 of 33 shown\nRun selected\nSession persistence\nAuthentication \u00b7 6 steps \u00b7 25 s last\n\nFails when the run reports SESSION_EXPIRED, SESSION_LIFETIME_DROP\n\nNo problem found \u00b7 115 runs\n100%\nNo problem found\nView journey\nRun\nSubscription entitlement\nAuthentication \u00b7 6 steps \u00b7 25 s last\n\nFails when the run reports PLAN_EXPIRING, ACCOUNT_EXPIRED\n\nNo problem found \u00b7 115 runs\n100%\nNo problem found\nView journey\nRun\nPremium content access\nAuthentication \u00b7 6 steps \u00b7 25 s last\n\nFails when the run reports ENTITLEMENT_BROKEN\n\nNo problem found \u00b7 115 runs\n100%\nNo problem found\nView journey\nRun\nVOD playback\nPlayback \u00b7 6 steps \u00b7 25 s last\n\nFails when the run reports NO_START, PLAYER_ERROR\n\nNo problem found \u00b7 126 runs\n78.6%\nNo problem found\nView journey\nRun\nStartup time\nPlayback \u00b7 6 steps \u00b7 25 s last\n\nTime to first frame on every run\n\nNo problem found \u00b7 115 runs\n76.5%\nNo problem found\nView journey\nRun\nBuffering detection\nPlayback \u00b7 6 steps \u00b7 25 s last\n\nFails when the run reports BUFFERING\n\nNo problem found \u00b7 115 runs\n82.6%\nNo problem found\nView journey\nRun\nFreeze detection\nPlayback \u00b7 6 steps \u00b7 25 s last\n\nFails when the run reports FROZEN",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "rules": {
+  "h": [
+   "Detection rules"
+  ],
+  "buttons": [
+   "Pause",
+   "All",
+   "Authentication",
+   "Playback",
+   "Audio & Video",
+   "Content Validation",
+   "Live TV & Sports",
+   "Advertisements",
+   "API & DRM",
+   "UI & Navigation"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [
+   "#tests",
+   "#rules"
+  ],
+  "text": "Test Cases\nDetection rules\nDetection rules\n\nEvery rule the engine knows, built or not. Read-only: a rule is marked built only when the engine has its code and tests.\n\nBuilt\n19\nShadow (no alert)\n5\nPartly built\n9\nNot built or not possible\n14\nAll\nAuthentication\nPlayback\nAudio & Video\nContent Validation\nLive TV & Sports\nAdvertisements\nAPI & DRM\nUI & Navigation\nTEST\tCATEGORY\tSTATUS\tRESULT CODES\tNOTE\nLogin availability\tAuthentication\t\nNot built\t\u2014\tLogin is done by a person (OTP)\nOTP authentication\tAuthentication\t\nNot possible\t\u2014\tRule 7: a person types the OTP; never automated\nSession persistence\tAuthentication\t\nBuilt\tSESSION_EXPIRED, SESSION_LIFETIME_DROP\t\u2014\nSubscription entitlement\tAuthentication\t\nBuilt\tPLAN_EXPIRING, ACCOUNT_EXPIRED\t\u2014\nPremium content access\tAuthentication\t\nBuilt\tENTITLEMENT_BROKEN\t\u2014\nVOD playback\tPlayback\t\nBuilt\tNO_START, PLAYER_ERROR\t\u2014\nStartup time\tPlayback\t\nBuilt\tNO_START\tTime to first frame on every run\nBuffering detection\tPlayback\t\nBuilt\tBUFFERING\t\u2014\nFreeze detection\tPlayback\t\nBuilt\tFROZEN\t\u2014\nUnexpected termination\tPlayback\t\nPartly built\tLIVE_ENDED, PLAYER_ERROR\t\u2014\nPause and resume\tPlayback\t\nBuilt\tPAUSE_BROKEN, RESUME_BROKEN\t\u2014\nSeek validation\tPlayback\t\nBuilt\tSEEK_BROKEN\t\u2014\nMissing audio\tAudio & Video\t\nBuilt\tAUDIO_SILENT\t\u2014\nBlack screen\tAudio & Video\t\nBuilt\tBLACK\t\u2014\nAudio language switching\tAudio & Video\t\nNot built\t\u2014\t\u2014\nVideo resolution\tAudio & Video\t\nNot built\t\u2014\t\u2014\nAV synchronization\tAudio & Video\t\nNot built\t\u2014\t\u2014\nUnexpected silence\tAudio & Video\t\nBuilt\tAUDIO_SILENT\t\u2014\nInco",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "flows": {
+  "h": [
+   "Test Flows"
+  ],
+  "buttons": [
+   "Pause",
+   "Run selected [disabled]",
+   "Run",
+   "Run"
+  ],
+  "inputs": [
+   "search:Search",
+   "checkbox:on",
+   "checkbox:Select Apple test stream: plays, pauses and seeks",
+   "checkbox:Select Failure path: watch step over its time limit"
+  ],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)",
+   "Category: All|functional, playback|engine-check",
+   "Last result: Any last result|Last run failed|Last run fine|Never run"
+  ],
+  "links": [
+   "#flows",
+   "#actions",
+   "#flow/new",
+   "#journey/flow/1",
+   "#journey/flow/2"
+  ],
+  "text": "Test Flows\nAction Library\nTest Flows\n\nEnd-to-end journeys in one browser session, made in the builder. Publish one to run it.\n\nNew flow\nAll\nfunctional, playback\nengine-check\nAny last result\nLast run failed\nLast run fine\nNever run\nSelect all\n0 selected \u00b7 2 of 2 shown\nRun selected\nApple test stream: plays, pauses and seeks\nfunctional, playback \u00b7 4 steps \u00b7 34 s last\n\nThe test stream starts, plays cleanly and the controls work\n\nopen_app \u2192 watch_playback \u2192 check_controls \u2192 screenshot\nPass rate \u00b7 4 runs\n75%\nPassed\nView journey\nRun\nFailure path: watch step over its time limit\nengine-check \u00b7 4 steps \u00b7 6 s last\n\nShows how a failed step, blocked steps and evidence look\n\nopen_app \u2192 watch_playback \u2192 check_controls \u2192 screenshot\nPass rate \u00b7 4 runs\n0%\nFailed\nView journey\nRun",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "actions": {
+  "h": [
+   "Action Library",
+   "App and pages\n6 actions",
+   "Playback\n3 actions",
+   "Evidence\n1 actions",
+   "Checks\n4 actions",
+   "Account\n1 actions",
+   "Audio and subtitles\n1 actions"
+  ],
+  "buttons": [
+   "Pause"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [
+   "#flows",
+   "#actions"
+  ],
+  "text": "Test Flows\nAction Library\nAction Library\n\nThe building blocks of test flows. New combinations need no code; a new kind of step is engineering work with its own test. Pages and elements are names from the project's app map, never raw selectors.\n\nApp and pages\n6 actions\nACTION\tWHAT IT DOES\tPARAMETERS\tWORKS ON\tNEEDS\nOpen the app\nopen_app\n\tThe local test player for a test stream, else the target's page (with its saved login).\tnone\tplatform pages, HLS test streams, DASH test streams\t\u2014\nClose pop-ups\ndismiss_popups\n\tClose the target's known pop-ups (dismiss_selectors) if they show.\tnone\tplatform pages\tan open app\nGo to a page\nnavigate\n\tOpen one of the app's pages (Home, Movies, Search ...) on the target's own site.\t\nto * Page name from the app map (nav)\n\tplatform pages\tan open app\nClick an element\nclick\n\tClicks the first visible one. Never use it on sign-out, purchase or account buttons.\t\nelement * Element name from the app map\ntimeout_s Wait up to (s)\n\tplatform pages\tan open app\nType into a field\nfill_text\n\tFor search boxes. Never for login, OTP or payment fields.\t\nelement * Element name from the app map\ntext * Text to type\n\tplatform pages\tan open app\nScroll down\nscroll\n\tScroll the page down (loads lazy rows).\t\npixels How far down (px)\n\tplatform pages\tan open app\nPlayback\n3 actions\nACTION\tWHAT IT DOES\tPARAMETERS\tWORKS ON\tNEEDS\nPress Play\nstart_playback\n\tClicks the play button (play_button in the app map); test streams start by themselves.\tnone\tplatform pages, HLS test streams, DASH",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "runs": {
+  "h": [
+   "Runs"
+  ],
+  "buttons": [
+   "Pause",
+   "Newer runs [disabled]",
+   "Older runs"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)",
+   "fSource: All sources|Platform|Catalogue sweep|Test stream|Fault lab",
+   "fTarget: All targets|apple-bipbop-16x9|control-apple-bipbop|lab-ads|lab-live|lab-subs|shaka-angel-one-widevine",
+   "fResult: All results|PASS|WARN|FAIL|NOT AVAILABLE|BLOCKED|MONITOR_ERROR"
+  ],
+  "links": [
+   "#runs",
+   "#monitorruns",
+   "#catalogue"
+  ],
+  "text": "Runs\nMonitor runs\nCatalogue sweep\nRuns\n\nEvery check from every source, newest first. Only Platform and Catalogue sweep runs count toward failures and incidents.\n\nSource\nAll sources\nPlatform\nCatalogue sweep\nTest stream\nFault lab\nTarget\nAll targets\napple-bipbop-16x9\ncontrol-apple-bipbop\nlab-ads\nlab-live\nlab-subs\nshaka-angel-one-widevine\nResult\nAll results\nPASS\nWARN\nFAIL\nNOT AVAILABLE\nBLOCKED\nMONITOR_ERROR\n486 runs\npage 1 of 10\nTIME (IST)\tSOURCE\tTITLE\tRESULT\tWHAT HAPPENED\tDURATION\tLABEL\n3 Dec, 16:58:12\t\nFault lab\tFault: ad restarts film\nlab-ads\n\t\nPASS\tFault test, expected CONTENT_WRONG_POSITION \u00b7 Played fine \u00b7 started in 1.4 s\t38 s\t\u2014\n3 Dec, 16:57:41\t\nFault lab\tFault: ad no resume\nlab-ads\n\t\nWARN\tFault test, expected CONTENT_NOT_RESUMED \u00b7 Played fine \u00b7 started in 0.3 s \u00b7 suspect: static scene\t24 s\t\u2014\n3 Dec, 16:54:41\t\nFault lab\tFault: ad stuck\nlab-ads\n\t\nPASS\tFault test, expected AD_STUCK \u00b7 Played fine \u00b7 started in 0.3 s\t156 s\t\u2014\n3 Dec, 16:53:58\t\nFault lab\tFault: ads midroll\nlab-ads\n\t\nPASS\tFault test, expected PASS \u00b7 Played fine \u00b7 started in 1.7 s\t38 s\t\u2014\n3 Dec, 16:53:14\t\nFault lab\tFault: ads preroll pod\nlab-ads\n\t\nPASS\tFault test, expected PASS \u00b7 Played fine \u00b7 started in 1.2 s\t39 s\t\u2014\n3 Dec, 16:52:22\t\nFault lab\tFault: subs wrong lang\nlab-subs\n\t\nPASS\tFault test, expected SUBS_WRONG_LANG \u00b7 Played fine \u00b7 started in 1.3 s\t7 s\t\u2014\n3 Dec, 16:51:28\t\nFault lab\tFault: subs bad timing\nlab-subs\n\t\nWARN\tFault test, expected SUBS_BAD_TIMING \u00b7 Played fine \u00b7 started in 1.3 s \u00b7 suspect: static scene\t7 s\t\u2014",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "monitorruns": {
+  "h": [
+   "Monitor runs"
+  ],
+  "buttons": [
+   "Pause"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [
+   "#runs",
+   "#monitorruns",
+   "#catalogue",
+   "#monitorrun/29",
+   "#monitorrun/28",
+   "#monitorrun/27",
+   "#monitorrun/26",
+   "#monitorrun/25",
+   "#monitorrun/24",
+   "#monitorrun/21",
+   "#monitorrun/20",
+   "#monitorrun/19",
+   "#monitorrun/18",
+   "#monitorrun/17",
+   "#monitorrun/16",
+   "#monitorrun/15",
+   "#monitorrun/14",
+   "#monitorrun/13",
+   "#monitorrun/12",
+   "#monitorrun/11",
+   "#monitorrun/10",
+   "#monitorrun/9",
+   "#monitorrun/8"
+  ],
+  "text": "Runs\nMonitor runs\nCatalogue sweep\nMonitor runs\n\nEach run of a monitor: its items in order, and what each one found. Converted package and pipeline runs are kept here too.\n\nRUN\tMONITOR\tSTATE\tITEMS\tSTARTED\tTOOK\t\nSTOP\n\n#29\taudit schedule\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 14:50:25\t27 s\t\n#28\taudit concurrency\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 14:48:07\t29 s\t\n#27\taudit concurrency\t\nAborted\t0 passed \u00b7 0 failed \u00b7 0 blocked \u00b7 1 aborted \u00b7 0 cancelled\t2 Dec, 14:47:33\t13 s\t\n#26\taudit concurrency\t\nAborted\t0 passed \u00b7 0 failed \u00b7 0 blocked \u00b7 1 aborted \u00b7 0 cancelled\t2 Dec, 14:47:08\t8 s\t\n#25\tx'); DROP TABLE jobs;--\t\nCancelled\t1 items\t2 Dec, 14:46:28\t\u2014\t\n#24\taudit concurrency\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 14:46:16\t30 s\t\n#21\tVerify: interval\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:41:03\t28 s\t\n#20\tVerify: custom\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:21:02\t29 s\t\n#19\tVerify: interval\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:17:14\t28 s\t\n#18\tVerify: daily\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:12:02\t30 s\t\n#17\tVerify: cancel while waiting\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:09:22\t28 s\t\n#16\tVerify: abort\t\nAborted\t0 passed \u00b7 0 failed \u00b7 0 blocked \u00b7 1 aborted \u00b7 2 cancelled\t2 Dec, 12:08:46\t27 s\t\n#15\tVerify: custom\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:05:02\t28 s\t\n#14\tVerify: daily\t\nPassed\t1 passed \u00b7 0 failed \u00b7 0 blocked\t2 Dec, 12:03:01\t30 s\t\n#13\tVerify: interval\t\nAborted\t0 passed \u00b7 0 failed \u00b7 0 bloc",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "catalogue": {
+  "h": [
+   "Catalogue"
+  ],
+  "buttons": [
+   "Pause",
+   "Previous page [disabled]",
+   "Next page"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)",
+   "sResult: All results|Pass|Fail|Not available|Monitor error",
+   "sType: All types|Movie|Short|Trailer|Episode"
+  ],
+  "links": [
+   "#runs",
+   "#monitorruns",
+   "#catalogue",
+   "#run/20261203-163538_sweep-173933",
+   "#run/20261203-163503_sweep-171997",
+   "#run/20261203-163435_sweep-174265",
+   "#run/20261203-163403_sweep-171855",
+   "#run/20261203-163334_sweep-173913",
+   "#run/20261203-163307_sweep-172049",
+   "#run/20261203-163239_sweep-173985",
+   "#run/20261203-163213_sweep-170004",
+   "#run/20261203-163144_sweep-173748",
+   "#run/20261203-163116_sweep-172808",
+   "#run/20261203-163046_sweep-173305",
+   "#run/20261203-163017_sweep-172023",
+   "#run/20261203-162946_sweep-173222",
+   "#run/20261203-162914_sweep-172205",
+   "#run/20261203-162838_sweep-173237",
+   "#run/20261203-162809_sweep-172861",
+   "#run/20261203-162740_sweep-173238",
+   "#run/20261203-162712_sweep-170066",
+   "#run/20261203-162645_sweep-173242",
+   "#run/20261203-162614_sweep-172039",
+   "#run/20261203-162544_sweep-173244",
+   "#run/20261203-162515_sweep-172602",
+   "#run/20261203-162447_sweep-173249",
+   "#run/20261203-162419_sweep-172686",
+   "#run/20261203-162353_sweep-173871",
+   "#run/20261203-162325_sweep-173006",
+   "#run/20261203-162259_sweep-174216",
+   "#run/20261203-162229_sweep-172540",
+   "#run/20261203-162201_sweep-173741",
+   "#run/20261203-162126_sweep-172662",
+   "#run/20261203-162057_sweep-173982",
+   "#run/20261203-162028_sweep-172030",
+   "#run/20261203-161959_sweep-173904",
+   "#run/20261203-161932_sweep-172107",
+   "#run/20261203-161902_sweep-174187",
+   "#run/20261203-161833_sweep-172575",
+   "#run/20261203-161804_sweep-174344"
+  ],
+  "text": "Runs\nMonitor runs\nCatalogue sweep\nCatalogue\n\nEvery movie, episode, trailer and short played once for 15 s by python sweep.py.\n\n439 / 2103\nChecked\n22\nPass\n37\nFail\n367\nNot available\n13\nMonitor error\nResult\nAll results\nPass\nFail\nNot available\nMonitor error\nType\nAll types\nMovie\nShort\nTrailer\nEpisode\n439 items\npage 1 of 9\nCHECKED (IST)\tTITLE\tTYPE\tRESULT\tREASON\tEVIDENCE\n3 Dec, 16:36:09\tLaggam Trailer\n/trailer/laggam-tr-te-2024\n\tTrailer\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:35:38\tBoycott juniors\n/tvEpisode/vere-level-office-s02-ep18-te-2025\n\tEpisode\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:35:03\tKothapallilo Okappudu Trailer\n/trailer/kothapallilo-okappudu-tr-te-2025\n\tTrailer\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:34:35\tBomma Blockbusters\n/tvEpisode/telugu-indian-idol-ws-spl-ep6-te-2025\n\tEpisode\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:34:03\tKothapallilo Okappudu Promo\n/trailer/kothapallilo-okappudu-tr-pr-te-2025\n\tTrailer\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:33:34\tBold & Beautiful\n/tvEpisode/3-roses-ws-s01-ep2-ta-2021\n\tEpisode\t\nPass\tplayed, started in 8.8 s\tscreenshot\n3 Dec, 16:33:07\tKismat Trailer\n/trailer/kismat-tr-te-2024\n\tTrailer\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:32:39\tBlood Oath\n/tvEpisode/pochamma-ws-s01-ep3-te-2026\n\tEpisode\t\nNot available\tnot released yet\tscreenshot\n3 Dec, 16:32:13\tKeedaa Cola Trailer\n/trailer/keedaa-cola-tr-te-2023\n\tTrailer\t\nNot available\tnot released yet\tscreenshot\n3 Dec,",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "incidents": {
+  "h": [
+   "Incidents"
+  ],
+  "buttons": [
+   "Pause"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [],
+  "text": "Incidents\n\nOpened after 2 failed runs in a row; closed by the next pass.\n\nSTATUS\tTARGET\tREASON\tSTARTED\tDURATION\tRUNS\nNo incidents: no target has failed twice in a row.",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "discovery": {
+  "h": [
+   "App Discovery"
+  ],
+  "buttons": [
+   "Pause"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [],
+  "text": "App Discovery\n\nThe pages, elements and player facts test flows can use, from app_map.yaml. Read-only.\n\nThis project plays in our own player: no app pages to map.",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "logins": {
+  "h": [
+   "Logins & Test Accounts"
+  ],
+  "buttons": [
+   "Pause"
+  ],
+  "inputs": [],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [],
+  "text": "Logins & Test Accounts\n\nLog in once per account. A browser window opens with the email filled in: you type the OTP there and close the window when the app shows you logged in.\n\nNo target in this project needs a login.",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "settings": {
+  "h": [
+   "Project Settings \u00b7 Test streams",
+   "Monitoring of this project\nAllowed to run\nPause project",
+   "Project\nactive",
+   "Minimum interval\nbetween two scheduled runs",
+   "Targets\nread-only \u00b7 edit targets.yaml"
+  ],
+  "buttons": [
+   "Pause",
+   "Pause project",
+   "Save [disabled]"
+  ],
+  "inputs": [
+   "number:15"
+  ],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)"
+  ],
+  "links": [],
+  "text": "Project Settings \u00b7 Test streams\n\nWhat this project is, where it runs, and how often it may be checked. Targets live in targets.yaml.\n\nMonitoring of this project\nAllowed to run\nPause project\n\nPaused: nothing of this project is scheduled, queued or run, and a waiting run is cancelled. Other projects keep running. The Pause button at the top right stops every project.\n\nProject\nactive\nId\ntest-streams\nEnvironment\npublic test + lab streams\nDevices\nWeb Chrome\nApproval\nPublic test streams: no platform load\nLimits\none stream at a time \u00b7 no automatic retry on a platform \u00b7 catalogue batches of at most 200\nTargets\ncontrol-apple-bipbop apple-bipbop-16x9 shaka-angel-one-widevine\nMinimum interval\nbetween two scheduled runs\n\nChange this only with the platform team's OK. Never under 5 min; every change is logged.\n\nmin\nSave\nTargets\nread-only \u00b7 edit targets.yaml\nID\tTYPE\tENV\tAUDIO\tWATCH\tLOGIN\tPAGE",
+  "console_errors": [],
+  "http_errors": []
+ },
+ "flow/new": {
+  "h": [
+   "New test flow",
+   "What it tests",
+   "Where it runs",
+   "Steps\nrun in this order \u00b7 0 of 40"
+  ],
+  "buttons": [
+   "Pause",
+   "Save draft [disabled]",
+   "Validate [disabled]",
+   "Validate and trial run [disabled]"
+  ],
+  "inputs": [
+   "text:Name *",
+   "text:Objective",
+   "text:Expected behaviour",
+   "text:Preconditions",
+   "text:Requirements \u00b7 e.g. BR-201, PRD-15 F1",
+   "text:Tags \u00b7 e.g. functional, performance"
+  ],
+  "selects": [
+   "proj: aha|Test streams|ManoramaMAX (blocked)",
+   "Device: Web|Android TV (not supported yet)|Samsung TV (not supported yet)|LG TV (not supported yet)|Android (not supported yet)|iOS (not supported yet)",
+   ": control-apple-bipbop|apple-bipbop-16x9|shaka-angel-one-widevine",
+   "Add a step: choose an action\u2026|Open the app|Press Play|Watch playback and check it|Check pause, resume and seek|Take a screenshot|Check subtitles"
+  ],
+  "links": [
+   "#flows",
+   "#actions",
+   "#tests"
+  ],
+  "text": "Test Flows\nAction Library\nTest Cases\nNew test flow\n\nProject test-streams\n\nSave draft\nValidate\nValidate and trial run\nWhat it tests\nName *\nObjective\nExpected behaviour\nPreconditions\nRequirements \u00b7 e.g. BR-201, PRD-15 F1\nTags \u00b7 e.g. functional, performance\nWhere it runs\nTarget *\ncontrol-apple-bipbop\napple-bipbop-16x9\nshaka-angel-one-widevine\n\nDevice: Web Chrome (the only device today). A test stream in our own player: page steps don't apply here.\n\nEvery run: one stream at a time, never retried, refused while paused, a screenshot when a step fails.\n\nSteps\nrun in this order \u00b7 0 of 40\n\nNo steps yet. Most flows start with \"Open the app\".\n\nAdd a step \nchoose an action\u2026\nOpen the app\nPress Play\nWatch playback and check it\nCheck pause, resume and seek\nTake a screenshot\nCheck subtitles",
+  "console_errors": [],
+  "http_errors": []
+ }
+}
