@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from monitor import config, flowstore, monitors, pause, registry, state
+from monitor.detection.rules import Verdict
 
 
 async def run_flow(fid: int, ver: int, job_id: int | None, session: str | None = None) -> dict[str, Any]:
@@ -102,6 +103,28 @@ def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
         if not (config.ROOT / acc["session_file"]).exists():
             return f"test account {acc['label']} is not logged in (Logins & Test Accounts)"
     return None
+
+
+def flow_key(d: dict[str, Any], fid: int, target: str) -> str:
+    """A flow's own failure count (D-87): per project, environment, flow and target, never shared with a check of the
+    same target or with the same flow in another environment."""
+    env = (d.get("environment") or {}).get("name") or "default"
+    return f"flow:{d.get('project') or '-'}/{env}/{fid}/{target}"
+
+
+def flow_alert(d: dict[str, Any], fid: int, target: str, r: dict[str, Any]) -> None:
+    """Count a flow result like a check result: `after` failures in a row alert (as the monitor says), a pass after DOWN
+    resolves; our own crash is a monitor error (never DOWN); an expired login is the account's (BR-003)."""
+    fr = flowstore.run(int(r["flow_run"])) if r.get("flow_run") else None
+    reasons = list((fr or {}).get("reasons") or [])
+    if r["result"] == "error":
+        v = Verdict(False, [x for x in reasons if x.startswith("MONITOR_ERROR")] or ["MONITOR_ERROR:FlowError"])
+    elif r["result"] == "failed":
+        v = Verdict(False, reasons or [f"FLOW_FAILED: {r['name']}: {r.get('note') or 'a step failed'}"])
+    else:
+        v = Verdict(True)
+    out = config.RUNS / fr["run_id"] if fr and fr.get("run_id") else config.RUNS
+    state.update_state(alert_key(flow_key(d, fid, target), v), v, out, *alert_rules(d))
 
 
 def alert_key(name: str, v: Any) -> str:
@@ -237,6 +260,7 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) ->
         if why := where(target, d):
             return {"state": "ERROR", "note": why}
         r = await run_flow(int(it["flow"]), pub["version"], job_id, session_of(d))
+        flow_alert(d, int(it["flow"]), target["name"], r)  # type: ignore[index]
         return {"state": {"passed": "PASSED", "failed": "FAILED"}.get(r["result"], "ERROR"), "name": r["name"],
                 "flow_run": r.get("flow_run"), "note": r.get("note", "")}
     if it["kind"] == "search":
