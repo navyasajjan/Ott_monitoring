@@ -42,7 +42,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
                       "VALUES ('aha', %s, 'qa-1', 'secrets/qa-1.json', 't') RETURNING id", (stag,)).fetchone()["id"]
     other = con.execute("INSERT INTO test_accounts (project, environment_id, label, session_file, created_at) "
                         "VALUES ('aha', %s, 'prod-1', 'secrets/prod-1.json', 't') RETURNING id", (prod,)).fetchone()["id"]
-    yield TestClient(dash_app), {"stag": stag, "prod": prod, "acc": acc, "other": other}, tmp_path
+    yield TestClient(dash_app, headers={"X-Monitor-Request": "1"}), {"stag": stag, "prod": prod, "acc": acc, "other": other}, tmp_path  # the UI sends the header (D-84)
 
 
 def body(**kw: Any) -> dict:

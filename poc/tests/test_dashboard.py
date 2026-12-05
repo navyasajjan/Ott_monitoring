@@ -38,7 +38,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     (tmp_path / ".env").write_text(f"SLACK_TOKEN={SECRET}")
     monkeypatch.setattr(config, "RUNS", runs)
     monkeypatch.setattr(config, "load_targets", lambda: [{"name": "chan", "kind": "page", "url": f"https://x/live?token={SECRET}"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}])
-    return TestClient(dash_app)
+    return TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
 
 
 def test_sweep_results(client: TestClient) -> None:

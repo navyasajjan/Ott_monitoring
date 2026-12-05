@@ -42,7 +42,7 @@ def targets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def client(targets: None, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "pass"])
     db.connect().execute("UPDATE projects SET state='active', paused=false, min_interval_min=15 WHERE id IN ('aha', 'test-streams')")
-    yield TestClient(dash_app)
+    yield TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
 
 
 # ---- 1. cross-project execution -------------------------------------------------------------------------------

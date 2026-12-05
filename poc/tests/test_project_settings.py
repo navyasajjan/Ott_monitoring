@@ -25,7 +25,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     runs.mkdir()
     monkeypatch.setattr(config, "RUNS", runs)
     monkeypatch.setattr(config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS])
-    yield TestClient(dash_app)
+    yield TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
     db.connect().execute("UPDATE projects SET min_interval_min=15")
 
 

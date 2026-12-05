@@ -61,7 +61,7 @@ export function Monitors({ project, status, toast }: { project: string; status: 
   const [archived, setArchived] = useState(false);
   if (!opts) return <div className="glass card">Loading…</div>;
   const act = (method: "POST" | "DELETE", url: string, body: unknown, ok: string) =>
-    (method === "DELETE" ? fetch(url, { method }).then((r) => { if (!r.ok) throw new Error(`refused (${r.status})`); }) : sendJSON("POST", url, body))
+    sendJSON(method, url, method === "DELETE" ? undefined : body)
       .then(() => { toast(ok); reload(); }).catch((e: Error) => toast(e.message));
   const list = (monitors ?? []).filter((m) => archived || !m.archived);
   const current = runs.find((r) => r.state === "running") ?? runs.find((r) => r.state === "queued");

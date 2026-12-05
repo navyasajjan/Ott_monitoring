@@ -37,7 +37,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "pass"])
     db.connect().execute("UPDATE projects SET state='active', paused=false, min_interval_min=15")
     db.connect().execute("UPDATE projects SET paused=true WHERE id='aha'")
-    yield TestClient(dash_app)
+    yield TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
     db.connect().execute("UPDATE projects SET paused=(id='aha'), state=CASE WHEN id='manorama' THEN 'blocked' ELSE 'active' END")
 
 

@@ -454,3 +454,17 @@ flowchart TB
   class BR,ST now
   class TE,AP,HD later
 ```
+
+## 14. Dashboard access (D-84)
+
+One middleware (`monitor/dashboard/security.py`) checks every request before any route runs:
+
+```
+request ─► login? ── no users set up: this machine only ── users: HTTP basic auth (.env admin, secrets/dashboard_users.json)
+        └► a change (POST/PUT/DELETE)? ── needs X-Monitor-Request: 1 and our own Origin (no other site can send both)
+        └► allowed? ── viewer: read only · operator: its projects · admin: all (kill switch, unknown paths)
+                       project = from the path: /api/projects/{p}, monitor, monitor run, flow, job, run label
+```
+
+New write routes are admin-only until their path is mapped in `security.RESOLVE`, so a forgotten mapping fails closed.
+The audit log (`runs/audit.jsonl`) records the user. Later (B3) users can move into Postgres without changing the routes.

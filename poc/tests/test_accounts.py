@@ -30,7 +30,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "pass"])
     monkeypatch.setattr(pause, "paused_projects", lambda: set())  # aha starts paused (D-68); pausing: test_project_pause.py
     db.connect().execute("UPDATE projects SET state='active' WHERE id IN ('aha', 'test-streams')")
-    yield TestClient(dash_app)
+    yield TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
     db.connect().execute("UPDATE projects SET state='active' WHERE id IN ('aha', 'test-streams')")
 
 

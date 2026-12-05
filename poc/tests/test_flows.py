@@ -122,7 +122,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None) -> TestCli
     runs = tmp_path / "runs"
     runs.mkdir()
     monkeypatch.setattr(config, "RUNS", runs)
-    return TestClient(dash_app)
+    return TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
 
 
 def test_flow_lifecycle_create_validate_trial_publish(client: TestClient) -> None:
@@ -216,7 +216,7 @@ def test_flow_screenshots_are_served_and_nothing_else(tmp_path: Path, monkeypatc
     for n in ("shot-watch.png", "fail-cards.png", "state.json", "shot-X.png"):
         (d / n).write_bytes(b"x")
     monkeypatch.setattr(config, "RUNS", runs)
-    c = TestClient(dash_app)
+    c = TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
     assert c.get("/evidence/20261201-120000_test/shot-watch.png").status_code == 200
     assert c.get("/evidence/20261201-120000_test/fail-cards.png").status_code == 200
     for bad in ("state.json", "shot-X.png", "shot-a.png.json", "..%2Fsecrets"):

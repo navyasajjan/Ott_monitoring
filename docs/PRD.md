@@ -736,6 +736,7 @@ Channels:   ping goes OUTSIDE the monitor VM, so a dead VM still triggers the pa
 - **BR-902** No ping for **20 min** → page the maintainer: `🔴 MONITOR SILENT — no checks completed since HH:MM`.
 - **BR-903** Separate heartbeat for the nightly sweep (expected once per 24 h, grace 2 h) and for the OpenQoE worker (Grafana `absent()` on worker metrics).
 - **BR-904** Disk-space guard: evidence partition > 85% → delete the oldest PASS evidence first, then alert the maintainer. Never block checks for disk.
+- **BR-905** Dashboard access (D-84): with no users set up, only the machine itself may open the dashboard; on a VM every request needs a login. Roles: viewer (look only), operator (run, pause, abort in its own projects), admin (everything, incl. the kill switch). Every change (run, resume, retry, abort, edit) must come from the dashboard itself: a change from another site is refused. Each change is logged with the user's name.
 - **BR-905** Clock: NTP (`chrony`) enabled; clock drift > 2 s → `MONITOR_ERROR` (timestamps decide incident durations and live latency).
 
 ### 2 · Selector health — UI drift vs real outage (G2)

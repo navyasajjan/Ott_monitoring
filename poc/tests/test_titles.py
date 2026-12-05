@@ -117,7 +117,7 @@ def client(pg: None, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "import time; time.sleep(60)"])
     db.connect().execute("UPDATE projects SET min_interval_min=15, state='active', paused=false WHERE id='test-streams'")
-    return TestClient(app)
+    return TestClient(app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
 
 
 def t(i: Any, tests: list[str] | None = None) -> dict[str, Any]:

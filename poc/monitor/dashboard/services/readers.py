@@ -271,7 +271,8 @@ def health(runs: list[dict[str, Any]]) -> dict[str, Any]:
 def audit(action: str, request: Request, **extra: Any) -> None:
     config.RUNS.mkdir(exist_ok=True)
     who = request.client.host if request.client else "?"
-    row = {"ts": datetime.now().isoformat(timespec="seconds"), "action": action, "from": who, **extra}
+    row = {"ts": datetime.now().isoformat(timespec="seconds"), "action": action, "from": who,
+           "user": getattr(request.state, "user", None), **extra}
     with (config.RUNS / "audit.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
 

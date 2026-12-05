@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Job, Project, Status } from "../api/types";
+import { WRITE_HEADERS } from "../api/client";
 import { Icon } from "./Icon";
 import { LogPanel } from "./LogPanel";
 import { clock } from "../utils/format";
@@ -21,7 +22,7 @@ export function RunPanel({ status, toast, setStatus, project }: { status: Status
   const own = !!project?.catalogue;  // Check live TV and the sweep play the catalogue target: only its own project offers them
   const send = (url: string, body?: unknown, msg?: string) => {
     setBusy(true);
-    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
+    fetch(url, { method: "POST", headers: WRITE_HEADERS, body: body === undefined ? undefined : JSON.stringify(body) })
       .then(async (r) => {
         const j = await r.json();
         if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "request refused");

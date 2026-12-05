@@ -30,7 +30,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS])
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "import time; time.sleep(60)"])
     db.connect().execute("UPDATE projects SET min_interval_min=15, state='active' WHERE id IN ('aha', 'test-streams')")
-    c = TestClient(dash_app)
+    c = TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
     yield c
     c.post("/api/run/stop")
     db.connect().execute("UPDATE projects SET state='active' WHERE id IN ('aha', 'test-streams')")  # projects are not truncated

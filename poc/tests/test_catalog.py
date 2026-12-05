@@ -39,7 +39,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     fake = [run("r-1003", []), run("r-1002", ["BLACK"]), run("r-1001", []), run("r-0900", ["BLACK"], source="fault"),
             run("r-0800", ["BLACK"], target="chan")]
     monkeypatch.setattr(catalog, "all_runs", lambda: fake)
-    return TestClient(dash_app)
+    return TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
 
 
 def card(c: TestClient, tid: str, kind: str = "tests") -> dict:

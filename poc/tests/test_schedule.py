@@ -187,7 +187,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(config, "PAUSE_FILE", runs / "PAUSE")
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "import time; time.sleep(60)"])
     db.connect().execute("UPDATE projects SET min_interval_min=15, state='active' WHERE id='test-streams'")
-    return TestClient(dash_app)
+    return TestClient(dash_app, headers={"X-Monitor-Request": "1"})  # the dashboard UI sends it (D-84)
 
 
 def body(**kw: Any) -> dict[str, Any]:

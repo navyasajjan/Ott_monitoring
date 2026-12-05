@@ -32,7 +32,7 @@
   - [x] High: resuming aha needs only one POST, with no approval step: fixed, typed id + reason (D-74)
   - [x] Medium: monitor alert settings "after N failures" / "recovery" are saved but never used: obeyed (D-79)
   - [ ] Medium: flow items never alert; alert counts are per target, shared by monitors
-  - [ ] Medium: body-less POSTs (kill-switch resume, Run now, Abort) can be fired by any web page open in the same browser (no Origin check)
+  - [x] Medium: body-less POSTs (kill-switch resume, Run now, Abort) can be fired by any web page open in the same browser (no Origin check): header + Origin + roles per project (D-84)
   - [ ] Medium: scheduler does not tick while a job plays: interval slots drift (seen: 1.6 min); Live TV waits behind VOD
   - [ ] Low: worker crashes if taskkill leaves the tree up >15 s (TimeoutExpired not caught); a DB error at job end leaves the job "running" until restart
   - [ ] Low: lock file left behind after an orphan is ended (harmless: owner check frees it); lock replace has a tiny two-process race

@@ -8,22 +8,21 @@ The verdict, reasons and summary come from the run's files and rules.summary(); 
 Writes: the kill switch (runs/PAUSE), result labels (runs/labels.jsonl), and queue/stop/cancel of runs
 (the job queue; worker.py runs them one at a time with the same commands as the terminal, D-48, D-55);
 all logged to runs/audit.jsonl.
-Reads only DATABASE_URL from .env (Postgres, D-52), never a login state file. Optional HTTP basic auth: DASHBOARD_USER / DASHBOARD_PASSWORD.
+Reads only DATABASE_URL from .env (Postgres, D-52), never a login state file. Login, CSRF and per-project access: security.py (D-84).
 """
 
 from __future__ import annotations
 
-import base64
-import os
-import secrets
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 
 from monitor import config
+from monitor.dashboard import security
 from monitor.dashboard.routes import accounts, catalog, control, flows, jobs, monitors, project, runs
 
 WEB = config.ROOT / "dashboard" / "web" / "dist"  # the built React UI
@@ -34,13 +33,19 @@ for r in (runs.router, control.router, jobs.router, flows.router, monitors.route
 
 
 @app.middleware("http")
-async def basic_auth(request: Request, call_next: Any) -> Response:
-    """Basic auth only when DASHBOARD_USER/PASSWORD are set (for the VM); localhost needs none."""
-    user, pw = os.getenv("DASHBOARD_USER"), os.getenv("DASHBOARD_PASSWORD")
-    if user and pw:
-        want = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
-        if not secrets.compare_digest(request.headers.get("authorization", ""), want):
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="monitor"'})
+async def guard(request: Request, call_next: Any) -> Response:
+    """Login, CSRF and per-project access for every request (D-84, monitor/dashboard/security.py)."""
+    client = request.client.host if request.client else None
+    user = security.authenticate(request.headers.get("authorization", ""), client)
+    if user is None:
+        return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="monitor"'})
+    try:
+        no = await run_in_threadpool(security.refuse, request.method, request.url.path, request.headers, user)
+    except OperationalError:
+        return JSONResponse({"detail": "Database not running: start Docker Desktop, then `docker compose up -d` in poc/"}, status_code=503)
+    if no:
+        return JSONResponse({"detail": no[1]}, status_code=no[0])
+    request.state.user = user.name
     return await call_next(request)
 
 
