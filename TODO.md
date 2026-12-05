@@ -1,6 +1,10 @@
 # TODO
 
 ## Now
+- [x] Code review of PRs #2-#5 incl. `feat/dashboard-run-panel` (5 passes, 2026-12-05); fixes still on the tip done (D-83)
+- [ ] **User:** merge the stack: retarget #3 to `main` (its base `feat/dashboard-run-panel` has no PR), then #2, #3, #4, #5 with *Create a merge commit* (not squash), then the stabilize branch
+- [ ] Review leftovers (2026-12-05): ads gating in decide() can hide NO_START while `ad_playing` is unverified on aha; a second worker aborts the first worker's running jobs (`lost()` at start); first request per thread fails after a Postgres restart (stale connection); PRD still says SQLite (D-52, rule 16); player_api hard-codes `video` and the hover point (rule 11); new PLAY_WAIT_S without a test_decide case; read_tracks says PASS on empty dash.js lists
+- [ ] Docker (review 2026-12-05): image lacks runmonitor.py / flow.py / worker.py / app_map.yaml, so monitor runs fail in Docker; flow clip crop falls back to offset 0 under Chrome's 85-px bar; an ffmpeg recording can outlive a crashed item
 - [ ] Dashboard audit 2026-12-04 ([docs/dashboard-audit-2026-12-04.md](docs/dashboard-audit-2026-12-04.md)), fixes waiting for OK:
   - [x] High: Active Runs shows Check live TV / Sweep next N (both aha) on every project, Test streams included (#37): bound to the project in UI, API, worker and runner (D-77)
   - [x] High: a monitor-error item loses its evidence link and reason, and its tests are saved as CLEAR (#4, #5): kept, ERROR (Could not run), no alert count (D-77)

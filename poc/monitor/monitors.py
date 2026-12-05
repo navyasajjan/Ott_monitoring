@@ -294,7 +294,10 @@ def set_state(mid: int, state: str) -> None:
             return
         extra = ", next_live_at=NULL, next_vod_at=NULL" if state == "stopped" else ""
         con.execute(f"UPDATE monitors SET state=%s{extra}, updated_at=%s WHERE id=%s", (state, _now(), mid))
-        for r in con.execute("SELECT id, job_id FROM monitor_runs WHERE monitor_id=%s AND state='queued'", (mid,)).fetchall():
+        # only runs whose job still waits: a job the worker already took is playing and finishes (review 2026-12-05)
+        for r in con.execute("SELECT r.id, r.job_id FROM monitor_runs r LEFT JOIN jobs j ON j.id = r.job_id "
+                             "WHERE r.monitor_id=%s AND r.state='queued' AND (j.id IS NULL OR j.state='queued')",
+                             (mid,)).fetchall():
             if r["job_id"]:
                 jobqueue.cancel(r["job_id"])
             con.execute("UPDATE monitor_runs SET state='cancelled', ended_at=%s WHERE id=%s", (_now(), r["id"]))

@@ -379,12 +379,11 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         ok = True
     finally:
         if shared:
-            gone = False
             try:
                 await ctx.close()  # closes this item's window and saves its page video
-            except Exception:
-                gone = True
-            gone = gone or not browser.is_connected()
+            except Exception as e:  # e.g. the video could not be saved: only a dead Chrome voids the item
+                say(f"closing this item's window failed: {type(e).__name__}: {scrub(str(e))[:200]}")
+            gone = not browser.is_connected()
             shared.release(ok and not gone)
             if ok and gone:  # Chrome died after the last step: a monitor error, never judged (D-77)
                 raise RuntimeError("Chrome closed before this item's window could be closed")

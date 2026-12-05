@@ -7,6 +7,7 @@ Run:  python worker.py   (from poc/, next to the dashboard)
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -106,11 +107,15 @@ def busy() -> str | None:
 
 def kill(proc: subprocess.Popen[bytes]) -> None:
     """The whole tree: check.py's Chrome too. Then free the lock it could not remove itself."""
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False)
-    else:
-        os.killpg(proc.pid, 15)
-    proc.wait(timeout=15)
+    procs.kill_tree(proc.pid)  # already gone is fine
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:  # a tree that ignores SIGTERM must not crash the worker
+        if os.name != "nt":
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, 9)
+        proc.kill()
+        proc.wait(timeout=15)
     lock = config.RUNS / ".lock"
     if procs.running(lock.read_text(encoding="utf-8").strip() if lock.exists() else "") is not True:
         lock.unlink(missing_ok=True)  # it was this runner's (now ended); never a lock whose owner still runs
@@ -123,6 +128,20 @@ def run_next() -> bool:
     job = jobqueue.claim()
     if not job:
         return False
+    try:
+        return _run(job)
+    except Exception as e:  # claimed but never finished: never left 'running' with no process behind it
+        own = owner_path(job["id"])
+        with contextlib.suppress(Exception):
+            if own.exists():  # its runner already started: end it too (Ctrl-C keeps the orphan path at restart)
+                procs.kill_tree(int(own.read_text(encoding="utf-8").split()[0]))
+                own.unlink(missing_ok=True)
+            if (jobqueue.get(job["id"]) or {}).get("state") == "running":
+                jobqueue.finish(job["id"], "failed", note=f"worker error: {type(e).__name__}"[:200])
+        raise
+
+
+def _run(job: dict[str, Any]) -> bool:
     proj = job_project(job)
     if proj and pause.is_paused(proj):  # paused (or pause state unknown) since it was queued: never run it (D-68)
         jobqueue.finish(job["id"], "cancelled", note=f"project {proj} is paused")

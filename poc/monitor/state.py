@@ -19,6 +19,8 @@ def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, 
     DOWN -> RESOLVED alert, unless the monitor turned recovery messages off. A monitor error (our browser crashed,
     not the stream) is neither a failure nor a pass for the target: its count stays as it was. Monitor errors have
     their own count (MONITOR_KEY): `after` in a row -> one maintainer alert (BR-004), reset by any real result."""
+    if not alert:  # a run that may not alert (--no-alert, Slack off) never moves the count: it would set DOWN silently
+        return       # and the next alerting failure would stay quiet (review 2026-12-05). Incidents come from runs.
     state = json.loads(config.STATE_FILE.read_text()) if config.STATE_FILE.exists() else {}
     mon = state.setdefault(MONITOR_KEY, {"fails": 0, "down": False})
     msg = None
@@ -29,7 +31,7 @@ def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, 
             msg = (f":warning: MONITOR ERROR: our browser failed {mon['fails']} checks in a row, last on `{name}` "
                    f"({', '.join(v.reasons)}). Not a stream problem; nothing is alerted as DOWN. Evidence: `{out}`")
         config.STATE_FILE.write_text(json.dumps(state, indent=1))
-        if msg and alert:
+        if msg:
             alerts.slack(msg, out)
         return
     mon.update(fails=0, down=False)  # a real result: the monitor works again
@@ -45,7 +47,7 @@ def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, 
             msg = (f":red_circle: DOWN `{name}`: {', '.join(v.reasons)}\n{summary(v)}\n"
                    f"Failed {s['fails']} checks in a row. Evidence: `{out}`")
     config.STATE_FILE.write_text(json.dumps(state, indent=1))
-    if msg and alert:
+    if msg:
         alerts.slack(msg, None if v.ok else out)
 
 

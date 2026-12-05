@@ -65,7 +65,8 @@ def check_result(tests: list[str], row: dict[str, Any] | None, live: bool | None
     st = "PASSED" if row["ok"] else "ERROR" if any(str(r).startswith("MONITOR_ERROR") for r in row["reasons"]) else "FAILED"
     return {"state": st, "run_id": folder.name if folder.is_dir() and folder != config.RUNS else None, "reasons": row["reasons"],
             "note": why_not(st, row, res), "tests": registry.results_for(tests, codes, live),
-            "not_selected": (res.get("stats") or {}).get("not_selected", [])}
+            "not_selected": (res.get("stats") or {}).get("not_selected", []),
+            "login_expired": "SESSION_EXPIRED" in row["reasons"]}  # BR-003: later items BLOCKED
 
 
 def why_not(st: str, row: dict[str, Any], res: dict[str, Any]) -> str:
@@ -101,6 +102,11 @@ def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
         if not (config.ROOT / acc["session_file"]).exists():
             return f"test account {acc['label']} is not logged in (Logins & Test Accounts)"
     return None
+
+
+def alert_key(name: str, v: Any) -> str:
+    """An expired login is one account incident (BR-003), never a failure of the title or channel."""
+    return "account" if "SESSION_EXPIRED" in v.reasons else name
 
 
 def alert_rules(d: dict[str, Any]) -> tuple[bool, int, bool]:
@@ -144,7 +150,7 @@ async def run_title(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
     result, reason = sweep.classify(v, notice)
     if out:
         sweep.tidy(out, result)
-        state.update_state(f"title-{row['id']}", v, out, *alert_rules(d))
+        state.update_state(alert_key(f"title-{row['id']}", v), v, out, *alert_rules(d))
     res: dict[str, Any] = {}
     if out and (out / "result.json").exists():
         res = json.loads((out / "result.json").read_text(encoding="utf-8"))
@@ -184,13 +190,13 @@ async def run_search(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
         try:
             v, out = await browser.check_once(pw, target, want=want)
         except Exception as e:  # monitor-side crash: never a verdict on the content
-            v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), getattr(e, "run_folder", None) or max(config.RUNS.glob(f"*_{target['name']}"), default=None)
+            v, out = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"]), getattr(e, "run_folder", None)  # never an older run's folder
     found = v.stats.get("search") or {}
     live = bool(target["live"])  # find_content sets it when the picked card says live
     stage = next((r for r in v.reasons if r in search.STAGES), None)
     if out:
         sweep.tidy(out, "PASS" if v.ok else "FAIL")
-        state.update_state(target["name"], v, out, *alert_rules(d))
+        state.update_state(alert_key(target["name"], v), v, out, *alert_rules(d))
     row = {"title": name, "run_id": out.name if out else None, "reasons": v.reasons, "found": found.get("picked"),
            "method": found.get("method"), "login_expired": "SESSION_EXPIRED" in v.reasons}
     if stage:

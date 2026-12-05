@@ -47,7 +47,11 @@ def all_facts() -> list[dict[str, Any]]:
         if not facts:
             continue
         out.append(facts)
-        if now - (folders[name] / "result.json").stat().st_mtime > SETTLE_S:
+        try:
+            settled = now - (folders[name] / "result.json").stat().st_mtime > SETTLE_S
+        except FileNotFoundError:  # removed since it was read (inject.py eval tidies caught cases)
+            continue
+        if settled:
             _add(con, facts)
     return out
 

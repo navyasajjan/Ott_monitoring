@@ -65,6 +65,6 @@ def _read_targets(path: Path) -> list[dict[str, Any]]:
     targets = [{**cfg.get("defaults", {}), **t} for t in cfg["targets"]]
     app = yaml.safe_load((ROOT / "app_map.yaml").read_text(encoding="utf-8"))
     for t in targets:  # play_selector may name an app_map.yaml key: selectors live only there
-        if t.get("play_selector") in app:
+        if isinstance(t.get("play_selector"), str) and t["play_selector"] in app:  # a list is not a key
             t["play_selector"] = app[t["play_selector"]]
     return sorted(targets, key=lambda t: not t.get("control"))
