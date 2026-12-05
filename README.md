@@ -105,6 +105,7 @@ The goal is to watch the platform's movies, live channels and live sports the wa
 ```
 CLAUDE.md                      rules for Claude Code + where each fact lives
 README.md                      this file: what it checks, commands, layout, status, changelog
+.github/workflows/ci.yml       CI: tests on Postgres, UI build, ruff errors, pip-audit, gitleaks, forbidden files (D-88)
 TODO.md                        open tasks
 decisions.md                   decision log D-1, D-2, ... (append only)
 worklog/                       one file per day: every request and what was done
@@ -209,6 +210,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-05:** **CI** (D-88): every push and pull request runs the tests on a real Postgres, builds the dashboard UI, checks for real code errors (ruff), known-vulnerable packages (pip-audit), leaked secrets (gitleaks) and files that must never be committed. `.github/workflows/ci.yml`.
 - **2026-12-05:** Small fixes (audit #28, #36): a refused form value now says what is wrong in plain words ("Minimum interval (minutes) must be at least 5") instead of the raw validator text; the Catalogue page shows the real play time per title (20 s, from `sweep.WINDOW_S`) instead of a fixed 15 s. tests/test_plain_errors.py (2).
 - **2026-12-05:** **Failing test flows now alert** (D-87). A flow in a monitor counts failures like a check: DOWN after the monitor's "after N failures", RESOLVED when it passes again, silent when alerts are off. Each project, environment, flow and target has its own count; our own crash is a monitor error, not DOWN. tests/test_flow_alerts.py (4).
 - **2026-12-05:** **Scheduled runs keep time** (D-86). The scheduler now runs on its own (a thread in worker.py, or `python -m monitor.scheduler`), so a slot is queued on time even while a long check plays. Slots stay on their planned grid (no drift), a slot waits for the previous run of its group and then runs once, and slots missed while the monitor was down are skipped, never caught up. Each run records its planned and queued time (migration 008). tests/test_scheduler.py (9).

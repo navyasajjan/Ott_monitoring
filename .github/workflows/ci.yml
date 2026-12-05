@@ -1,0 +1,98 @@
+# CI (D-88): every push and pull request runs the regression tests on a real Postgres, builds the dashboard UI,
+# lints for real errors and checks for secrets and known-vulnerable packages. No step reaches a platform:
+# the tests need no browser and no network target (README "How to run the tests").
+name: ci
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**", "docs/**", "chore/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: monitor
+          POSTGRES_DB: monitor
+          POSTGRES_HOST_AUTH_METHOD: trust # a throwaway database that lives only for this job: no password to leak
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U monitor -d monitor" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://monitor@127.0.0.1:5432/monitor
+    defaults:
+      run:
+        working-directory: poc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: poc/requirements.txt
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: pip install -r requirements.txt fastapi uvicorn httpx
+      # -rs lists every skipped test with its reason; a database test skipped here means the service is broken
+      - run: |
+          set -o pipefail
+          python -m pytest -q -rs tests | tee /tmp/out.txt
+          ! grep -q "Postgres not running" /tmp/out.txt
+
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: poc/dashboard/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: poc/dashboard/web/package-lock.json
+      - run: npm ci
+      - run: npm run build # tsc type check + vite build
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.8.4
+      # real errors only (syntax, undefined names, broken comparisons), never style: a red lint is always a bug
+      - run: ruff check --select E9,F63,F7,F82 --target-version py312 poc
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.7.3
+      - name: Known-vulnerable Python packages
+        run: pip-audit -r poc/requirements.txt
+      - name: Leaked secrets (whole history)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 git /repo --redact --no-banner
+      - name: Files that must never be committed (CLAUDE.md rule 8)
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)\.env$|(^|/)state[^/]*\.json$|\.har$|(^|/)cookies[^/]*$|^poc/secrets/|^poc/runs/' || true)
+          if [ -n "$bad" ]; then echo "Must not be in git:"; echo "$bad"; exit 1; fi

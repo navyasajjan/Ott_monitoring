@@ -1,6 +1,7 @@
 # TODO
 
 ## Now
+- [ ] CI (D-88): first run on GitHub after the next push (user OK); fix whatever it finds (Linux, Python 3.12, gitleaks over the history)
 - [x] Code review of PRs #2-#5 incl. `feat/dashboard-run-panel` (5 passes, 2026-12-05); fixes still on the tip done (D-83)
 - [ ] **User:** merge the stack: retarget #3 to `main` (its base `feat/dashboard-run-panel` has no PR), then #2, #3, #4, #5 with *Create a merge commit* (not squash), then the stabilize branch
 - [ ] Review leftovers (2026-12-05): ads gating in decide() can hide NO_START while `ad_playing` is unverified on aha; a second worker aborts the first worker's running jobs (`lost()` at start); first request per thread fails after a Postgres restart (stale connection); PRD still says SQLite (D-52, rule 16); player_api hard-codes `video` and the hover point (rule 11); new PLAY_WAIT_S without a test_decide case; read_tracks says PASS on empty dash.js lists
