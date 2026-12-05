@@ -28,7 +28,7 @@ export function CataloguePage() {
   return (
     <section className="view on" aria-labelledby="h-cat">
       <div className="page-head"><div><h1 id="h-cat">Catalogue</h1>
-        <p>Every movie, episode, trailer and short played once for 15 s by <span className="mono">python sweep.py</span>.</p></div></div>
+        <p>Every movie, episode, trailer and short played once for {sw.window_s} s by <span className="mono">python sweep.py</span>.</p></div></div>
       <div className="kpis" style={{ marginBottom: 16 }}>
         <div className="kpi glass-strong"><div className="v">{sw.checked}<span className="small muted"> / {sw.total}</span></div><div className="l">Checked</div></div>
         {(["PASS", "FAIL", "NOT_AVAILABLE", "ERROR"] as SweepResult[]).map((r) => (

@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +53,27 @@ async def guard(request: Request, call_next: Any) -> Response:
 @app.exception_handler(OperationalError)
 async def db_down(request: Request, exc: Exception) -> Response:
     return JSONResponse({"detail": "Database not running: start Docker Desktop, then `docker compose up -d` in poc/"}, status_code=503)
+
+
+@app.exception_handler(RequestValidationError)
+async def plain_errors(request: Request, exc: RequestValidationError) -> Response:
+    """A refused form value in plain words ("Minimum interval must be at least 5"), not the raw validator text (audit #28)."""
+    return JSONResponse({"detail": "; ".join(plain(e) for e in exc.errors()) or "not valid"}, status_code=422)
+
+
+def plain(e: dict[str, Any]) -> str:
+    field = str(e.get("loc", ["", "value"])[-1]).replace("_", " ")
+    field = {"min interval min": "minimum interval (minutes)"}.get(field, field).capitalize()
+    ctx, kind = e.get("ctx") or {}, e.get("type", "")
+    words = {"missing": "is required", "greater_than_equal": f"must be at least {ctx.get('ge')}",
+             "greater_than": f"must be more than {ctx.get('gt')}", "less_than_equal": f"must be at most {ctx.get('le')}",
+             "less_than": f"must be less than {ctx.get('lt')}", "string_too_long": f"is too long (at most {ctx.get('max_length')} characters)",
+             "string_too_short": f"is too short (at least {ctx.get('min_length')} characters)",
+             "int_parsing": "must be a whole number", "bool_parsing": "must be yes or no", "json_invalid": "is not valid JSON"}
+    if kind in words:
+        return f"{field} {words[kind]}"
+    msg = str(e.get("msg", "not valid")).removeprefix("Value error, ")  # our own validators already speak plainly
+    return msg if kind == "value_error" else f"{field}: {msg}"
 
 
 @app.exception_handler(404)

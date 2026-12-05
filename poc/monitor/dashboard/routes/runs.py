@@ -55,7 +55,7 @@ def api_sweep() -> dict[str, Any]:
     for r in rows:
         c = counts.setdefault(r.get("type", "?"), {})
         c[r.get("result", "?")] = c.get(r.get("result", "?"), 0) + 1
-    return {"total": total, "checked": len(rows), "counts": counts, "items": rows}
+    return {"total": total, "checked": len(rows), "counts": counts, "items": rows, "window_s": sweep.WINDOW_S}
 
 
 @router.get("/api/runs/{run_id}")

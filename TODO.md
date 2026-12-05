@@ -11,7 +11,8 @@
   - [x] Medium: a second Run now / Run selected / card Run is refused while one waits or plays (shared "Run now" monitor) (#9): ad-hoc runs queue (D-79)
   - [x] Medium: checks open a visible Chrome on Windows; closing it ends the run (#6): worker hides Chrome by default (D-79)
   - [x] Low: worker-down warning only on Active Runs (#39): Database down / Worker stopped on every page (D-79)
-  - [ ] Low: raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36); no false alarm on incidents (#30)
+  - [x] Low: raw error text on min interval (#28); catalogue says 15 s, README 20 s (#36): plain words, real window (2026-12-05)
+  - [ ] Low: no false alarm on incidents (#30) (Phase 2: incidents)
   - [ ] Decide: aha is resumed since 2026-12-03 14:53 ("ok to test"); README still says paused
   - [ ] Blocked: no Slack webhook in .env (#45); reports page not built (#49)
   - [ ] Review 2026-12-04 (low): live steps.json is rewritten only on a log line, so a silent step can show Running after it ended; the live log shows the log-cap line with a junk time; live / sweep jobs queued before D-77 fail in the new worker (fail safe, queue was empty)

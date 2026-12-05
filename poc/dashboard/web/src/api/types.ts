@@ -38,6 +38,7 @@ export interface SweepItem {
 
 export interface Sweep {
   total: number;
+  window_s: number; // sweep.WINDOW_S: how long each title plays
   checked: number;
   counts: Record<string, Partial<Record<SweepResult, number>>>;
   items: SweepItem[];

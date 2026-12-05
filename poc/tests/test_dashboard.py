@@ -42,7 +42,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_sweep_results(client: TestClient) -> None:
-    assert client.get("/api/sweep").json() == {"total": 0, "checked": 0, "counts": {}, "items": []}
+    assert client.get("/api/sweep").json() == {"total": 0, "checked": 0, "counts": {}, "items": [], "window_s": 20}
     runs = config.RUNS
     (runs / "catalog-myplex.json").write_text(json.dumps(
         [{"id": "1", "type": "movie"}, {"id": "2", "type": "trailer"}, {"id": "3", "type": "tvSeries"}]))
