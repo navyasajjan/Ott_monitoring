@@ -313,7 +313,7 @@ if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFra
 |---|---|---|
 | BR-201 Start failure | No `currentTime > 0` within 15 s, OR `video.error`, OR manifest/licence 4xx/5xx | FAIL `NO_START` (+ `MANIFEST_4XX` / `LICENSE_FAIL` / `PLAYER_ERROR`) |
 | BR-202 Slow start | Time to first frame 8–15 s | WARN `SLOW_START` (trend only) |
-| BR-203 Stall | Any single stall > 3 s, OR total stall > 5% of window | FAIL `BUFFERING` |
+| BR-203 Stall | Any single stall > 3 s, OR total stall > 5% of the mid-playback time. Start-up stalls (begun within 5 s of the first frame) fail only when one, or all together, last > 3 s, and are not counted in the 5% (D-85). The alert says "at start-up" when that is why | FAIL `BUFFERING` |
 | BR-204 Freeze | **Primary:** `requestVideoFrameCallback` `presentedFrames` flat for 4 s while not paused and not buffering. **Fallback** (rVFC unsupported): `totalVideoFrames` flat for 4 s. **Cross-check:** ffmpeg `freezedetect=n=-60dB:d=4`. If only `freezedetect` fires while frames keep presenting → SUSPECT (likely static content such as a scoreboard/studio graphic) → vision confirm (PRD-04), never a direct FAIL. | FAIL `FROZEN` |
 | BR-205 Black | `blackdetect=d=4:pic_th=0.98` for ≥ 4 s while playing. **POC (D-19):** the black period must also be motionless (frame difference: no pixel changes by > 10 %); black but moving (night scene, starfield) → PASS with `suspect: DARK_SCENE` | SUSPECT `BLACK` → vision LLM confirm (PRD-04). If the spike shows DRM always captures black, disable and rely on BR-204's frame counter. |
 | BR-206 Live stopped | Media sequence unchanged ≥ 3 × target duration, OR `seekEnd` flat for 20 s | FAIL `LIVE_STALLED` |

@@ -39,6 +39,31 @@ async def delay_segments(page: Page, phase: str) -> None:
         await page.route(browser.SEGMENT_URL, slow)
 
 
+def hold_segments(hold_s: float, first: int = 1) -> Any:
+    """A CDN blip at start-up: the first `first` media segments come at once, the next ones wait until hold_s after the
+    first one held, once. The player shows its first frame, plays what it has, then stalls inside the start-up window.
+    Short hold (hard negative): a ~1-2 s start-up stall, must PASS (D-85). Long hold: a real start-up stall, BUFFERING."""
+
+    async def hook(page: Page, phase: str) -> None:
+        if phase != "setup":
+            return
+        await serve_lab(page)
+        seen: dict[str, float] = {}
+        loop = asyncio.get_running_loop()
+
+        async def held(route: Route) -> None:
+            seen["n"] = seen.get("n", 0) + 1
+            if seen["n"] > first:
+                until = seen.setdefault("until", loop.time() + hold_s)
+                if (wait := until - loop.time()) > 0:
+                    await asyncio.sleep(wait)
+            with contextlib.suppress(Exception):  # page may close while we wait
+                await route.fallback()  # on to the lab's own handler (serve_lab), which serves the file
+
+        await page.route(browser.SEGMENT_URL, held)
+    return hook
+
+
 async def mute_audio(page: Page, phase: str) -> None:
     """Audio track goes silent while the picture keeps playing."""
     if phase == "playing":
@@ -162,6 +187,8 @@ FAULTS = {
     "dark_scene": (live_none, None, "dark_scene"),        # night scene / starfield, not BLACK
     "static_scene": (live_none, None, "static_scene"),    # scoreboard / studio graphic, not FROZEN
     "silence_gap": (live_none, None, "silence_gap"),      # 8 s pause in a film, not AUDIO_SILENT
+    "startup_blip": (hold_segments(5), None, "normal"),     # segment 2 held 5 s: a ~2 s start-up stall, not BUFFERING (D-85)
+    "startup_stall": (hold_segments(8), "BUFFERING", "normal"),  # segment 2 held 8 s: a real start-up stall
     # subtitles (PRD-15 F): codes come from the shadow checks in result.json stats.checks
     "subs_none": (subs_none, None, "subs"),
     "subs_404": (subs_fault(None), "SUBS_NOT_LOADING", "subs"),

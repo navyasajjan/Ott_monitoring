@@ -415,3 +415,51 @@ def test_an_ad_filling_the_window_is_not_audio_silent() -> None:
                           "seek_end": None, "frames": 0, "h": 720, "ab": 0, "ad": True} for i in range(1, 25)]
     v = decide(s, 0, 0)
     assert v.ok, v.reasons  # the ad itself is judged by ads.ads_result (AD_STUCK), not by the film rules
+
+
+# Start-up stalls vs mid-playback buffering (D-85). Started at ts 2: the start-up window is ts 2-7 (STARTUP_STALL_S).
+def test_a_short_stall_just_after_start_on_a_short_window_passes() -> None:
+    """Docker false alarm (2026-12-04): one ~1-2 s stall at start-up on an 8 s window was 25 % > 5 %."""
+    v = decide(stall(play(n=11), 4, 6), 0, 0)
+    assert v.ok, v.reasons
+    assert v.stats["startup_stall_s"] == 2 and v.stats["mid_stall_s"] == 0
+
+
+def test_a_long_stall_at_start_up_is_still_buffering() -> None:
+    v = decide(stall(play(), 4, 9), 0, 0)
+    assert "BUFFERING" in v.reasons and v.stats["startup_stall_s"] == 5
+
+
+def test_repeated_short_stalls_at_start_up_add_up() -> None:
+    v = decide(stall(stall(play(), 3, 5), 6, 8), 0, 0)
+    assert "BUFFERING" in v.reasons and v.stats["startup_stall_s"] == 4
+
+
+def test_repeated_short_stalls_mid_playback_are_still_buffering() -> None:
+    v = decide(stall(stall(stall(play(), 10, 11), 14, 15), 18, 19), 0, 0)
+    assert "BUFFERING" in v.reasons and v.stats["mid_stall_s"] == 3
+
+
+def test_a_two_second_stall_mid_playback_is_still_buffering() -> None:
+    assert "BUFFERING" in decide(stall(play(), 10, 12), 0, 0).reasons
+
+
+def test_buffering_summary_says_when_it_stalled() -> None:
+    from monitor.detection.rules import summary
+    assert "at start-up" in summary(decide(stall(play(), 4, 9), 0, 0))
+    assert "at start-up" not in summary(decide(stall(play(), 10, 15), 0, 0))
+
+
+def test_a_jump_back_in_video_time_is_not_a_stall_note() -> None:
+    s = play(n=8)
+    s[5].update(t=s[4]["t"] - 3)  # live player jumps back to the edge
+    for x in s[6:]:
+        x["t"] = s[5]["t"] + (x["ts"] - 5)
+    assert stall_notes(s, []) == []
+
+
+def test_a_stall_with_no_request_in_flight_names_no_later_segment() -> None:
+    s = stall(play(n=8), 4, 6)
+    later = {"file": "seg9.ts", "start": 6.5, "end": 6.8, "bytes": 1}
+    n = stall_notes(s, [later])
+    assert n and n[0]["segment"] is None and "no segment request in flight" in n[0]["cause"]

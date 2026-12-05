@@ -16,7 +16,10 @@ PLAY_WAIT_S = 20  # aha play button: 16 of 210 sweep titles timed out at 10 s (P
 
 STALL_MAX_S = 3
 
-STALL_MAX_RATIO = 0.05
+STALL_MAX_RATIO = 0.05  # of the mid-playback time only
+
+STARTUP_STALL_S = 5  # a stall that begins this soon after the first frame is a start-up stall (D-85): it fails when
+                     # one, or all of them together, last longer than STALL_MAX_S; it is not counted in the 5 % ratio
 
 MOVING_S = 0.05  # currentTime must advance more than this between 1 s samples to count as playing
 
@@ -58,11 +61,11 @@ def stall_notes(samples: list[dict[str, Any]], segs: list[dict[str, Any]]) -> li
     stalled = False
     for prev, s in zip(samples, samples[1:]):
         flat = ((prev.get("t") or 0) > 0 and s.get("t") is not None and not s.get("paused")
-                and not s.get("ended") and s["t"] - prev["t"] <= MOVING_S)
+                and not s.get("ended") and 0 <= s["t"] - prev["t"] <= MOVING_S)  # a jump back (seek, live edge) is no stall
         if flat and not stalled:
             ts = s["ts"]
             loading = [r for r in segs if r["start"] <= ts and (r["end"] is None or r["end"] > ts)]
-            seg = loading[-1] if loading else next((r for r in segs if r["start"] > ts), None)  # newest open
+            seg = loading[-1] if loading else None  # newest open; a later request is not what it waited for
             ahead = round(s["be"] - s["t"], 2) if s.get("be") is not None else None
             if ahead is not None and ahead >= LOW_BUFFER_S:
                 cause = "player or our side (video buffered but not playing)"
@@ -130,6 +133,7 @@ def decide(
 
     watched = [s for s in samples if s["ts"] >= started + skip_s and "t" in s]
     stall_max = stall_total = frozen_max = flat_max = 0.0
+    startup_total = startup_max = mid_total = 0.0
     if watched:
         prev = watched[0]
         last_move = last_frame = last_edge = prev["ts"]
@@ -144,6 +148,11 @@ def decide(
                 last_move = s["ts"]
             else:
                 stall_total += dt
+                if last_move - started <= STARTUP_STALL_S:  # when this stall began, not when it was seen
+                    startup_total += dt
+                    startup_max = max(startup_max, s["ts"] - last_move)
+                else:
+                    mid_total += dt
             fc, prev_fc = frame_count(s), frame_count(prev)
             if fc is None or fc != prev_fc or not moving:
                 last_frame = s["ts"]  # frames only "freeze" while time still advances
@@ -153,12 +162,16 @@ def decide(
             frozen_max = max(frozen_max, s["ts"] - last_frame)
             flat_max = max(flat_max, s["ts"] - last_edge)
             prev = s
-        span = watched[-1]["ts"] - watched[0]["ts"]
-        stats.update(stall_max_s=stall_max, stall_total_s=stall_total, frozen_s=frozen_max)
+        mid_span = watched[-1]["ts"] - max(watched[0]["ts"], started + STARTUP_STALL_S)
+        stats.update(stall_max_s=stall_max, stall_total_s=stall_total, frozen_s=frozen_max,
+                     startup_stall_s=round(startup_total, 2), mid_stall_s=round(mid_total, 2))
         if live:
             stats["live_flat_s"] = round(flat_max, 1)
-        if stall_max > STALL_MAX_S or (span and stall_total / span > STALL_MAX_RATIO and stall_total > 1):
+        startup_bad = startup_max > STALL_MAX_S or startup_total > STALL_MAX_S
+        mid_bad = stall_max > STALL_MAX_S or (mid_span > 0 and mid_total / mid_span > STALL_MAX_RATIO and mid_total > 1)
+        if startup_bad or mid_bad:
             reasons.append("BUFFERING")
+            stats["stall_at_startup"] = startup_bad and not (mid_total and mid_bad)
         if frozen_max >= FROZEN_S:
             reasons.append("FROZEN")
         if live and flat_max >= LIVE_FLAT_S:
@@ -190,8 +203,10 @@ def summary(v: Verdict) -> str:
     st = v.stats
     lines = {
         "NO_START": lambda: f"Did not start within {START_TIMEOUT_S} s",
-        "BUFFERING": lambda: f"Stalled {st.get('stall_max_s', 0):.1f} s at once (limit {STALL_MAX_S} s), "
-                             f"{st.get('stall_total_s', 0):.1f} s in total",
+        "BUFFERING": lambda: (f"Stalled at start-up: {st.get('startup_stall_s', 0):.1f} s in the first {STARTUP_STALL_S} s "
+                              f"after the first frame (limit {STALL_MAX_S} s)" if st.get("stall_at_startup") else
+                              f"Stalled {st.get('stall_max_s', 0):.1f} s at once (limit {STALL_MAX_S} s), "
+                              f"{st.get('stall_total_s', 0):.1f} s in total"),
         "FROZEN": lambda: f"No new frames for {st.get('frozen_s', 0):.1f} s while time ran (limit {FROZEN_S} s)",
         "LIVE_STALLED": lambda: f"Live edge did not move for {st.get('live_flat_s', 0):.1f} s (limit {LIVE_FLAT_S} s)",
         "LIVE_ENDED": lambda: "Live stream ended",

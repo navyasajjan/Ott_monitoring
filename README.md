@@ -170,7 +170,7 @@ The four POC pass criteria are in [docs/PRD.md](docs/PRD.md#poc-pass-criteria).
 
 ### Fault results (re-run `inject.py` after every build step)
 
-Latest full run: **2026-12-04, Docker (first time, D-80), exit 0: all 25 rows CAUGHT incl. mute_audio** (before the D-80 fixes black_stream, player_hidden and audio_only were MISSED in Docker; a 1 s start-up stall sometimes makes a clean subtitle-lab row BUFFERING there, see TODO). Earlier: 2026-12-04, after one Chrome per run (D-78), Windows, exit 0: all 24 run rows CAUGHT, mute_audio skipped (before: 2026-12-01, after the engine became flow steps (D-56): all 25 rows CAUGHT) (the 14 below + 5 subtitle + 5 ad lab rows + clean; mute_audio skipped, needs Docker). First run of the 5 ad lab cases: all as expected (pre-roll pod and mid-roll PASS; AD_STUCK, CONTENT_NOT_RESUMED, CONTENT_WRONG_POSITION caught in shadow checks).
+Latest full run: **2026-12-05, Windows, after the start-up stall rule (D-85): all 26 run rows CAUGHT incl. the new startup_blip (PASS) and startup_stall (BUFFERING); mute_audio skipped (needs Docker)**. Before: **2026-12-04, Docker (first time, D-80), exit 0: all 25 rows CAUGHT incl. mute_audio** (before the D-80 fixes black_stream, player_hidden and audio_only were MISSED in Docker; a 1 s start-up stall sometimes makes a clean subtitle-lab row BUFFERING there, see TODO). Earlier: 2026-12-04, after one Chrome per run (D-78), Windows, exit 0: all 24 run rows CAUGHT, mute_audio skipped (before: 2026-12-01, after the engine became flow steps (D-56): all 25 rows CAUGHT) (the 14 below + 5 subtitle + 5 ad lab rows + clean; mute_audio skipped, needs Docker). First run of the 5 ad lab cases: all as expected (pre-roll pod and mid-roll PASS; AD_STUCK, CONTENT_NOT_RESUMED, CONTENT_WRONG_POSITION caught in shadow checks).
 
 | Fault (expected result: `fault-test` skill) | Got |
 |---|---|
@@ -189,6 +189,8 @@ Latest full run: **2026-12-04, Docker (first time, D-80), exit 0: all 25 rows CA
 | dark_scene (hard negative) | PASS ✅ (`DARK_SCENE`) |
 | static_scene (hard negative) | PASS ✅ (`STATIC_SCENE`) |
 | silence_gap (hard negative) | PASS ✅ (Docker) |
+| startup_blip (hard negative) | PASS ✅ (2 s start-up stall, D-85) |
+| startup_stall (lab) | BUFFERING ✅ (4 s at start-up) |
 
 Real hard negative: the Angel One DRM intro (7 s dark starfield) now PASSes with no `skip_s` (was BLACK).
 
@@ -210,6 +212,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-05:** **A short hiccup right after the picture starts is no longer BUFFERING** (D-85). Stalls in the first 5 s after the first frame fail only when they last over 3 s (one or together); the 5 % rule now counts mid-playback time only. A real start-up stall is still caught and the alert says "at start-up". Re-judged 1,064 saved runs: 9 aha runs with a single 1-2 s start-up stall change from FAIL to PASS, none newly fail. Two new fault rows: `startup_blip` (PASS) and `startup_stall` (BUFFERING); inject.py 26/26 CAUGHT.
 - **2026-12-05:** **CI** (D-88): every push and pull request runs the tests on a real Postgres, builds the dashboard UI, checks for real code errors (ruff), known-vulnerable packages (pip-audit), leaked secrets (gitleaks) and files that must never be committed. `.github/workflows/ci.yml`.
 - **2026-12-05:** Small fixes (audit #28, #36): a refused form value now says what is wrong in plain words ("Minimum interval (minutes) must be at least 5") instead of the raw validator text; the Catalogue page shows the real play time per title (20 s, from `sweep.WINDOW_S`) instead of a fixed 15 s. tests/test_plain_errors.py (2).
 - **2026-12-05:** **Failing test flows now alert** (D-87). A flow in a monitor counts failures like a check: DOWN after the monitor's "after N failures", RESOLVED when it passes again, silent when alerts are off. Each project, environment, flow and target has its own count; our own crash is a monitor error, not DOWN. tests/test_flow_alerts.py (4).
