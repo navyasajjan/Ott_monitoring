@@ -8,4 +8,4 @@ DROP TABLE IF EXISTS environments;
 ALTER TABLE projects DROP COLUMN IF EXISTS min_interval_min;
 ALTER TABLE projects DROP COLUMN IF EXISTS org_id;
 DROP TABLE IF EXISTS organizations;
-DELETE FROM schema_migrations WHERE name IN ('005_monitors.sql', '007_schedule.sql');  -- 007 only adds a column to monitors
+DELETE FROM schema_migrations WHERE name IN ('005_monitors.sql', '007_schedule.sql', '008_run_timing.sql');  -- 007, 008 only add to monitors / monitor_runs

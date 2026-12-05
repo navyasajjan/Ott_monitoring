@@ -133,6 +133,11 @@ def preview(s: dict[str, Any], floor: int, now: datetime | None = None, n: int =
     return out
 
 
+def _floor(project: str) -> int:
+    row = db.connect().execute("SELECT min_interval_min FROM projects WHERE id=%s", (project,)).fetchone()
+    return row["min_interval_min"] if row else 15
+
+
 def reslot(mid: int, now: datetime | None = None) -> None:
     """Set the next slots when a schedule starts, resumes or is edited. Clock schedules: the next slot from now, only
     for groups with items. Every N minutes: keep the slot it has, else now (as before D-72)."""
@@ -145,7 +150,12 @@ def reslot(mid: int, now: datetime | None = None) -> None:
     for grp in GROUPS:
         col = f"next_{grp}_at"
         has = any(i["kind"] != "sweep" and group(i, targets) == grp for i in m["items"])
-        slot[col] = (next_slot(schedule_of(m), now) if has else None) if calendar(m) else (m[col] or now)
+        if calendar(m):
+            slot[col] = next_slot(schedule_of(m), now) if has else None
+        else:  # an edit to a shorter interval applies now, not after the old, longer wait (review 2026-12-05)
+            every = interval_min(m, grp, _floor(m["project"]))
+            soon = now + timedelta(minutes=every) if every else None
+            slot[col] = min(m[col], soon) if m[col] and soon else (m[col] or now)
     db.connect().execute("UPDATE monitors SET next_live_at=%s, next_vod_at=%s WHERE id=%s",
                          (slot["next_live_at"], slot["next_vod_at"], mid))
 
@@ -202,14 +212,15 @@ def safe_session(name: str | None) -> bool:
     return len(parts) == 2 and parts[0] == "secrets" and parts[1] not in ("", ".", "..")
 
 
-def enqueue(m: dict[str, Any], items: list[dict[str, Any]], by: str, grp: str = "all") -> int:
+def enqueue(m: dict[str, Any], items: list[dict[str, Any]], by: str, grp: str = "all",
+            planned_at: datetime | None = None) -> int:
     """One monitor run as one job. The run keeps exactly what was asked (snapshot), including its environment and
-    test account (D-69)."""
+    test account (D-69). planned_at: the schedule slot it is for (D-86); a slot is queued at most once."""
     con = db.connect()
     definition = {"items": items, "group": grp, "window_s": m["window_s"], "alerts": m["alerts"], **context(m)}
     with con.transaction():
-        rid = con.execute("INSERT INTO monitor_runs (monitor_id, definition, created_at) VALUES (%s,%s,%s) RETURNING id",
-                          (m["id"], Jsonb(definition), _now())).fetchone()["id"]
+        rid = con.execute("INSERT INTO monitor_runs (monitor_id, definition, created_at, planned_at) VALUES (%s,%s,%s,%s) "
+                          "RETURNING id", (m["id"], Jsonb(definition), _now(), planned_at)).fetchone()["id"]
         jid = jobqueue.add("monitor", {"monitor_run": rid}, by)  # Refused rolls the run row back too
         con.execute("UPDATE monitor_runs SET job_id=%s WHERE id=%s", (jid, rid))
     return rid
@@ -232,6 +243,10 @@ def tick(now: datetime | None = None) -> list[int]:
 
 
 def _tick(con: Any, now: datetime) -> list[int]:
+    """D-86: each slot is planned; the next one is counted from the planned slot, not from when it ran or was seen, so
+    slots never drift. A slot whose group still has a run waiting or playing waits for it and then runs once (no
+    overlap); slots missed meanwhile, or while nothing ticked, are skipped, never caught up (no bursts): the next slot
+    is always in the future. planned_at vs queued_at shows how late a slot was queued (D-86)."""
     targets = {t["name"]: t for t in config.load_targets()}
     made: list[int] = []
     # a paused project queues nothing (D-68)
@@ -244,21 +259,38 @@ def _tick(con: Any, now: datetime) -> list[int]:
             every = interval_min(m, grp, m["floor"])
             items = [i for i in m["items"] if i["kind"] != "sweep" and group(i, targets) == grp]
             col = f"next_{grp}_at"
-            if not items or grp in busy or (m[col] and m[col] > now):
+            planned = m[col]
+            if not items or (planned and planned > now):
                 continue
-            if (cal and m[col] is None) or (not cal and every is None):  # no clock slot left / group not scheduled
+            if (cal and planned is None) or (not cal and every is None):  # no clock slot left / group not scheduled
                 continue
+            if grp in busy:  # its last run still waits or plays: this slot waits for it, then runs once (late)
+                continue
+            planned = planned or now  # an interval group that never ran: its first slot is now
+            nxt = following(s, planned, now, m["floor"]) if cal else _next_interval(planned, now, every)  # type: ignore[arg-type]
             try:
-                made.append(enqueue(m, items, f"schedule:{m['id']}", grp))
+                made.append(enqueue(m, items, f"schedule:{m['id']}", grp, planned_at=planned))
             except jobqueue.Refused as e:  # queue full: try again at the next slot, never pile up
                 print(f"monitor {m['id']} {grp}: not queued ({e})", flush=True)
-            # the next slot counts from now: a slot missed while the worker was down is skipped, not caught up
-            nxt = after_run(s, now, m["floor"]) if cal else now + timedelta(minutes=every)  # type: ignore[operator]
             con.execute(f"UPDATE monitors SET {col}=%s WHERE id=%s", (nxt, m["id"]))
         if cal and s["type"] == "once":  # a one-time schedule that has queued all its groups ends by itself
             con.execute("UPDATE monitors SET state='stopped', updated_at=%s WHERE id=%s "
                         "AND next_live_at IS NULL AND next_vod_at IS NULL", (_now(), m["id"]))
     return made
+
+
+def _next_interval(planned: datetime, now: datetime, every: int) -> datetime:
+    """planned + every, moved on by whole intervals past now: on the planned grid, never in the past."""
+    step = timedelta(minutes=every)
+    nxt = planned + step
+    if nxt <= now:
+        nxt += step * ((now - nxt) // step + 1)
+    return nxt
+
+
+def following(s: dict[str, Any], planned: datetime, now: datetime, floor: int) -> datetime | None:
+    """The clock slot after the planned one: at least the project's minimum after it, and in the future."""
+    return next_slot(s, max(planned + timedelta(minutes=floor) - timedelta(seconds=1), now))
 
 
 def run_now(mid: int, by: str, items: list[dict[str, Any]] | None = None, queue: bool = False,

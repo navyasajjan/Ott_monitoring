@@ -2,7 +2,8 @@
 as the terminal (D-48), so the checking rules stay check.py's and sweep.py's own. It waits while the kill
 switch (runs/PAUSE) is on or another check (cron, terminal) holds the lock. Stop ends the whole process tree.
 
-Run:  python worker.py   (from poc/, next to the dashboard)
+Run:  python worker.py   (from poc/, next to the dashboard). It also starts the scheduler (monitor/scheduler.py) on its own
+thread, so slots are queued on time while a check plays (D-86); SCHEDULER=0 if the scheduler runs as its own process.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import Any
 
 from psycopg import Error as DbError
 
-from monitor import config, flowstore, jobqueue, monitors, pause, procs, state, sweep
+from monitor import config, flowstore, jobqueue, monitors, pause, procs, scheduler, state, sweep
 from monitor.detection.media import linux_capture
 
 POLL_S = 2  # how often an idle worker looks for a new job
@@ -188,19 +189,6 @@ def _run(job: dict[str, Any]) -> bool:
     return True
 
 
-def schedule() -> None:
-    """Queue due monitors (D-62). A scheduler problem is logged and never stops the worker."""
-    if (config.RUNS / "PAUSE").exists():
-        return  # paused: no new scheduled runs pile up
-    try:
-        for rid in monitors.tick():
-            print(f"scheduled monitor run {rid}", flush=True)
-    except DbError:
-        raise
-    except Exception as e:  # a bad monitor row must not stop the jobs already queued
-        print(f"scheduler: {type(e).__name__}: {e}", flush=True)
-
-
 def main() -> None:
     config.RUNS.mkdir(exist_ok=True)
     cut = [j["id"] for j in jobqueue.recent(200) if j["state"] == "running"]
@@ -208,12 +196,13 @@ def main() -> None:
         print(f"{k} runner(s) left over from the last worker stop were ended (their own Chrome only)", flush=True)
     if n := jobqueue.lost():
         print(f"{n} job(s) were cut off by the last worker stop: marked aborted, not re-run", flush=True)
+    if os.getenv("SCHEDULER", "1") != "0":  # SCHEDULER=0: the scheduler runs as its own process (python -m monitor.scheduler)
+        scheduler.start()
     print("worker ready: one job at a time", flush=True)
     while True:
         try:
             jobqueue.beat()
             monitors.settle()  # no run stays Running or Waiting after its job ended (crash, stop, cancel)
-            schedule()
             if not run_next():
                 time.sleep(POLL_S)
         except DbError as e:  # Postgres down: wait for it, don't crash

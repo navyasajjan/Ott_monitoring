@@ -84,7 +84,7 @@ def test_rollback_removes_005_and_it_can_be_applied_again(pg) -> None:
     backup.rollback_005()
     assert con.execute("SELECT to_regclass('monitors') AS t").fetchone()["t"] is None
     assert "org_id" not in con.execute("SELECT * FROM projects LIMIT 1").fetchone()
-    assert db.migrate(con) == ["005_monitors.sql", "007_schedule.sql"]  # 007 adds to monitors: back with it
+    assert db.migrate(con) == ["005_monitors.sql", "007_schedule.sql", "008_run_timing.sql"]  # 007, 008 add to its tables: back with it
     assert _count(con, "monitors") == 0
 
 

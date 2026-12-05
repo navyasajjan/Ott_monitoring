@@ -468,3 +468,23 @@ request ─► login? ── no users set up: this machine only ── users: HT
 
 New write routes are admin-only until their path is mapped in `security.RESOLVE`, so a forgotten mapping fails closed.
 The audit log (`runs/audit.jsonl`) records the user. Later (B3) users can move into Postgres without changing the routes.
+
+## 15. Scheduler, queue and worker (D-86)
+
+Deciding *when* and running *what* are separate. The scheduler only queues; the worker only runs what is queued.
+
+```
+scheduler (thread in worker.py, or python -m monitor.scheduler)      worker.py (one job at a time, BR-002)
+  every 15 s: monitors.tick()                                           claim oldest queued job -> run it -> next
+    advisory lock (several schedulers: one ticks)                       Stop / Abort ends the process tree
+    per monitor group (live / vod), slot = next_*_at                    crash: job finished 'failed', never left running
+      slot in future            -> nothing
+      a run of the group waits/plays -> slot waits, then runs once (no overlap)
+      else -> monitor_run(planned_at = slot) + job        unique (monitor, group, planned_at): a slot queues once
+      next slot = slot + interval, moved past now          on the grid (no drift), missed slots skipped (no burst)
+```
+
+Each scheduled run keeps three times: `planned_at` (the slot), `queued_at` (it entered the queue) and `started_at`
+(it began). planned -> queued is the scheduler's accuracy (at most one tick late, or later when the previous run of the
+group was still playing); queued -> started is the wait for the one-stream queue. Reports keep the two apart.
+More workers or devices later: each claims with `FOR UPDATE SKIP LOCKED`; the scheduler does not change.

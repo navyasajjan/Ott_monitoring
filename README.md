@@ -128,6 +128,7 @@ poc/
     flow/validate.py           test definition schema + validator (never runs anything)
     flowstore.py               projects, flows + versions, flow runs, step results, logs (Postgres)
     monitors.py                monitors: Live TV / VOD groups, scheduler tick (min interval, no catch-up), run now, pause / resume / stop (D-63)
+    scheduler.py               queues due slots every 15 s on its own thread, on the planned grid (D-86)
     search.py                  search monitors (D-76): find a typed name through the app's search like a viewer, pick the one matching card (never just the first), stage codes
     titles.py                  catalogue titles a monitor can pick (D-75): playable or not, series / season groups (own ids, else code names, marked inferred), MAX_TITLES
     convert.py                 plan v2 M1: packages, pipelines and their history copied into monitors, once (D-62)
@@ -208,6 +209,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-05:** **Scheduled runs keep time** (D-86). The scheduler now runs on its own (a thread in worker.py, or `python -m monitor.scheduler`), so a slot is queued on time even while a long check plays. Slots stay on their planned grid (no drift), a slot waits for the previous run of its group and then runs once, and slots missed while the monitor was down are skipped, never caught up. Each run records its planned and queued time (migration 008). tests/test_scheduler.py (9).
 - **2026-12-05:** **Only the dashboard itself, and only allowed people, can change things** (D-84). Another website open in the same browser can no longer press Run, Resume, Retry or Abort. On a VM every request needs a login; people can be viewers (look only), operators (their own projects) or admins (everything, incl. the kill switch). Users: `DASHBOARD_USER` / `DASHBOARD_PASSWORD` in .env, or `secrets/dashboard_users.json` (hash a password with `python -m monitor.dashboard.security`). tests/test_security.py (8).
 - **2026-12-05:** **Review fixes for PRs #2-#5** (D-83). The worker no longer crashes on Stop or Abort and never leaves a job "running" with nothing behind it. Pausing a monitor no longer aborts a run that has just started. An expired login blocks the items after it and is one account incident, not a title failure. A dashboard check with alerts off no longer hides the next DOWN alert. Smaller: list-valued `play_selector`, a run folder deleted mid-read, a failed window close. tests/test_review_fixes.py (6); inject.py 24/24 CAUGHT.
 - **2026-12-04:** **Review fixes for Phase 1 + 2** (D-81). An ad-hoc run keeps its own environment, account, length and alert rules; the shared "Run now" holder no longer shows as a card and its name is reserved. Crash and step error texts lose their query strings before they are stored (Safety 8). Our browser failing N checks in a row now sends one maintainer alert (never a DOWN). A failed live-view link no longer stops a check. tests +5.
