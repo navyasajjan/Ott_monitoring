@@ -4,3 +4,6 @@ runs/
 __pycache__/
 .pytest_cache/
 .claude/settings.local.json
+
+# local virtual environments (Python 3.12 does not write its own .gitignore)
+.venv*/

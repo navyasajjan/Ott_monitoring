@@ -26,7 +26,7 @@ DRM needs two Chrome settings that `monitor/playback/browser.py` sets: Playwrigh
 
 ## Commands
 
-Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg). This machine: `poc/.venv` (`python -m venv --system-site-packages .venv`, then the pins without playwright). Database (D-52): Docker Desktop (needs WSL2) + `POSTGRES_PASSWORD` and `DATABASE_URL` in `.env` (see `.env.example`).
+Run from `poc/`. Install once, on Python 3.12 like CI: `py -3.12 -m venv .venv312` then `.venv312/Scripts/python -m pip install -r requirements-dev.txt` (every package pinned: requirements.txt to run, requirements-dev.txt adds the dashboard, tests and `ruff`; D-96; needs Google Chrome + ffmpeg). The older `poc/.venv` (Python 3.15, system playwright, D-7) still works. Database (D-52): Docker Desktop (needs WSL2) + `POSTGRES_PASSWORD` and `DATABASE_URL` in `.env` (see `.env.example`).
 
 ```bash
 docker compose up -d                                      # Postgres (monitors, flows, run index); once per boot, Docker Desktop running

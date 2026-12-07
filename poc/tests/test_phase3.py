@@ -162,10 +162,10 @@ def act(client: TestClient, key: str, action: str, note: str | None = None):
 
 
 def test_acknowledge_then_resolve_by_hand_and_a_new_failure_opens_it_again(client: TestClient) -> None:
-    failed_run("20261207-100000_chan")
-    failed_run("20261207-101500_chan")
+    failed_run("20261201-100000_chan")
+    failed_run("20261201-101500_chan")
     i = incident(client)
-    assert i["key"] == "chan@20261207-100000_chan" and i["status"] == "open"
+    assert i["key"] == "chan@20261201-100000_chan" and i["status"] == "open"
     assert act(client, i["key"], "acknowledge", "looking at the CDN").json()["status"] == "acknowledged"
     i = incident(client)
     assert i["acknowledged"]["at"] and i["history"][0]["note"] == "looking at the CDN"

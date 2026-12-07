@@ -1,0 +1,6 @@
+# Dashboard, tests and checks (CI installs exactly these). Runtime pins are in requirements.txt.
+-r requirements.txt
+fastapi==0.165.0
+uvicorn==0.54.0
+httpx==0.28.1
+ruff==0.8.4
