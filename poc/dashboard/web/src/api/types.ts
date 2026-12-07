@@ -76,7 +76,17 @@ export interface Incident {
   ended_at: string | null;
   open: boolean;
   runs: string[];
+  key: string;
+  last_at?: string;
+  /** D-92: resolved = a pass closed it; resolved_by_hand = a person did and nothing failed since. */
+  status: "open" | "acknowledged" | "resolved_by_hand" | "resolved";
+  acknowledged?: Who | null;
+  resolved_by_hand?: Who | null;
+  false_alarm?: boolean | null;
+  history?: (Who & { action: IncidentAction; note: string | null })[];
 }
+export interface Who { by: string | null; at: string }
+export type IncidentAction = "acknowledge" | "resolve" | "reopen" | "false_alarm" | "real" | "note";
 
 export interface Status {
   state: "running" | "idle" | "paused";

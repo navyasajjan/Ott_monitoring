@@ -167,6 +167,7 @@ RESOLVE: list[tuple[re.Pattern[str], Callable[[str], str | None]]] = [
     (re.compile(r"^/api/flows/(\d+)(?:/|$)"), _flow),
     (re.compile(r"^/api/jobs/(\d+)(?:/|$)"), _job),
     (re.compile(r"^/api/runs/([^/]+)/label$"), _run),
+    (re.compile(r"^/api/incidents/([^/]+)/action$"), lambda key: _run(key.rsplit("@", 1)[-1])),  # its first run's project
     (re.compile(r"^/api/run/(start|stop)$"), _catalogue),
 ]
 

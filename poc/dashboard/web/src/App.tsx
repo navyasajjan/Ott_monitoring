@@ -79,7 +79,7 @@ export default function App() {
     targets: ov.targets.filter((t) => current?.targets.includes(t.id)) } : ov;
   const fresh = Math.round((now - lastUpdate) / 1000);
   const paused = status?.state === "paused";
-  const openInc = ov?.incidents.filter((i) => i.open).length ?? 0;
+  const openInc = ov?.incidents.filter((i) => i.status === "open" || i.status === "acknowledged").length ?? 0;
 
   return (
     <>
@@ -159,7 +159,7 @@ export default function App() {
               {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} project={current} />}
               {view === "runs" && pov && <RunsPage ov={pov} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
-              {view === "incidents" && pov && <IncidentsPage ov={pov} />}
+              {view === "incidents" && pov && <IncidentsPage ov={pov} toast={toast} reload={loadOverview} />}
               {view === "catalogue" && <CataloguePage />}
               {view === "discovery" && <AppDiscoveryPage project={project} />}
               {view === "logins" && <AccountsPage project={project} toast={toast} />}

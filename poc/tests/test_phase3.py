@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -137,3 +138,67 @@ def test_upcoming_never_shows_a_slot_in_the_past(pg: None) -> None:
     m = {"state": "running", "mode": "scheduled", "project": "test-streams", "schedule": None, "live_every_min": 20,
          "vod_every_min": None, "next_live_at": now - timedelta(minutes=5), "next_vod_at": None}
     assert monitors.upcoming(m, now=now)[0] == now
+
+
+# ---- incidents: acknowledge, resolve, false alarm, notes (D-92) ----------------------------------------------------
+
+def failed_run(name: str, ok: bool = False) -> str:
+    d = config.RUNS / name
+    d.mkdir()
+    (d / "result.json").write_text(json.dumps({"ok": ok, "reasons": [] if ok else ["BLACK"], "stats": {"start_s": 2.0}}))
+    (d / "samples.json").write_text("[]")
+    return name
+
+
+def incident(client: TestClient) -> dict[str, Any]:
+    return client.get("/api/overview").json()["incidents"][0]
+
+
+def act(client: TestClient, key: str, action: str, note: str | None = None):
+    return client.post(f"/api/incidents/{key}/action", json={"action": action, "note": note})
+
+
+def test_acknowledge_then_resolve_by_hand_and_a_new_failure_opens_it_again(client: TestClient) -> None:
+    failed_run("20261207-100000_chan")
+    failed_run("20261207-101500_chan")
+    i = incident(client)
+    assert i["key"] == "chan@20261207-100000_chan" and i["status"] == "open"
+    assert act(client, i["key"], "acknowledge", "looking at the CDN").json()["status"] == "acknowledged"
+    i = incident(client)
+    assert i["acknowledged"]["at"] and i["history"][0]["note"] == "looking at the CDN"
+    assert act(client, i["key"], "resolve").json()["status"] == "resolved_by_hand"
+    failed_run("20991231-235900_chan")  # a run that fails after the hand resolve: open again, same incident
+    assert incident(client)["status"] == "acknowledged"
+    failed_run("21000101-000000_chan", ok=True)
+    assert incident(client)["status"] == "resolved"  # the pass closes it, as before
+
+
+def test_false_alarm_labels_every_run_of_the_incident(client: TestClient) -> None:
+    runs = [failed_run(f"20261207-10{m}00_chan") for m in ("00", "15", "30")]
+    key = incident(client)["key"]
+    assert act(client, key, "false_alarm", "staging was down for a deploy").json()["false_alarm"] is True
+    labels = [json.loads(line) for line in (config.RUNS / "labels.jsonl").read_text().splitlines()]
+    assert {(r["run_id"], r["label"]) for r in labels} == {(r, "false") for r in runs}
+    assert act(client, key, "real").json()["false_alarm"] is False  # changed mind: the newest wins
+
+
+def test_incident_actions_refuse_unknown_incidents_empty_notes_and_bad_actions(client: TestClient) -> None:
+    failed_run("20261207-100000_chan")
+    failed_run("20261207-101500_chan")
+    key = incident(client)["key"]
+    assert act(client, "chan@nope", "acknowledge").status_code == 404
+    assert act(client, key, "note", "   ").status_code == 422
+    assert act(client, key, "delete").status_code == 422
+    assert act(client, key, "note", "x" * 1001).status_code == 422
+    assert client.post(f"/api/incidents/{key}/action", json={"action": "note", "note": "hi"},
+                       headers={"X-Monitor-Request": ""}).status_code == 403  # no CSRF header (D-84)
+
+
+def test_an_operator_acts_only_on_incidents_of_its_own_projects(client: TestClient) -> None:
+    from monitor.dashboard import security
+
+    failed_run("20261207-100000_chan")  # chan belongs to aha
+    op, ui = security.User("op", "operator", frozenset({"test-streams"})), {"x-monitor-request": "1"}
+    path = "/api/incidents/chan@20261207-100000_chan/action"
+    assert security.refuse("POST", path, ui, op) == (403, "op may not change project aha")
+    assert security.refuse("POST", path, ui, security.User("o2", "operator", frozenset({"aha"}))) is None

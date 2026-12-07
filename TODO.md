@@ -22,7 +22,7 @@
 - [ ] Dashboard Phase 3 ([docs/dashboard-phase3-plan.md](docs/dashboard-phase3-plan.md)) on `feat/dashboard-phase3`:
   - [x] Manual Retry of one item (D-90)
   - [x] Schedule list for every project (D-91)
-  - [ ] Incidents: acknowledge, resolve, false alarm, notes
+  - [x] Incidents: acknowledge, resolve by hand, false alarm, notes (D-92)
   - [ ] Test streams in PostgreSQL
   - [ ] Daily / weekly reports + CSV
 - [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)

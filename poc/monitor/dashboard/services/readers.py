@@ -70,6 +70,12 @@ def _labels() -> dict[str, str]:
     return out
 
 
+def add_label(run_id: str, label: str) -> None:
+    """A person's label on a run (real / false / unsure), appended to runs/labels.jsonl; the newest one wins."""
+    with (config.RUNS / "labels.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"run_id": run_id, "label": label, "ts": datetime.now().isoformat(timespec="seconds")}) + "\n")
+
+
 def _json_line(line: str) -> dict[str, Any] | None:
     try:
         return json.loads(line)
@@ -208,10 +214,11 @@ def incidents(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             streak.append(r)
             if cur:
                 cur["runs"].append(r["id"])
+                cur["last_at"] = r["started_at"]
             elif len(streak) >= 2:
-                cur = {"target": name, "reason": streak[-1]["summary"], "result": streak[-1]["result"],
+                cur = {"key": f"{name}@{streak[0]['id']}", "target": name, "reason": streak[-1]["summary"], "result": streak[-1]["result"],
                        "started_at": streak[0]["started_at"], "ended_at": None, "open": True,
-                       "runs": [s["id"] for s in streak]}
+                       "runs": [s["id"] for s in streak], "last_at": streak[-1]["started_at"]}
         if cur:
             out.append(cur)
     out.sort(key=lambda i: i["started_at"], reverse=True)
