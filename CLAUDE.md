@@ -10,7 +10,7 @@ What it checks, how to run it, the layout and the status are in [README.md](READ
 |---|---|
 | Detection rules (words), commands, layout, status, changelog | [README.md](README.md) |
 | Threshold values | constants at the top of [poc/monitor/detection/rules.py](poc/monitor/detection/rules.py) |
-| What to check (targets, URLs, logins) | [poc/targets.yaml](poc/targets.yaml) |
+| What to check (targets, URLs, logins) | [poc/targets.yaml](poc/targets.yaml); public test streams added from the dashboard: Postgres table `test_streams` (D-93) |
 | aha selectors, menu texts, player facts | [poc/app_map.yaml](poc/app_map.yaml) |
 | aha as a viewer sees it (pages, screenshots, error texts) | [docs/APP_DISCOVERY_GUIDE.md](docs/APP_DISCOVERY_GUIDE.md) |
 | Full design, requirements (BR-xxx), POC success criteria | [docs/PRD.md](docs/PRD.md) (+ [.html](docs/PRD.html)), [docs/architecture.md](docs/architecture.md) |

@@ -3,6 +3,7 @@ import { sendJSON } from "../api/client";
 import type { Project, Target } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
+import { TestStreams } from "../components/TestStreams";
 
 /** Project Settings (plan v2 M6, D-67): the project's facts and targets (read-only: targets.yaml stays their home)
  * and its minimum interval between scheduled runs (editable, with the platform team's OK). App map: App Discovery. */
@@ -78,6 +79,7 @@ export function SettingsPage({ project, targets, toast, onChanged }: { project: 
         </table></div>
         {!project.targets.length && <p className="small muted" style={{ margin: 0 }}>No targets in this project yet.</p>}
       </div>
+      <TestStreams project={project.id} toast={toast} onChanged={onChanged} />
     </section>
   );
 }

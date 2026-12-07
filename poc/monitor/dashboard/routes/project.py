@@ -8,12 +8,12 @@ only with the platform team's OK (D-62), never under MIN_FLOOR, and logged to ru
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from monitor import config, db, flowstore
+from monitor import config, db, flowstore, streams
 from monitor.dashboard.services.readers import audit
 from monitor.playback import player_api
 from monitor.playback.browser import APP
@@ -75,3 +75,59 @@ def api_project_pause(project: str, body: Pause, request: Request) -> dict[str, 
     audit("project-pause" if body.paused else "project-resume", request, project=project,
           **({} if body.paused else {"reason": reason}))
     return flowstore.project(project) or {}
+
+
+STREAMS_PROJECT = "test-streams"  # the only project the UI adds streams to (D-93; platforms need the written OK, Safety 3)
+
+
+@router.get("/api/projects/{project}/streams")
+def api_streams(project: str) -> dict[str, Any]:
+    """The project's test streams: from targets.yaml (read-only here) and added from the dashboard (D-93)."""
+    if not flowstore.project(project):
+        raise HTTPException(404, "no such project")
+    if project != STREAMS_PROJECT:
+        return {"can_add": False, "yaml": [], "added": []}
+    yaml = [{"name": t["name"], "kind": t["kind"], "live": bool(t.get("live")), "source": t["source"]}
+            for t in config.load_targets() if config.project_of(t) == project and t.get("added") != "dashboard"]
+    added = [{k: (v.isoformat(timespec="seconds") if hasattr(v, "isoformat") else v) for k, v in r.items()} for r in streams.rows()]
+    return {"can_add": True, "yaml": yaml, "added": added}
+
+
+class NewStream(BaseModel):
+    name: str = Field(max_length=40)
+    kind: Literal["hls", "dash"]
+    url: str = Field(max_length=500)
+    live: bool = False
+    note: str | None = Field(None, max_length=300)
+
+
+@router.post("/api/projects/{project}/streams")
+def api_stream_add(project: str, body: NewStream, request: Request) -> dict[str, Any]:
+    """Add a public HLS / DASH test stream (D-93): checked, then fetched once to see it answers, then stored."""
+    if project != STREAMS_PROJECT:
+        raise HTTPException(409, f"streams are added only to {STREAMS_PROJECT}: a platform target needs the platform team's written OK (Safety 3)")
+    name, url = body.name.strip().lower(), body.url.strip()
+    yaml_text = (config.ROOT / "targets.yaml").read_text(encoding="utf-8")  # commented-out targets too: re-enabling one must not clash
+    taken = ({t["name"] for t in config.load_targets()} | {r["name"] for r in streams.rows()}  # disabled ones too
+             | set(re.findall(r"name:\s*([\w-]+)", yaml_text)) | {p["id"] for p in flowstore.projects()})
+    if why := streams.check(name, body.kind, url, taken):
+        raise HTTPException(422, why)
+    if why := streams.probe(body.kind, url):
+        raise HTTPException(422, why)
+    streams.add(name, body.kind, url, body.live, (body.note or "").strip() or None, getattr(request.state, "user", None))
+    audit("stream-add", request, name=name, kind=body.kind, live=body.live)
+    return api_streams(project)
+
+
+class StreamState(BaseModel):
+    enabled: bool
+
+
+@router.post("/api/projects/{project}/streams/{name}/state")
+def api_stream_state(project: str, name: str, body: StreamState, request: Request) -> dict[str, Any]:
+    """Disable (or enable again) a stream added from the dashboard. Its runs stay; monitors that list it get
+    'not in targets' for it until it is enabled again."""
+    if project != STREAMS_PROJECT or not streams.set_enabled(name, body.enabled):
+        raise HTTPException(404, "no such stream added from the dashboard")
+    audit("stream-enable" if body.enabled else "stream-disable", request, name=name)
+    return api_streams(project)

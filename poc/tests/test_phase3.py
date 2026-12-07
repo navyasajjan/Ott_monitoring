@@ -20,6 +20,7 @@ from monitor.dashboard.app import app as dash_app  # noqa: E402
 TARGETS = [{"name": "live1", "live": True, "kind": "hls", "source": "test", "url": "https://x/a.m3u8"},
            {"name": "chan", "kind": "page", "project": "aha", "url": "https://x/live"}]
 CHECK = {"kind": "check", "target": "live1", "tests": ["black-screen"], "on_fail": "continue"}
+REAL_LOAD = config.load_targets  # before any fixture replaces it
 AHA = {"kind": "check", "target": "chan", "tests": ["black-screen"], "on_fail": "continue"}
 
 
@@ -202,3 +203,90 @@ def test_an_operator_acts_only_on_incidents_of_its_own_projects(client: TestClie
     path = "/api/incidents/chan@20261207-100000_chan/action"
     assert security.refuse("POST", path, ui, op) == (403, "op may not change project aha")
     assert security.refuse("POST", path, ui, security.User("o2", "operator", frozenset({"aha"}))) is None
+
+
+# ---- test streams in PostgreSQL (D-93) -----------------------------------------------------------------------------
+
+GOOD = {"name": "bbb-hls", "kind": "hls", "url": "https://streams.example.org/bbb/master.m3u8", "live": False}
+
+
+@pytest.fixture()
+def yaml_targets(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """The real load_targets over a small targets.yaml, with the stream probe answering like a real manifest."""
+    from monitor import streams
+
+    monkeypatch.setattr(config, "load_targets", REAL_LOAD)  # targets.yaml + the database, not the client's fake list
+    y = tmp_path / "targets.yaml"
+    y.write_text("defaults:\n  window_s: 25\n  expect_audio: true\ntargets:\n  - name: control\n    source: test\n    kind: hls\n    url: https://x/a.m3u8\n"
+                 "  # - name: old-live\n", encoding="utf-8")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    (tmp_path / "app_map.yaml").write_text("{}\n")
+    monkeypatch.setattr(REAL_LOAD, "__defaults__", (y,))
+    monkeypatch.setattr(streams, "probe", lambda kind, url: None)
+    return streams
+
+
+def add(client: TestClient, project: str = "test-streams", **body: Any):
+    return client.post(f"/api/projects/{project}/streams", json={**GOOD, **body})
+
+
+def test_an_added_stream_becomes_a_test_target_and_disable_takes_it_out(client: TestClient, yaml_targets: Any) -> None:
+    r = add(client)
+    assert r.status_code == 200, r.text
+    t = next(t for t in config.load_targets() if t["name"] == "bbb-hls")
+    assert t["source"] == "test" and config.project_of(t) == "test-streams" and t["url"] == GOOD["url"]
+    assert t["window_s"] == 25 and t["expect_audio"] is True  # targets.yaml's defaults apply, as to its own targets
+    assert [s["name"] for s in r.json()["added"]] == ["bbb-hls"] and [s["name"] for s in r.json()["yaml"]] == ["control"]
+    assert client.post("/api/projects/test-streams/streams/bbb-hls/state", json={"enabled": False}).status_code == 200
+    assert "bbb-hls" not in [t["name"] for t in config.load_targets()]
+
+
+@pytest.mark.parametrize("body, why", [
+    ({"url": "https://streams.example.org/bbb/master.m3u8?token=abc"}, "query string"),
+    ({"url": "http://streams.example.org/bbb/master.m3u8"}, "https://"),
+    ({"url": "https://u:p@streams.example.org/bbb/master.m3u8"}, "user name"),
+    ({"url": "https://streams.example.org/bbb/manifest.mpd"}, "ends with .m3u8"),
+    ({"name": "control"}, "already a target"),
+    ({"name": "old-live"}, "already a target"),  # commented out in targets.yaml: may come back
+    ({"name": "aha"}, "already a target"),
+    ({"name": "Bad Name"}, "small letters"),
+])
+def test_a_stream_is_refused_before_anything_is_fetched(client: TestClient, yaml_targets: Any, body: dict, why: str) -> None:
+    r = add(client, **body)
+    assert r.status_code == 422 and why in r.json()["detail"] and yaml_targets.rows() == []
+
+
+def test_streams_go_only_to_test_streams_and_a_duplicate_is_refused(client: TestClient, yaml_targets: Any) -> None:
+    assert add(client, "aha").status_code == 409
+    assert add(client).status_code == 200
+    assert "already a target" in add(client).json()["detail"]
+    client.post("/api/projects/test-streams/streams/bbb-hls/state", json={"enabled": False})
+    assert "already a target" in add(client).json()["detail"]  # disabled is still taken
+
+
+def test_the_probe_refuses_private_hosts_and_non_manifests(monkeypatch: pytest.MonkeyPatch) -> None:
+    from monitor import streams
+
+    assert "public" in streams.probe("hls", "https://127.0.0.1/a.m3u8")
+    assert "public" in streams.probe("hls", "https://10.1.2.3/a.m3u8")
+    monkeypatch.setattr(streams, "_public", lambda host: True)
+
+    class Answer:
+        def __init__(self, body: bytes) -> None:
+            self.body = body
+        def __enter__(self): return self
+        def __exit__(self, *a: Any) -> None: return None
+        def read(self, n: int) -> bytes: return self.body[:n]
+
+    for body, ok in ((b"#EXTM3U\n#EXT-X-VERSION:3", True), (b"<html>login</html>", False)):
+        monkeypatch.setattr(streams.urllib.request.OpenerDirector, "open", lambda self, req, timeout=0, b=body: Answer(b))
+        assert (streams.probe("hls", "https://x.example/a.m3u8") is None) is ok
+
+
+def test_targets_yaml_alone_still_loads_while_the_database_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    import psycopg
+
+    from monitor import streams
+
+    monkeypatch.setattr(streams, "as_targets", lambda: (_ for _ in ()).throw(psycopg.OperationalError("down")))
+    assert config.load_targets()  # the real targets.yaml, no dashboard streams

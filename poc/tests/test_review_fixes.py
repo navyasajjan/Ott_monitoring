@@ -58,7 +58,7 @@ def test_a_list_play_selector_does_not_break_target_loading(tmp_path: Path, monk
     t = tmp_path / "targets.yaml"
     t.write_text("targets:\n  - {name: a, play_selector: [x]}\n  - {name: b, play_selector: play_button}\n", encoding="utf-8")
     monkeypatch.setattr(config, "ROOT", tmp_path)
-    got = {x["name"]: x["play_selector"] for x in config._read_targets(t)}
+    got = {x["name"]: x["play_selector"] for x in config._read_targets(t)[0]}
     assert got == {"a": ["x"], "b": "#play"}
 
 

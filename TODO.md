@@ -23,7 +23,7 @@
   - [x] Manual Retry of one item (D-90)
   - [x] Schedule list for every project (D-91)
   - [x] Incidents: acknowledge, resolve by hand, false alarm, notes (D-92)
-  - [ ] Test streams in PostgreSQL
+  - [x] Test streams added from the dashboard, kept in PostgreSQL (D-93)
   - [ ] Daily / weekly reports + CSV
 - [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)
 - [x] D-78 in Docker: no window or playing sound carried into the next item (mute_audio after an audible item still AUDIO_SILENT; Chrome's leftover audio stream is corked), restarts on count and on a left-open window (2026-12-04)

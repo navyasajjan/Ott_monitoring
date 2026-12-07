@@ -43,22 +43,39 @@ def project_of(target: dict[str, Any]) -> str:
     return target.get("project") or ("test-streams" if target.get("source") in ("test", "lab") else target["name"])
 
 
-_cache: dict[tuple[Path, float, float], list[dict[str, Any]]] = {}
+_cache: dict[tuple[Path, float, float], tuple[list[dict[str, Any]], dict[str, Any]]] = {}
 
 
 def load_targets(path: Path = ROOT / "targets.yaml") -> list[dict[str, Any]]:
-    """targets.yaml with defaults applied, control targets first. Parsed again only when targets.yaml or
-    app_map.yaml changes (a dashboard poll asks 4 times, ~16 ms each); callers get their own copy."""
+    """targets.yaml with defaults applied, control targets first, then the test streams added from the dashboard
+    (D-93). Parsed again only when targets.yaml or app_map.yaml changes (a dashboard poll asks 4 times, ~16 ms
+    each); callers get their own copy."""
     key = (path, path.stat().st_mtime, (ROOT / "app_map.yaml").stat().st_mtime)
-    targets = _cache.get(key)
-    if targets is None:  # local copy: another dashboard thread may clear the cache meanwhile
-        targets = _read_targets(path)
+    hit = _cache.get(key)
+    if hit is None:  # local copy: another dashboard thread may clear the cache meanwhile
+        hit = _read_targets(path)
         _cache.clear()
-        _cache[key] = targets
-    return copy.deepcopy(targets)
+        _cache[key] = hit
+    targets, defaults = copy.deepcopy(hit)
+    if path != ROOT / "targets.yaml":
+        return targets
+    return targets + [{**defaults, **t} for t in _ui_streams({t["name"] for t in targets})]
 
 
-def _read_targets(path: Path) -> list[dict[str, Any]]:
+def _ui_streams(taken: set[str]) -> list[dict[str, Any]]:
+    """Test streams added from the dashboard (D-93, monitor/streams.py); none while the database is down or not set,
+    so targets.yaml alone still runs. A name already in targets.yaml wins."""
+    import psycopg
+
+    from monitor import streams
+
+    try:
+        return [t for t in streams.as_targets() if t["name"] not in taken]
+    except psycopg.Error:
+        return []
+
+
+def _read_targets(path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     import yaml
 
     cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -67,4 +84,4 @@ def _read_targets(path: Path) -> list[dict[str, Any]]:
     for t in targets:  # play_selector may name an app_map.yaml key: selectors live only there
         if isinstance(t.get("play_selector"), str) and t["play_selector"] in app:  # a list is not a key
             t["play_selector"] = app[t["play_selector"]]
-    return sorted(targets, key=lambda t: not t.get("control"))
+    return sorted(targets, key=lambda t: not t.get("control")), cfg.get("defaults", {})
