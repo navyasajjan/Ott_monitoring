@@ -267,7 +267,7 @@ export interface Schedule {
 export interface MonitorRun {
   id: number; monitor_id: number; name: string; job_id: number | null; state: string; created_at: string;
   job_state: string | null; job_cancel: boolean | null;
-  started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[] };
+  started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[]; retry_of?: { run: number; item: number } };
   results: { items?: MonitorRunItem[]; note?: string };
 }
 

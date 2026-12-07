@@ -168,6 +168,22 @@ export function Monitors({ project, status, toast }: { project: string; status: 
 
 /** A monitor run: each item's state with links to its evidence (check) or steps (flow); the log while it plays;
  * Cancel while it waits, Abort while it runs (Aborting until the worker has closed the browser). */
+/** Manual Retry (D-90): queues one failed item again. A platform item (aha) asks the person to confirm first. */
+async function retryItem(run: number, n: number, toast?: (m: string) => void) {
+  const say = toast ?? ((m: string) => window.alert(m));
+  const send = (confirm: boolean) => sendJSON<{ run: number }>("POST", `/api/monitor-runs/${run}/items/${n}/retry`, { confirm });
+  try {
+    let r: { run: number };
+    try { r = await send(false); } catch (e) {
+      const msg = (e as Error).message;
+      if (!msg.includes("confirm to queue") || !window.confirm(`${msg}. Queue it?`)) throw e;
+      r = await send(true);
+    }
+    say(`Retry queued as run #${r.run}`);
+    window.location.hash = `#monitorrun/${r.run}`;
+  } catch (e) { say((e as Error).message); }
+}
+
 export function LiveStrip({ run, status, opts, toast, next }: { run: MonitorRun; status: Status | null; opts: MonitorOptions | null; toast?: (m: string) => void; next?: string | null }) {
   const items: MonitorRunItem[] = run.results.items ?? (run.definition.items ?? []).map((item, i) => ({ n: i + 1, kind: item.kind, item, state: "QUEUED" }));
   const finished = items.filter((i) => !["QUEUED", "RUNNING"].includes(i.state)).length;
@@ -196,6 +212,8 @@ export function LiveStrip({ run, status, opts, toast, next }: { run: MonitorRun;
               {r.run_id && <> · <a href={`#run/${r.run_id}`}>evidence</a></>}
               {r.flow_run && <> · <a href={`#flowrun/${r.flow_run}`}>steps</a></>}
               {r.note && <span className="muted small"> · {r.note}</span>}
+              {["FAILED", "ERROR"].includes(r.state) && r.kind !== "sweep" && !["queued", "running"].includes(run.state) &&
+                <> <button className="btn btn-sm" onClick={() => retryItem(run.id, r.n, toast)}>Retry</button></>}
             </li>
           );
         })}
@@ -203,6 +221,7 @@ export function LiveStrip({ run, status, opts, toast, next }: { run: MonitorRun;
       {run.results.note && !["queued", "running"].includes(run.state) && <p className="small muted" style={{ margin: 0 }}>{run.results.note}</p>}
       {run.state === "running" && cur && <details><summary className="small">Show log</summary><LogPanel lines={(cur.log ?? []).slice(-15)} note={`${cur.target} · ${cur.elapsed_s} s`} /></details>}
       {run.state === "queued" && <p className="small muted" style={{ margin: 0 }}>Waiting for the worker (one stream at a time).</p>}
+      {run.definition.retry_of && <p className="small muted" style={{ margin: 0 }}>Retry of item {run.definition.retry_of.item} of <a href={`#monitorrun/${run.definition.retry_of.run}`}>run #{run.definition.retry_of.run}</a> (started by a person, D-90).</p>}
     </div>
   );
 }

@@ -528,6 +528,27 @@ def api_monitor_runs(project: str, monitor: int | None = None, limit: int = 50) 
     return [r for r in rows if r["monitor_id"] in mine][:limit]
 
 
+class Retry(BaseModel):
+    confirm: bool = False  # the person confirmed a platform (aha) playback
+
+
+@router.post("/api/monitor-runs/{rid}/items/{n}/retry")
+def api_item_retry(rid: int, n: int, body: Retry, request: Request) -> dict[str, Any]:
+    """Manual Retry (D-90): queue one failed item again. 428 asks the UI to confirm a platform playback."""
+    if status()["state"] == "paused":
+        raise HTTPException(409, "monitor is paused: no new run")
+    try:
+        new = monitors.retry(rid, n, request.client.host if request.client else "?", body.confirm)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    except monitors.NeedsConfirm as e:
+        raise HTTPException(428, str(e)) from None
+    except jobqueue.Refused as e:
+        raise HTTPException(409, str(e)) from None
+    audit("monitor-retry", request, run=rid, item=n, retry=new)
+    return {"run": new}
+
+
 @router.get("/api/monitor-runs/{rid}")
 def api_monitor_run(rid: int) -> dict[str, Any]:
     r = monitors.run(rid)

@@ -217,14 +217,61 @@ def enqueue(m: dict[str, Any], items: list[dict[str, Any]], by: str, grp: str = 
             planned_at: datetime | None = None) -> int:
     """One monitor run as one job. The run keeps exactly what was asked (snapshot), including its environment and
     test account (D-69). planned_at: the schedule slot it is for (D-86); a slot is queued at most once."""
-    con = db.connect()
     definition = {"items": items, "group": grp, "window_s": m["window_s"], "alerts": m["alerts"], **context(m)}
+    return _queue(m["id"], definition, by, planned_at)
+
+
+def _queue(mid: int, definition: dict[str, Any], by: str, planned_at: datetime | None = None) -> int:
+    con = db.connect()
     with con.transaction():
         rid = con.execute("INSERT INTO monitor_runs (monitor_id, definition, created_at, planned_at) VALUES (%s,%s,%s,%s) "
-                          "RETURNING id", (m["id"], Jsonb(definition), _now(), planned_at)).fetchone()["id"]
+                          "RETURNING id", (mid, Jsonb(definition), _now(), planned_at)).fetchone()["id"]
         jid = jobqueue.add("monitor", {"monitor_run": rid}, by)  # Refused rolls the run row back too
         con.execute("UPDATE monitor_runs SET job_id=%s WHERE id=%s", (jid, rid))
     return rid
+
+
+RETRYABLE = ("FAILED", "ERROR")  # a failed item, or one that could not run
+
+
+class NeedsConfirm(jobqueue.Refused):
+    """The retry would play on a platform: the person must confirm first (D-90)."""
+
+
+def platform(project: str) -> bool:
+    """A project with any target that is not our own test / lab stream (aha, Manorama)."""
+    return any(t.get("source") not in ("test", "lab") for t in config.load_targets() if config.project_of(t) == project)
+
+
+def retry(rid: int, n: int, by: str, confirmed: bool = False) -> int:
+    """Queue item n (1-based) of a finished run once more, by a person's click (D-90). Never automatic (BR-001):
+    one item, the run's own environment / account / length / alerts, queued behind other runs (one stream at a time).
+    LookupError: no such run or item. Refused: still going, item passed, a catalogue batch, project paused or not
+    active, or the same item already waits. NeedsConfirm: a platform item without the person's confirm."""
+    r = run(rid)
+    row = next((x for x in ((r or {}).get("results") or {}).get("items") or [] if x.get("n") == n), None)
+    if not r or not row:
+        raise LookupError(f"monitor run {rid} has no item {n}")
+    if r["state"] in ("queued", "running"):
+        raise jobqueue.Refused("the run is still going: wait for it to finish")
+    if row["state"] not in RETRYABLE:
+        raise jobqueue.Refused(f"item {n} is {row['state'].lower()}: only a failed or could-not-run item can be retried")
+    it = row["item"]
+    if it["kind"] == "sweep":
+        raise jobqueue.Refused("a catalogue batch is never retried: review it, then start the next batch (Safety 5)")
+    p = flowstore.project(r["project"])
+    if not p or p["state"] != "active" or p["paused"]:
+        raise jobqueue.Refused(f"project {r['project']} is paused or not active: nothing is queued (D-68, D-89)")
+    if platform(r["project"]) and not confirmed:
+        raise NeedsConfirm(f"this plays on {r['project']} (a platform): confirm to queue one retry")
+    definition = {**r["definition"], "items": [it], "group": "all", "retry_of": {"run": rid, "item": n}}
+    con = db.connect()
+    with con.transaction():
+        con.execute("SELECT pg_advisory_xact_lock(%s)", (TICK_LOCK,))  # two clicks at once queue one retry
+        if con.execute("SELECT 1 FROM monitor_runs WHERE monitor_id=%s AND state IN ('queued', 'running') "
+                       "AND definition->'items' = %s", (r["monitor_id"], Jsonb([it]))).fetchone():
+            raise jobqueue.Refused("this item is already waiting or playing")
+        return _queue(r["monitor_id"], definition, by)
 
 
 def open_groups(mid: int) -> set[str]:
