@@ -24,7 +24,8 @@
   - [x] Schedule list for every project (D-91)
   - [x] Incidents: acknowledge, resolve by hand, false alarm, notes (D-92)
   - [x] Test streams added from the dashboard, kept in PostgreSQL (D-93)
-  - [ ] Daily / weekly reports + CSV
+  - [x] Daily / weekly reports + CSV (D-94)
+  - [ ] Post the daily report to Teams (needs the webhook)
 - [x] Shared Chrome per run, fresh context per item, 3 safeguards, `BROWSER_REUSE=0` fallback (D-78): proven on Windows (test streams, crash, aha)
 - [x] D-78 in Docker: no window or playing sound carried into the next item (mute_audio after an audible item still AUDIO_SILENT; Chrome's leftover audio stream is corked), restarts on count and on a left-open window (2026-12-04)
 - [x] D-78: long run in Docker, 45 items on 3 Chromes: memory 802 → 843 MB per 20 items, item time flat, so 20 stays (2026-12-04)

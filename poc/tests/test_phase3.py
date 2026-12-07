@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sys
 from pathlib import Path
@@ -290,3 +292,66 @@ def test_targets_yaml_alone_still_loads_while_the_database_is_down(monkeypatch: 
 
     monkeypatch.setattr(streams, "as_targets", lambda: (_ for _ in ()).throw(psycopg.OperationalError("down")))
     assert config.load_targets()  # the real targets.yaml, no dashboard streams
+
+
+# ---- reports and CSV (D-94) ----------------------------------------------------------------------------------------
+
+def run_dir(name: str, ok: bool, reasons: list[str], stats: dict | None = None, fault: bool = False) -> None:
+    d = config.RUNS / name
+    d.mkdir()
+    (d / "result.json").write_text(json.dumps({"ok": ok, "reasons": reasons, "stats": stats or {"start_s": 2.0}}))
+    (d / "samples.json").write_text("[]")
+    if fault:
+        (d / "fault.json").write_text("{}")
+
+
+@pytest.fixture()
+def report_runs(client: TestClient) -> TestClient:
+    """aha's chan on 2 days: a 2-fail incident closed by a pass, a monitor error and a test-stream run (not counted)."""
+    run_dir("20261205-100000_chan", True, [])
+    run_dir("20261206-100000_chan", False, ["BLACK"])
+    run_dir("20261206-101500_chan", False, ["BUFFERING:stall"])
+    run_dir("20261206-103000_chan", True, [])
+    run_dir("20261206-104500_chan", False, ["MONITOR_ERROR:crash"])
+    run_dir("20261206-110000_live1", False, ["=HYPERLINK(\"http://evil\")"])  # a test stream; a formula-like reason
+    return client
+
+
+def test_daily_report_counts_like_the_overview(report_runs: TestClient) -> None:
+    r = report_runs.get("/api/projects/aha/report?period=day&end=2026-12-06").json()
+    assert (r["from"], r["to"]) == ("2026-12-06", "2026-12-06")
+    assert (r["checks"], r["passed"], r["failed"], r["pass_pct"]) == (3, 1, 2, 33.3)  # the monitor error is not a check
+    assert r["failures_by_reason"] == {"BLACK": 1, "BUFFERING": 1} and r["monitor_errors"] == 1
+    assert r["incidents"]["opened"] == r["incidents"]["closed"] == 1 and r["incidents"]["mean_recover_min"] == 30.0
+    assert r["not_counted"] == 0  # live1 belongs to test-streams, not aha
+    t = report_runs.get("/api/projects/test-streams/report?period=day&end=2026-12-06").json()
+    assert t["checks"] == 0 and t["not_counted"] == 1
+
+
+def test_weekly_report_has_one_row_per_day(report_runs: TestClient) -> None:
+    r = report_runs.get("/api/projects/aha/report?period=week&end=2026-12-06").json()
+    assert r["from"] == "2026-11-30" and len(r["days"]) == 7
+    assert [d["checks"] for d in r["days"][-2:]] == [1, 3] and r["checks"] == 4
+
+
+def test_runs_csv_has_no_urls_and_no_live_formulas(report_runs: TestClient) -> None:
+    r = report_runs.get("/api/projects/test-streams/export/runs.csv?start=2026-12-06&end=2026-12-06")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    rows = list(csv.reader(io.StringIO(r.text)))
+    assert rows[0][:3] == ["run", "started_at", "target"] and len(rows) == 2
+    assert rows[1][7].startswith("'=")  # opens as text in a spreadsheet, never as a formula
+    assert "https://" not in r.text  # target names only (Safety 8)
+    a = report_runs.get("/api/projects/aha/export/runs.csv?start=2026-12-05&end=2026-12-06")
+    assert len(list(csv.reader(io.StringIO(a.text)))) == 1 + 5
+
+
+def test_monitor_runs_csv_marks_retries_and_ranges_are_checked(client: TestClient) -> None:
+    rid = finished("test-streams", [CHECK], ["FAILED"])
+    new = retry(client, rid, 1).json()["run"]
+    day = monitors.run(rid)["created_at"][:10]
+    r = client.get(f"/api/projects/test-streams/export/monitor-runs.csv?start={day}&end={day}")
+    rows = {row[0]: row for row in csv.reader(io.StringIO(r.text))}
+    assert rows[str(new)][-1] == f"{rid}/1" and rows[str(rid)][2] == "failed"
+    assert client.get("/api/projects/test-streams/export/runs.csv?start=2026-12-06&end=2026-12-01").status_code == 422
+    assert client.get("/api/projects/test-streams/export/runs.csv?start=2026-01-01&end=2026-12-01").status_code == 422
+    assert client.get("/api/projects/nope/report").status_code == 404

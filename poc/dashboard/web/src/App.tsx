@@ -18,6 +18,7 @@ import { FlowDetailPage } from "./pages/FlowDetailPage";
 import { FlowRunPage } from "./pages/FlowRunPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { SchedulesPage } from "./pages/SchedulesPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MonitorRunPage, MonitorRunsPage } from "./pages/MonitorRunsPage";
@@ -30,7 +31,7 @@ import { CardsPage } from "./pages/CardsPage";
 import { JourneyPage } from "./pages/JourneyPage";
 import { clock } from "./utils/format";
 
-const NAV_ICON: Record<string, string> = { overview: "i-pulse", tests: "i-list", flows: "i-live", runs: "i-clock", incidents: "i-alert", discovery: "i-eye", logins: "i-lock", settings: "i-target" };
+const NAV_ICON: Record<string, string> = { overview: "i-pulse", tests: "i-list", flows: "i-live", runs: "i-clock", incidents: "i-alert", reports: "i-download", discovery: "i-eye", logins: "i-lock", settings: "i-target" };
 
 export default function App() {
   const hash = useHash();
@@ -167,6 +168,7 @@ export default function App() {
               {view === "monitorruns" && <MonitorRunsPage project={project} />}
               {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
               {view === "schedules" && <SchedulesPage toast={toast} />}
+              {view === "reports" && <ReportsPage key={project} project={project} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}
               {view === "tests" && <CardsPage key="t" project={project} kind="test" toast={toast} />}
               {view === "rules" && <TestCasesPage rules />}
