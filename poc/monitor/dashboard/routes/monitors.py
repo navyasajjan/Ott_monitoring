@@ -521,6 +521,25 @@ def api_monitor_archive(mid: int, body: Archive, request: Request) -> dict[str, 
     return _view(_get(mid), None)
 
 
+@router.get("/api/schedules")
+def api_schedules() -> list[dict[str, Any]]:
+    """Every scheduled monitor of every project in one list (Phase 3 step 2): state, next 3 slots, last run.
+    Pause / Resume / Stop use /api/monitors/{id}/state (per-project access, D-84)."""
+    projects = {p["id"]: p for p in flowstore.projects()}
+    out = []
+    for m in monitors.all_monitors():
+        if m["archived"] or m["mode"] == "once":
+            continue
+        p = projects.get(m["project"]) or {}
+        last = monitors.runs(m["id"], 1)
+        held = bool(p.get("paused")) or p.get("state") != "active"  # nothing is queued for it (D-68, D-89)
+        out.append({"id": m["id"], "project": m["project"], "name": m["name"], "state": m["state"], "mode": m["mode"],
+                    "schedule": monitors.schedule_of(m), "live_every_min": m["live_every_min"], "vod_every_min": m["vod_every_min"],
+                    "project_held": held, "next": [] if held else [t.isoformat() for t in monitors.upcoming(m)],
+                    "last": last and {k: last[0][k] for k in ("id", "state", "created_at", "ended_at")} or None})
+    return out
+
+
 @router.get("/api/projects/{project}/monitor-runs")
 def api_monitor_runs(project: str, monitor: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
     rows = monitors.runs(monitor, min(limit, 200) if monitor else 500)

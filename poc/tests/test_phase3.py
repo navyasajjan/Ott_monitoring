@@ -1,9 +1,10 @@
-"""Dashboard Phase 3 (docs/dashboard-phase3-plan.md): manual Retry (D-90)."""
+"""Dashboard Phase 3 (docs/dashboard-phase3-plan.md): manual Retry (D-90), schedule list."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -91,3 +92,48 @@ def test_retry_refused_on_a_not_active_project_and_under_the_kill_switch(client:
     db.connect().execute("UPDATE projects SET state='active' WHERE id='aha'")
     (config.RUNS / "PAUSE").write_text("x")  # the kill switch as the dashboard reads it
     assert retry(client, rid, 1, confirm=True).status_code == 409
+
+
+# ---- schedule list -------------------------------------------------------------------------------------------------
+
+def scheduled(project: str, name: str, mode: str = "scheduled", state: str = "running", **cols: Any) -> int:
+    cols = {"live_every_min": None, "vod_every_min": None, "schedule": None, **cols}
+    return db.connect().execute(
+        "INSERT INTO monitors (project, name, items, mode, state, live_every_min, vod_every_min, schedule, created_at, updated_at) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'t','t') RETURNING id",
+        (project, name, Jsonb([CHECK]), mode, state, cols["live_every_min"], cols["vod_every_min"],
+         Jsonb(cols["schedule"]) if cols["schedule"] else None)).fetchone()["id"]
+
+
+def test_schedule_list_shows_every_project_and_matches_the_preview(client: TestClient) -> None:
+    daily = {"type": "daily", "tz": "UTC", "times": ["06:00", "18:00"]}
+    a = scheduled("test-streams", "clock", schedule=daily)
+    monitors.reslot(a)
+    b = scheduled("aha", "every 30", live_every_min=30)
+    monitors.reslot(b)
+    scheduled("test-streams", "paused one", state="paused", live_every_min=30)
+    scheduled("test-streams", "one-off", mode="once")
+    rows = {r["name"]: r for r in client.get("/api/schedules").json()}
+    assert set(rows) == {"clock", "every 30", "paused one"}  # run-once monitors have no schedule
+    assert rows["clock"]["next"] == [t.isoformat() for t in monitors.preview(daily, 15)]
+    t = [datetime.fromisoformat(x) for x in rows["every 30"]["next"]]
+    assert len(t) == 3 and t[1] - t[0] == t[2] - t[1] == timedelta(minutes=30)
+    assert rows["paused one"]["next"] == [] and rows["every 30"]["project"] == "aha"
+
+
+def test_schedule_list_shows_nothing_due_on_a_held_project_and_pause_works_from_it(client: TestClient) -> None:
+    a = scheduled("test-streams", "s", live_every_min=30)
+    monitors.reslot(a)
+    db.connect().execute("UPDATE projects SET paused=true WHERE id='test-streams'")
+    row = client.get("/api/schedules").json()[0]
+    assert row["project_held"] and row["next"] == []
+    db.connect().execute("UPDATE projects SET paused=false WHERE id='test-streams'")
+    assert client.post(f"/api/monitors/{a}/state", json={"state": "paused"}).status_code == 200
+    assert client.get("/api/schedules").json()[0]["state"] == "paused"
+
+
+def test_upcoming_never_shows_a_slot_in_the_past(pg: None) -> None:
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    m = {"state": "running", "mode": "scheduled", "project": "test-streams", "schedule": None, "live_every_min": 20,
+         "vod_every_min": None, "next_live_at": now - timedelta(minutes=5), "next_vod_at": None}
+    assert monitors.upcoming(m, now=now)[0] == now

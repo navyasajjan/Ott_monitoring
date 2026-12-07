@@ -28,7 +28,7 @@ export const NAV_MAIN: [string, string, [string, string][]][] = [
   ["settings", "Project Settings", []],
 ];
 /** Every routable page id and its main item. */
-export const NAV_OF: Record<string, string> = Object.fromEntries([["projects", "projects"], ...NAV_MAIN.flatMap(([id, , subs]) =>
+export const NAV_OF: Record<string, string> = Object.fromEntries([["projects", "projects"], ["schedules", "projects"], ...NAV_MAIN.flatMap(([id, , subs]) =>
   (subs.length ? subs : [[id, ""]]).map(([sub]) => [sub, id]))]);
 
 export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {

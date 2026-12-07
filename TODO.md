@@ -21,7 +21,7 @@
   - [ ] Review 2026-12-04 (low): live steps.json is rewritten only on a log line, so a silent step can show Running after it ended; the live log shows the log-cap line with a junk time; live / sweep jobs queued before D-77 fail in the new worker (fail safe, queue was empty)
 - [ ] Dashboard Phase 3 ([docs/dashboard-phase3-plan.md](docs/dashboard-phase3-plan.md)) on `feat/dashboard-phase3`:
   - [x] Manual Retry of one item (D-90)
-  - [ ] Schedule list
+  - [x] Schedule list for every project (D-91)
   - [ ] Incidents: acknowledge, resolve, false alarm, notes
   - [ ] Test streams in PostgreSQL
   - [ ] Daily / weekly reports + CSV

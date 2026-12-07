@@ -353,6 +353,28 @@ def following(s: dict[str, Any], planned: datetime, now: datetime, floor: int) -
     return next_slot(s, max(planned + timedelta(minutes=floor) - timedelta(seconds=1), now))
 
 
+def upcoming(m: dict[str, Any], n: int = 3, now: datetime | None = None) -> list[datetime]:
+    """The monitor's next n slots as the scheduler will queue them (schedule list, Phase 3): from its stored slots,
+    moved on the same way _tick_one does. None while it is not running."""
+    if m["state"] != "running" or m["mode"] not in ("scheduled", "continuous"):
+        return []
+    now = now or datetime.now(timezone.utc)
+    floor, cal, s = _floor(m["project"]), calendar(m), schedule_of(m)
+    out: list[datetime] = []
+    for grp in GROUPS:
+        at, every = m[f"next_{grp}_at"], interval_min(m, grp, floor)
+        if at is None or (not cal and every is None):
+            continue
+        at = max(at, now)  # a slot due now is queued at the next tick
+        for _ in range(n):
+            out.append(at)
+            nxt = after_run(s, at, floor) if cal else at + timedelta(minutes=every)  # type: ignore[operator]
+            if nxt is None:
+                break
+            at = nxt
+    return sorted(set(out))[:n]
+
+
 def run_now(mid: int, by: str, items: list[dict[str, Any]] | None = None, queue: bool = False,
             settings: dict[str, Any] | None = None) -> int:
     """Run every item once now (also a catalogue sweep), whatever the monitor's mode or state. `items`: these

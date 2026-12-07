@@ -17,6 +17,7 @@ import { FlowBuilderPage } from "./pages/FlowBuilderPage";
 import { FlowDetailPage } from "./pages/FlowDetailPage";
 import { FlowRunPage } from "./pages/FlowRunPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
+import { SchedulesPage } from "./pages/SchedulesPage";
 import { LivePage } from "./pages/LivePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MonitorRunPage, MonitorRunsPage } from "./pages/MonitorRunsPage";
@@ -94,7 +95,8 @@ export default function App() {
             {current && <small>{current.environment} · {current.devices.join(", ")}</small>}
           </div>
           <div className="nav-group">
-            <a href="#projects" aria-current={navOn === "projects" ? "page" : undefined}><Icon id="i-grid" /> All projects</a>
+            <a href="#projects" aria-current={view === "projects" ? "page" : undefined}><Icon id="i-grid" /> All projects</a>
+            <a href="#schedules" aria-current={view === "schedules" ? "page" : undefined}><Icon id="i-clock" /> Schedules</a>
             <div className="nav-label">This project</div>
             {NAV_MAIN.map(([id, label]) => (
               <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
@@ -164,6 +166,7 @@ export default function App() {
               {view === "settings" && <SettingsPage project={current} targets={ov.targets} toast={toast} onChanged={() => setProjTick((n) => n + 1)} />}
               {view === "monitorruns" && <MonitorRunsPage project={project} />}
               {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
+              {view === "schedules" && <SchedulesPage toast={toast} />}
               {view === "projects" && <ProjectsPage projects={projects} current={project} choose={chooseProject} />}
               {view === "tests" && <CardsPage key="t" project={project} kind="test" toast={toast} />}
               {view === "rules" && <TestCasesPage rules />}
