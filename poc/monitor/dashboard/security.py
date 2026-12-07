@@ -149,6 +149,12 @@ def _run(run_id: str) -> str | None:
     return config.project_of(t) if t else None
 
 
+def _incident(key: str) -> str | None:
+    """An incident's project, from its target as the reports count it (catalogue titles: the catalogue's project)."""
+    from monitor.dashboard.services import readers
+    return readers.project_of_run(key.rpartition("@")[0], None)
+
+
 def _catalogue(_: str) -> str | None:
     from monitor.dashboard.routes.jobs import catalogue_project
     return catalogue_project()
@@ -167,7 +173,7 @@ RESOLVE: list[tuple[re.Pattern[str], Callable[[str], str | None]]] = [
     (re.compile(r"^/api/flows/(\d+)(?:/|$)"), _flow),
     (re.compile(r"^/api/jobs/(\d+)(?:/|$)"), _job),
     (re.compile(r"^/api/runs/([^/]+)/label$"), _run),
-    (re.compile(r"^/api/incidents/([^/]+)/action$"), lambda key: _run(key.rsplit("@", 1)[-1])),  # its first run's project
+    (re.compile(r"^/api/incidents/([^/]+)/action$"), _incident),
     (re.compile(r"^/api/run/(start|stop)$"), _catalogue),
 ]
 

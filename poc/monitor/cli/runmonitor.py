@@ -18,8 +18,9 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from monitor import config, flowstore, monitors, pause, registry, state
+from monitor import config, flowstore, monitors, pause, registry, state, streams
 from monitor.detection.rules import Verdict
 
 
@@ -91,6 +92,8 @@ def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
         return "not in targets.yaml"
     if d.get("project") and config.project_of(target) != d["project"]:  # checked again at run time, never trusted from the save
         return f"{target['name']} is not a target of project {d['project']}"
+    if target.get("added") == "dashboard" and not streams._public_ip(urlsplit(target["url"]).hostname or ""):
+        return f"{target['name']}: its host is no longer a public internet address (D-93)"  # checked again before each play
     env = d.get("environment")
     if env and env["state"] != "active":
         return f"environment {env['name']} is {env['state']}"

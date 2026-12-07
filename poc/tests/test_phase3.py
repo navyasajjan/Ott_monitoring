@@ -136,9 +136,9 @@ def test_schedule_list_shows_nothing_due_on_a_held_project_and_pause_works_from_
     assert client.get("/api/schedules").json()[0]["state"] == "paused"
 
 
-def test_upcoming_never_shows_a_slot_in_the_past(pg: None) -> None:
+def test_upcoming_never_shows_a_slot_in_the_past(client: TestClient) -> None:
     now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
-    m = {"state": "running", "mode": "scheduled", "project": "test-streams", "schedule": None, "live_every_min": 20,
+    m = {"state": "running", "mode": "scheduled", "project": "test-streams", "schedule": None, "live_every_min": 20, "items": [CHECK],
          "vod_every_min": None, "next_live_at": now - timedelta(minutes=5), "next_vod_at": None}
     assert monitors.upcoming(m, now=now)[0] == now
 
@@ -266,23 +266,45 @@ def test_streams_go_only_to_test_streams_and_a_duplicate_is_refused(client: Test
     assert "already a target" in add(client).json()["detail"]  # disabled is still taken
 
 
-def test_the_probe_refuses_private_hosts_and_non_manifests(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_probe_refuses_private_hosts_redirects_and_non_manifests_and_connects_to_the_checked_ip(monkeypatch: pytest.MonkeyPatch) -> None:
     from monitor import streams
 
     assert "public" in streams.probe("hls", "https://127.0.0.1/a.m3u8")
     assert "public" in streams.probe("hls", "https://10.1.2.3/a.m3u8")
-    monkeypatch.setattr(streams, "_public", lambda host: True)
+    monkeypatch.setattr(streams, "_public_ip", lambda host: "93.184.216.34")
+    used: list[tuple[str, str]] = []
 
-    class Answer:
-        def __init__(self, body: bytes) -> None:
-            self.body = body
-        def __enter__(self): return self
-        def __exit__(self, *a: Any) -> None: return None
-        def read(self, n: int) -> bytes: return self.body[:n]
+    def fake(status: int, body: bytes):
+        class Pinned:
+            def __init__(self, host: str, ip: str) -> None:
+                used.append((host, ip))
+            def request(self, *a: Any, **k: Any) -> None: ...
+            def getresponse(self):
+                return type("R", (), {"status": status, "read": lambda self, n: body[:n]})()
+            def close(self) -> None: ...
+        return Pinned
 
-    for body, ok in ((b"#EXTM3U\n#EXT-X-VERSION:3", True), (b"<html>login</html>", False)):
-        monkeypatch.setattr(streams.urllib.request.OpenerDirector, "open", lambda self, req, timeout=0, b=body: Answer(b))
-        assert (streams.probe("hls", "https://x.example/a.m3u8") is None) is ok
+    for status, body, want in ((200, b"#EXTM3U\n#EXT-X-VERSION:3", None), (200, b"<html>login</html>", "not with an HLS"),
+                               (302, b"", "redirect"), (404, b"", "answered 404")):
+        monkeypatch.setattr(streams, "_Pinned", fake(status, body))
+        got = streams.probe("hls", "https://x.example/a.m3u8")
+        assert got is None if want is None else want in got
+    assert used[0] == ("x.example", "93.184.216.34")  # the address that was checked, no second lookup
+
+
+@pytest.mark.parametrize("name, url, why", [
+    ("title-kgf", "https://streams.example.org/a.m3u8", "may not start with"),
+    ("lab-x", "https://streams.example.org/a.m3u8", "may not start with"),
+    ("ok-name", "https://falcon-stagweb.myplex.com/live/a.m3u8", "platform"),
+    ("ok-name", "https://cdn.aha.video/a.m3u8", "platform"),
+    ("ok-name", "https://manoramamax-vod.akamaized.net/a.m3u8", "platform"),
+])
+def test_reserved_names_and_platform_hosts_are_refused(name: str, url: str, why: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from monitor import streams
+
+    monkeypatch.setattr(config, "load_targets", REAL_LOAD)  # the real targets.yaml: myplex is a platform target
+    assert why in streams.check(name, "hls", url, set())
+    assert streams.check("ok-name", "hls", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", set()) is None
 
 
 def test_targets_yaml_alone_still_loads_while_the_database_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -355,3 +377,55 @@ def test_monitor_runs_csv_marks_retries_and_ranges_are_checked(client: TestClien
     assert client.get("/api/projects/test-streams/export/runs.csv?start=2026-12-06&end=2026-12-01").status_code == 422
     assert client.get("/api/projects/test-streams/export/runs.csv?start=2026-01-01&end=2026-12-01").status_code == 422
     assert client.get("/api/projects/nope/report").status_code == 404
+
+
+
+# ---- review fixes before push (2026-12-07) -------------------------------------------------------------------------
+
+def test_upcoming_leaves_out_a_group_with_no_items(client: TestClient) -> None:
+    a = scheduled("test-streams", "live only", live_every_min=30, vod_every_min=20)  # its one item is Live TV
+    monitors.reslot(a)
+    t = [datetime.fromisoformat(x) for x in client.get("/api/schedules").json()[0]["next"]]
+    assert [round((x - t[0]).total_seconds() / 60) for x in t] == [0, 30, 60]  # no 20-min VOD slots that never run
+
+
+def test_retry_on_a_project_without_targets_asks_first(client: TestClient) -> None:
+    db.connect().execute("UPDATE projects SET state='active', paused=false WHERE id='manorama'")
+    rid = finished("manorama", [{"kind": "flow", "flow": 1, "on_fail": "continue"}], ["FAILED"])
+    assert retry(client, rid, 1).status_code == 428
+
+
+def test_runs_of_a_disabled_or_removed_test_stream_stay_in_test_streams(report_runs: TestClient) -> None:
+    run_dir("20261206-120000_gone-stream", True, [])  # not in targets any more
+    assert report_runs.get("/api/projects/test-streams/report?end=2026-12-06").json()["not_counted"] == 2
+
+
+def test_catalogue_incidents_belong_to_the_catalogue_project(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from monitor import sweep
+    from monitor.dashboard import security
+
+    monkeypatch.setattr(config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS] + [{"name": sweep.TARGET, "kind": "page", "project": "aha"}])
+    op, ui = security.User("op", "operator", frozenset({"aha"})), {"x-monitor-request": "1"}
+    assert security.refuse("POST", "/api/incidents/sweep-170624@20261206-100000_sweep-170624/action", ui, op) is None
+
+
+def test_a_false_alarm_with_the_database_down_writes_no_labels(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import psycopg
+
+    from monitor import incidents as incidents_db
+
+    failed_run("20261207-100000_chan")
+    failed_run("20261207-101500_chan")
+    key = incident(client)["key"]
+    monkeypatch.setattr(incidents_db, "add", lambda *a: (_ for _ in ()).throw(psycopg.OperationalError("down")))
+    assert act(client, key, "false_alarm").status_code == 503
+    assert not (config.RUNS / "labels.jsonl").exists()
+
+
+def test_a_dashboard_stream_whose_host_turned_private_is_not_played(monkeypatch: pytest.MonkeyPatch) -> None:
+    from monitor import streams
+    from monitor.cli import runmonitor
+
+    monkeypatch.setattr(streams, "_public_ip", lambda host: None)
+    t = {"name": "bbb", "source": "test", "kind": "hls", "url": "https://x.example/a.m3u8", "added": "dashboard"}
+    assert "no longer a public" in runmonitor.where(t, {})

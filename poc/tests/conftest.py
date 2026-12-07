@@ -42,6 +42,14 @@ def _own_kill_switch(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _fresh_streams() -> None:
+    """Dashboard test streams are cached for 5 s (D-93): each test reads its own database state."""
+    from monitor import streams
+
+    streams.forget()
+
+
+@pytest.fixture(autouse=True)
 def _empty_tables() -> None:
     if URL:
         db.connect().execute("TRUNCATE incident_events, test_streams, packages, executions, runs, jobs, worker, flows, flow_versions, flow_runs, step_results, exec_logs, pipelines, pipeline_runs, monitor_runs, monitors, test_accounts, environments RESTART IDENTITY CASCADE")

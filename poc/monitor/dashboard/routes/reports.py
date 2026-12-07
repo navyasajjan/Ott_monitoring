@@ -15,33 +15,20 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from psycopg import OperationalError
 
-from monitor import config, db, flowstore, sweep
+from monitor import config, db, flowstore
 from monitor import incidents as incidents_db
-from monitor.dashboard.services.readers import COUNTED, all_runs, incidents
+from monitor.dashboard.services.readers import COUNTED, all_runs, incidents, project_of_run
 
 router = APIRouter()
 NOT_JUDGED = ("NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR")  # neither a pass nor a fail (D-29, BR-003, BR-004)
 MAX_DAYS = 92
 
 
-def run_project(r: dict[str, Any], by_name: dict[str, dict[str, Any]], catalogue: str | None) -> str | None:
-    """The project a run belongs to: its target's; catalogue runs (sweep / title / search) the catalogue's; lab runs test-streams."""
-    if t := by_name.get(r["target"]):
-        return config.project_of(t)
-    if r["target"].startswith(("sweep-", "title-", "search-")):
-        return catalogue
-    if r["target"].startswith("lab-") or r["source"] == "fault":
-        return "test-streams"
-    return None
-
-
 def _project_runs(project: str) -> list[dict[str, Any]]:
     if not flowstore.project(project):
         raise HTTPException(404, "no such project")
     by_name = {t["name"]: t for t in config.load_targets()}
-    cat = by_name.get(sweep.TARGET)
-    catalogue = config.project_of(cat) if cat else None
-    return [r for r in all_runs() if run_project(r, by_name, catalogue) == project]
+    return [r for r in all_runs() if project_of_run(r["target"], r["source"], by_name) == project]
 
 
 def _window(period: str, end: date | None) -> tuple[datetime, datetime]:

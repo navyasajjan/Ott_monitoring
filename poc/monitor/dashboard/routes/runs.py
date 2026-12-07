@@ -95,10 +95,11 @@ def api_incident_action(key: str, body: IncidentAction, request: Request) -> dic
     note = (body.note or "").strip() or None
     if body.action == "note" and not note:
         raise HTTPException(422, "write a note first")
+    # the database first: when it is down this answers 503 (app.db_down) before any run label is written
+    incidents_db.add(key, body.action, note, getattr(request.state, "user", None))
     if body.action in ("false_alarm", "real"):
         for rid in inc["runs"]:
             add_label(rid, "false" if body.action == "false_alarm" else "real")
-    incidents_db.add(key, body.action, note, getattr(request.state, "user", None))
     audit(f"incident-{body.action}", request, incident=key)
     return incidents_db.with_actions([inc])[0]
 

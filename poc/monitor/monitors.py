@@ -239,8 +239,10 @@ class NeedsConfirm(jobqueue.Refused):
 
 
 def platform(project: str) -> bool:
-    """A project with any target that is not our own test / lab stream (aha, Manorama)."""
-    return any(t.get("source") not in ("test", "lab") for t in config.load_targets() if config.project_of(t) == project)
+    """True unless every target of the project is our own test / lab stream. A project with no targets (flows only,
+    or its targets commented out) counts as a platform: a retry there always asks first (D-90)."""
+    mine = [t for t in config.load_targets() if config.project_of(t) == project]
+    return not mine or any(t.get("source") not in ("test", "lab") for t in mine)
 
 
 def retry(rid: int, n: int, by: str, confirmed: bool = False) -> int:
@@ -360,11 +362,14 @@ def upcoming(m: dict[str, Any], n: int = 3, now: datetime | None = None) -> list
         return []
     now = now or datetime.now(timezone.utc)
     floor, cal, s = _floor(m["project"]), calendar(m), schedule_of(m)
+    targets = {t["name"]: t for t in config.load_targets()}
     out: list[datetime] = []
     for grp in GROUPS:
         at, every = m[f"next_{grp}_at"], interval_min(m, grp, floor)
         if at is None or (not cal and every is None):
             continue
+        if not any(i["kind"] != "sweep" and group(i, targets) == grp for i in m["items"]):
+            continue  # _tick_one never queues an empty group: its slot would sit at "now" for ever
         at = max(at, now)  # a slot due now is queued at the next tick
         for _ in range(n):
             out.append(at)

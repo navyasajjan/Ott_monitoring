@@ -171,6 +171,20 @@ def all_runs() -> list[dict[str, Any]]:
     return [build_record(f, labels, platform, swept, titles) for f in runindex.all_facts()]
 
 
+def project_of_run(target: str, source: str | None, by_name: dict[str, dict[str, Any]] | None = None) -> str | None:
+    """The project a run belongs to: its target's; catalogue runs (sweep / title / search) the catalogue target's;
+    test-stream and lab runs whose target is gone (removed, or a disabled dashboard stream) test-streams."""
+    by_name = by_name if by_name is not None else {t["name"]: t for t in config.load_targets()}
+    if t := by_name.get(target):
+        return config.project_of(t)
+    if target.startswith(("sweep-", "title-", "search-")):
+        cat = by_name.get(sweep.TARGET)
+        return config.project_of(cat) if cat else None
+    if target.startswith("lab-") or source in ("test", "fault"):
+        return "test-streams"
+    return None
+
+
 def counted(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Runs that count toward failures, incidents and health: real platform + catalogue sweep only."""
     return [r for r in runs if r["source"] in COUNTED]
