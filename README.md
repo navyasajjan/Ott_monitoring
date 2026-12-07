@@ -26,7 +26,7 @@ DRM needs two Chrome settings that `monitor/playback/browser.py` sets: Playwrigh
 
 ## Commands
 
-Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg). Database (D-52): Docker Desktop (needs WSL2) + `POSTGRES_PASSWORD` and `DATABASE_URL` in `.env` (see `.env.example`).
+Run from `poc/`. Install once: `pip install -r requirements.txt fastapi uvicorn httpx` (Python 3.13+: latest `playwright` instead of the pin, D-7; needs Google Chrome + ffmpeg). This machine: `poc/.venv` (`python -m venv --system-site-packages .venv`, then the pins without playwright). Database (D-52): Docker Desktop (needs WSL2) + `POSTGRES_PASSWORD` and `DATABASE_URL` in `.env` (see `.env.example`).
 
 ```bash
 docker compose up -d                                      # Postgres (monitors, flows, run index); once per boot, Docker Desktop running
@@ -42,6 +42,7 @@ python -m pytest -q tests                                 # decision rules + lab
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
 python inject.py                                          # fault table: every row must say CAUGHT
+python rejudge.py [--write]                               # saved runs the current stall rule judges differently; --write puts rejudge.json beside them (result.json never changes, D-89)
 python inject.py --repeat 20 --healthy 15                 # PRD-07 eval (~3.5 h): catch rate, false alerts, detection time -> runs/eval/
 python inject.py --healthy 25 --real 10                   # 100 clean local lab runs (gated) + public test streams (not gated) (D-36)
 python sweep.py --limit 10                                # catalogue sweep; resumes by itself (batch rules: CLAUDE.md Safety 5)
@@ -118,6 +119,7 @@ docs/ui.md, docs/pipeline-plan.md  Automated Testing Pipeline brief and its plan
 docs/product-plan-v2.md        plan v2: monitors replace packages and pipelines; build steps M1-M6
 .claude/skills/                project skills: run-check, fault-test, add-target, tune-detector
 poc/
+  rejudge.py                   re-judges saved runs into rejudge.json, never result.json (D-89)
   check.py, sweep.py, inject.py  launchers only (the commands stay the same); the code is in monitor/ (D-50)
   monitor/                     the Python package, one job per file:
     config.py                  paths, targets.yaml loading, login file per target
@@ -212,6 +214,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-07:** **Phase 1 review fixes** (D-89). Old results stay as recorded: the 9 aha runs the new start-up stall rule would pass keep their FAIL, with the new reading beside them and on the run page. Each run page shows stall seconds and where start-up time went (page, DRM, player). Alert counts are kept per project, environment, monitor, test and target. A project without its platform OK runs nothing on any path (Check live TV and the sweep only looked at pause before). One bad monitor no longer stops every schedule; a second worker refuses to start. Two vulnerable package pins raised after the first CI run.
 - **2026-12-05:** **A short hiccup right after the picture starts is no longer BUFFERING** (D-85). Stalls in the first 5 s after the first frame fail only when they last over 3 s (one or together); the 5 % rule now counts mid-playback time only. A real start-up stall is still caught and the alert says "at start-up". Re-judged 1,064 saved runs: 9 aha runs with a single 1-2 s start-up stall change from FAIL to PASS, none newly fail. Two new fault rows: `startup_blip` (PASS) and `startup_stall` (BUFFERING); inject.py 26/26 CAUGHT.
 - **2026-12-05:** **CI** (D-88): every push and pull request runs the tests on a real Postgres, builds the dashboard UI, checks for real code errors (ruff), known-vulnerable packages (pip-audit), leaked secrets (gitleaks) and files that must never be committed. `.github/workflows/ci.yml`.
 - **2026-12-05:** Small fixes (audit #28, #36): a refused form value now says what is wrong in plain words ("Minimum interval (minutes) must be at least 5") instead of the raw validator text; the Catalogue page shows the real play time per title (20 s, from `sweep.WINDOW_S`) instead of a fixed 15 s. tests/test_plain_errors.py (2).

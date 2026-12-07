@@ -1,10 +1,12 @@
 # TODO
 
 ## Now
-- [ ] CI (D-88): first run on GitHub after the next push (user OK); fix whatever it finds (Linux, Python 3.12, gitleaks over the history)
+- [x] CI (D-88): first run on PR #6 (2026-12-07): pip-audit found python-dotenv 1.0.1 and pytest 8.3.4; pins raised (D-89); then tests, UI, lint, security all green
+- [x] Pinned packages installed in `poc/.venv` (2026-12-07, user OK): every pin exact except playwright (1.49.1 does not build on Python 3.15 here; the venv uses the system 1.65.2; CI and Docker run 1.49.1 on 3.12)
+- [ ] **User:** Vercel check fails on PR #6: the Vercel project is linked to this repo with no Root Directory (set it to `poc/dashboard/web` or unlink the repo)
 - [x] Code review of PRs #2-#5 incl. `feat/dashboard-run-panel` (5 passes, 2026-12-05); fixes still on the tip done (D-83)
 - [ ] **User:** merge the stack: retarget #3 to `main` (its base `feat/dashboard-run-panel` has no PR), then #2, #3, #4, #5 with *Create a merge commit* (not squash), then the stabilize branch
-- [ ] Review leftovers (2026-12-05): ads gating in decide() can hide NO_START while `ad_playing` is unverified on aha; a second worker aborts the first worker's running jobs (`lost()` at start); first request per thread fails after a Postgres restart (stale connection); PRD still says SQLite (D-52, rule 16); player_api hard-codes `video` and the hover point (rule 11); new PLAY_WAIT_S without a test_decide case; read_tracks says PASS on empty dash.js lists
+- [ ] Review leftovers (2026-12-05): ads gating in decide() can hide NO_START while `ad_playing` is unverified on aha; first request per thread fails after a Postgres restart (stale connection); PRD still says SQLite (D-52, rule 16); player_api hard-codes `video` and the hover point (rule 11); new PLAY_WAIT_S without a test_decide case; read_tracks says PASS on empty dash.js lists
 - [ ] Docker (review 2026-12-05): image lacks runmonitor.py / flow.py / worker.py / app_map.yaml, so monitor runs fail in Docker; flow clip crop falls back to offset 0 under Chrome's 85-px bar; an ffmpeg recording can outlive a crashed item
 - [ ] Dashboard audit 2026-12-04 ([docs/dashboard-audit-2026-12-04.md](docs/dashboard-audit-2026-12-04.md)), fixes waiting for OK:
   - [x] High: Active Runs shows Check live TV / Sweep next N (both aha) on every project, Test streams included (#37): bound to the project in UI, API, worker and runner (D-77)
@@ -22,7 +24,7 @@
 - [x] D-78 in Docker: no window or playing sound carried into the next item (mute_audio after an audible item still AUDIO_SILENT; Chrome's leftover audio stream is corked), restarts on count and on a left-open window (2026-12-04)
 - [x] D-78: long run in Docker, 45 items on 3 Chromes: memory 802 → 843 MB per 20 items, item time flat, so 20 stays (2026-12-04)
 - [x] Docker image builds and judges the picture (D-80): all 25 fault rows CAUGHT incl. mute_audio
-- [x] Docker: a single 1 s start-up stall trips the 5 % stall ratio on short windows (subs lab 8 s, Widevine starting at 13 s): 3 clean lab rows BUFFERING over 2 runs. Look at the ratio on short windows with `tune-detector` (rule 11). Same cause: Widevine in Docker starts at 13-19 s (page 6 s to open), once over the 15 s NO_START limit. Stall part fixed: start-up stalls judged apart (D-85); the Widevine start time in Docker is still open
+- [x] Docker: a single 1 s start-up stall trips the 5 % stall ratio on short windows (subs lab 8 s, Widevine starting at 13 s): 3 clean lab rows BUFFERING over 2 runs. Look at the ratio on short windows with `tune-detector` (rule 11). Same cause: Widevine in Docker starts at 13-19 s (page 6 s to open), once over the 15 s NO_START limit. Stall part fixed: start-up stalls judged apart (D-85); Widevine start time measured apart (D-89): Docker 5.5-6.6 s, DRM ~1 s, player ~4-5 s; the 13-19 s did not come back
 - [ ] Docker (review 2026-12-04, low): the whole-page crop fallback (page already gone) ignores Chrome's 85-px bar; title / search / flow items still start a Playwright driver per item inside a shared-Chrome run (speed only)
 - [ ] Docker image has check.py, sweep.py, inject.py only: add worker.py, runmonitor.py, flow.py (and the dashboard) when the VM runs the queue
 - [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
@@ -34,7 +36,7 @@
   - [x] High: resuming aha needs only one POST, with no approval step: fixed, typed id + reason (D-74)
   - [x] Medium: monitor alert settings "after N failures" / "recovery" are saved but never used: obeyed (D-79)
   - [x] Medium: flow items never alert: own count per project / environment / flow / target (D-87)
-  - [ ] Medium: check alert counts are per target, shared by the monitors that check it
+  - [x] Medium: check alert counts are per target, shared by the monitors that check it: per project / environment / monitor / test / target (D-89)
   - [x] Medium: body-less POSTs (kill-switch resume, Run now, Abort) can be fired by any web page open in the same browser (no Origin check): header + Origin + roles per project (D-84)
   - [x] Medium: scheduler does not tick while a job plays: interval slots drift (seen: 1.6 min); Live TV waits behind VOD: own scheduler thread, planned grid, planned / queued times (D-86)
   - [ ] Low: worker crashes if taskkill leaves the tree up >15 s (TimeoutExpired not caught); a DB error at job end leaves the job "running" until restart

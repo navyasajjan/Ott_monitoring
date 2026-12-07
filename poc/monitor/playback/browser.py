@@ -36,7 +36,7 @@ SCREEN_W, SCREEN_H = 1280, 1024  # Docker's Xvfb screen (entrypoint.sh): the pag
 
 HARNESS_URL = "https://monitor.local/player.html"  # https: Chrome only exposes DRM (EME) on secure pages
 
-SEGMENT_URL = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v)(\?|$)", re.I)  # media segments (stall notes, faults)
+SEGMENT_URL = re.compile(r"\.(ts|m4s|mp4|aac|m4a|m4v|webm)(\?|$)", re.I)  # media segments (stall notes, faults)
 
 # requests to known ad servers / ad files: logged so a look can learn how an app serves ads (checks/ads.py)
 AD_URL = re.compile(r"doubleclick|imasdk|googlesyndication|googleads|pubads|adservice|/vast|/vmap|\bads?[./_-]", re.I)
@@ -70,6 +70,24 @@ p.attach(v).then(() => p.load(cfg.url))
   .then(() => { window.__drm = p.keySystem() || 'none'; v.play().catch(() => {}); })
   .catch(e => { window.__fatal = 'SHAKA_' + (e.code || e); });
 </script></body></html>"""
+
+# Start-up timeline (D-89): when the page asked for DRM, when the CDM (Chrome's DRM module) was ready, when the licence
+# challenge was made and when the keys were loaded. Wall-clock seconds; turned into seconds since t0 after the watch.
+EME_JS = """(() => {
+  const T = window.__eme = {}, now = () => Date.now() / 1000;
+  const ask = navigator.requestMediaKeySystemAccess && navigator.requestMediaKeySystemAccess.bind(navigator);
+  if (ask) navigator.requestMediaKeySystemAccess = (...a) => {
+    T.asked ??= now(); return ask(...a).then(x => { T.cdm_ready ??= now(); return x; }); };
+  const A = window.MediaKeySystemAccess && MediaKeySystemAccess.prototype;
+  if (A) { const mk = A.createMediaKeys;  // players that ask through mediaCapabilities still start the CDM here
+    A.createMediaKeys = function (...a) { T.asked ??= now(); return mk.apply(this, a).then(x => { T.cdm_ready ??= now(); return x; }); }; }
+  const S = window.MediaKeySession && MediaKeySession.prototype;
+  if (S) {
+    const gen = S.generateRequest, upd = S.update;
+    S.generateRequest = function (...a) { T.challenge ??= now(); return gen.apply(this, a); };
+    S.update = function (...a) { T.licence_given ??= now(); return upd.apply(this, a).then(x => { T.keys_loaded ??= now(); return x; }); };
+  }
+})();"""
 
 SAMPLE_JS = """(adSel) => {
   // an ad is on screen while any app_map ad_playing element is visible (checks/ads.py)
@@ -186,6 +204,8 @@ class Play:
     want: set[str] | None = None  # result codes of the selected tests; None = all (D-62)
     step_id: str = ""  # set by the engine before each step
     search: dict[str, Any] = field(default_factory=dict)  # how a search monitor found the title (D-76)
+    timeline: dict[str, float] = field(default_factory=dict)  # start-up: page, DRM and licence times since t0 (D-89)
+    wall0: float = 0.0  # time.time() at t0, to place the page's own clock readings
 
     async def on_step_failed(self, sid: str) -> list[str] | None:
         """Flows only: a screenshot of the moment a step failed (ui.md §4: evidence)."""
@@ -306,6 +326,23 @@ async def reuse() -> AsyncIterator[None]:
         await chrome.stop()
 
 
+def startup_split(tl: dict[str, float], first_frame: float | None) -> dict[str, Any]:
+    """The start-up timeline cut into its parts (D-89), so a slow first frame can be blamed on the right one:
+    page = opening the page; drm = from asking for DRM to keys loaded (CDM start + licence); licence = from the
+    challenge to the answer handed to the CDM (the app's licence request, timed by the browser's own DRM calls, so no
+    other POST is mistaken for it); player = from keys loaded (or page, without DRM) to the first frame. Seconds."""
+    out: dict[str, Any] = {**tl, "first_frame_s": first_frame}
+    keys = tl.get("keys_loaded_s")
+    if keys is not None and tl.get("asked_s") is not None:
+        out["drm_s"] = round(keys - tl["asked_s"], 2)
+    if tl.get("licence_given_s") is not None and tl.get("challenge_s") is not None:
+        out["licence_s"] = round(tl["licence_given_s"] - tl["challenge_s"], 2)
+    base = keys if keys is not None else tl.get("page_s")
+    if first_frame is not None and base is not None:
+        out["player_s"] = round(first_frame - base, 2)
+    return out
+
+
 async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None, out: Path,
                  say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]],
                  flow: list[dict[str, Any]] | None = None, want: set[str] | None = None) -> Verdict:
@@ -323,6 +360,7 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
             record_video_dir=None if p.capture else str(out / "pwvideo"),
             record_video_size={"width": VIEW_W, "height": VIEW_H},
         )
+        await ctx.add_init_script(EME_JS)
         page = p.page = await ctx.new_page()
     except BaseException:
         if shared:
@@ -330,7 +368,7 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
         else:
             await browser.close()
         raise
-    p.t0 = time.monotonic()
+    p.t0, p.wall0 = time.monotonic(), time.time()
     if target.get("search") and flow is None:
         from monitor import search  # registers find_content
 
@@ -418,9 +456,11 @@ async def open_app(p: Play, params: dict[str, Any]) -> None:
         await page.route(HARNESS_URL, lambda r: r.fulfill(content_type="text/html", body=html))
         say(f"open local test player for {target['url']}")
         await page.goto(HARNESS_URL)
+        p.timeline["page_s"] = round(time.monotonic() - p.t0, 2)
     else:
         say(f"open {target['url']}" + (" (saved login)" if needs_login(target) else ""))
         await page.goto(target["url"], wait_until="domcontentloaded")
+        p.timeline["page_s"] = round(time.monotonic() - p.t0, 2)
         say("page loaded")
 
 
@@ -487,6 +527,9 @@ async def watch_playback(p: Play, params: dict[str, Any]) -> dict[str, str] | No
                 await p.fault(page, "playing")
         await asyncio.sleep(max(0.0, 1 - (time.monotonic() - p.t0 - s["ts"])))  # sampling interval
 
+    with contextlib.suppress(Exception):  # timeline only: a failed read never breaks the check
+        eme = await page.evaluate("window.__eme || {}")
+        p.timeline.update({f"{k}_s": round(t - p.wall0, 2) for k, t in eme.items() if isinstance(t, (int, float))})
     if ad := ads.ads_result(samples, bool(target.get("ad_free"))):
         p.shadow.append(ad)
     if (fail_on := params.get("fail_on")) is not None:  # flows: judge what the samples show now
@@ -619,6 +662,11 @@ async def _judge(p: Play) -> Verdict:
         v.stats["ad_requests"] = p.ad_reqs
     if drm := next((s["drm"] for s in reversed(samples) if s.get("drm")), None):
         v.stats["drm"] = drm  # e.g. com.widevine.alpha: proof the licence path ran
+    if p.timeline:
+        seg = p.segs[0] if p.segs else {}
+        v.stats["startup"] = startup_split({**p.timeline, **({"first_segment_sent_s": seg["start"]} if seg else {}),
+                                            **({"first_segment_done_s": seg["end"]} if seg.get("end") is not None else {})},
+                                           v.stats.get("start_s"))
     if p.shadow:
         v.stats["checks"] = p.shadow
     v.stats["steps"] = p.steps

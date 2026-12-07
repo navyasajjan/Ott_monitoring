@@ -246,11 +246,11 @@ def test_session_expired_alerts_the_account_and_skips_channels(monkeypatch: pyte
 
     monkeypatch.setattr(config, "load_targets", lambda: [{"name": "ch1"}, {"name": "ch2"}])
     monkeypatch.setattr(browser, "check_target", fake_target)
-    monkeypatch.setattr(state, "update_state", lambda name, *a: recorded.append(name))
+    monkeypatch.setattr(state, "update_state", lambda name, *a, **k: recorded.append(name))
     monkeypatch.setattr(playwright.async_api, "async_playwright", fake_pw)
     asyncio.run(runner.main(None, alert=False))
     assert checked == ["ch1"]          # ch2 skipped: no false channel alerts
-    assert recorded == ["account"]     # one account incident, the channel is not marked down
+    assert recorded == ["account:ch1/default"]  # one account incident, the channel is not marked down
 
 
 def test_no_audio_needs_enough_window_to_judge() -> None:
@@ -463,3 +463,13 @@ def test_a_stall_with_no_request_in_flight_names_no_later_segment() -> None:
     later = {"file": "seg9.ts", "start": 6.5, "end": 6.8, "bytes": 1}
     n = stall_notes(s, [later])
     assert n and n[0]["segment"] is None and "no segment request in flight" in n[0]["cause"]
+
+
+def test_startup_split_blames_the_slow_part() -> None:
+    """D-89: a slow first frame is cut into page, DRM (CDM + licence + keys), licence round trip and player."""
+    from monitor.playback.browser import startup_split
+    tl = {"page_s": 0.3, "asked_s": 0.6, "challenge_s": 0.9, "licence_given_s": 1.4, "keys_loaded_s": 8.4}
+    s = startup_split(tl, 13.5)
+    assert (s["drm_s"], s["licence_s"], s["player_s"], s["first_frame_s"]) == (7.8, 0.5, 5.1, 13.5)
+    assert startup_split({"page_s": 0.4}, 2.4)["player_s"] == 2.0 and "drm_s" not in startup_split({"page_s": 0.4}, 2.4)
+    assert "player_s" not in startup_split({"page_s": 0.4}, None)  # never started: no player time to blame

@@ -29,9 +29,23 @@ def test_a_run_that_may_not_alert_never_moves_the_count(st: list[str]) -> None:
     assert len(st) == 1 and "DOWN `ch`" in st[0]
 
 
-def test_an_expired_login_counts_for_the_account_not_the_title() -> None:
-    assert runmonitor.alert_key("title-7", Verdict(False, ["SESSION_EXPIRED"])) == "account"
-    assert runmonitor.alert_key("title-7", Verdict(False, ["NO_START"])) == "title-7"
+def test_an_expired_login_counts_for_the_account_not_the_title(monkeypatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(runmonitor.state, "update_state", lambda key, *a, **k: seen.append(key))
+    d = {"project": "aha", "environment": {"name": "staging"}}
+    runmonitor.count(d, "title:x/7", Verdict(False, ["SESSION_EXPIRED"]), Path("."), "T")
+    runmonitor.count(d, "title:x/7", Verdict(False, ["NO_START"]), Path("."), "T")
+    assert seen == ["account:aha/staging", "title:x/7"]
+    runmonitor.count(d, "title:x/7", Verdict(True), Path("."), "T")  # a real pass also clears the login incident
+    assert seen[2:] == ["title:x/7", "account:aha/staging"]
+
+
+def test_old_counts_carry_over_and_messages_name_the_target(st: list[str]) -> None:
+    """D-89: a target DOWN under its pre-D-89 key still gets its RESOLVED; the message names it, not the key."""
+    config.STATE_FILE.write_text(json.dumps({"chan": {"fails": 2, "down": True}}))
+    state.update_state("check:aha/staging/m1/chan/all", Verdict(True), Path("."), True, label="chan", legacy="chan")
+    assert st == [":white_check_mark: RESOLVED `chan` is playing again"]
+    assert "chan" not in json.loads(config.STATE_FILE.read_text())
 
 
 def test_a_check_item_with_an_expired_login_blocks_the_items_after_it(tmp_path: Path) -> None:
@@ -75,3 +89,24 @@ def test_pausing_a_monitor_never_aborts_a_run_the_worker_already_took(pg: None, 
     monitors.set_state(mid, "paused")
     assert jobqueue.get(monitors.run(taken)["job_id"])["cancel"] is False
     assert monitors.run(taken)["state"] == "queued" and monitors.run(waiting)["state"] == "cancelled"
+
+
+def test_check_counts_are_kept_apart_by_project_environment_monitor_test_and_target(monkeypatch) -> None:
+    """D-89: two monitors (or projects, environments, test sets) checking one target never share a DOWN count."""
+    import asyncio
+
+    from monitor import runner
+    keys: list[str] = []
+
+    async def fake_main(*a):
+        keys.append(a[-1]({"name": "chan"})[0])
+        return 0
+    monkeypatch.setattr(runmonitor.config, "load_targets", lambda *a, **k: [{"name": "chan", "live": False}])
+    monkeypatch.setattr(runmonitor, "where", lambda *a: None)
+    monkeypatch.setattr(runner, "main", fake_main)
+    base = {"project": "aha", "monitor": 1, "environment": {"name": "staging"}}
+    for d, tests in ((base, ["black-screen"]), ({**base, "monitor": 2}, ["black-screen"]), ({**base, "project": "x"}, ["black-screen"]),
+                     ({**base, "environment": {"name": "prod"}}, ["black-screen"]), (base, ["black-screen", "buffering"])):
+        asyncio.run(runmonitor.run_item({"kind": "check", "target": "chan", "tests": tests}, d, None))
+    assert keys[0] == "check:aha/staging/m1/chan/black-screen" and len(set(keys)) == 5
+    assert runner.cron_keys({"name": "chan", "project": "aha", "env": "staging"}) == ("check:aha/staging/cron/chan", "account:aha/staging")

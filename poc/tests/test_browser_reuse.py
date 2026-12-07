@@ -20,6 +20,9 @@ class FakeCtx:
     def __init__(self, b: FakeBrowser, kw: dict[str, Any]) -> None:
         self.b, self.kw = b, kw
 
+    async def add_init_script(self, script: str) -> None:  # the DRM start-up timeline (D-89)
+        self.init = script
+
     async def new_page(self) -> Any:
         page = type("Page", (), {"on": lambda *a: None})()
         return page

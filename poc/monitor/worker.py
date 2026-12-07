@@ -15,9 +15,10 @@ import sys
 import time
 from typing import Any
 
+import psycopg
 from psycopg import Error as DbError
 
-from monitor import config, flowstore, jobqueue, monitors, pause, procs, scheduler, state, sweep
+from monitor import config, db, flowstore, jobqueue, monitors, pause, procs, scheduler, state, sweep
 from monitor.detection.media import linux_capture
 
 POLL_S = 2  # how often an idle worker looks for a new job
@@ -145,7 +146,7 @@ def run_next() -> bool:
 def _run(job: dict[str, Any]) -> bool:
     proj = job_project(job)
     if proj and pause.is_paused(proj):  # paused (or pause state unknown) since it was queued: never run it (D-68)
-        jobqueue.finish(job["id"], "cancelled", note=f"project {proj} is paused")
+        jobqueue.finish(job["id"], "cancelled", note=f"project {proj} is paused or not active")
         return True
     try:
         cmds = command(job["kind"], job["args"])
@@ -189,8 +190,38 @@ def _run(job: dict[str, Any]) -> bool:
     return True
 
 
+WORKER_LOCK = 8689  # Postgres advisory lock id: held for the worker's whole life (D-89)
+
+
+def only_worker() -> Any:
+    """The one worker: a session lock on its own connection, released when the process ends (crash included). None if
+    another worker holds it: a second worker would end the first's running jobs as 'orphans' (main below) and play a
+    second stream at once (Safety 4). Keep the returned connection open."""
+    con = psycopg.connect(db.url(), autocommit=True, connect_timeout=3)
+    if con.execute("SELECT pg_try_advisory_lock(%s)", (WORKER_LOCK,)).fetchone()[0]:
+        return con
+    con.close()
+    return None
+
+
+def keep_only_worker(hold: Any) -> Any:
+    """The lock dies with its connection (Postgres restart): take it again, or stop if another worker got it first.
+    Asked between jobs. Raises DbError while the database is down (the loop waits and asks again)."""
+    with contextlib.suppress(DbError):
+        hold.execute("SELECT 1")
+        return hold
+    with contextlib.suppress(Exception):
+        hold.close()
+    if (again := only_worker()) is None:
+        sys.exit("another worker took over while the database was away: this one stops (Safety 4)")
+    return again
+
+
 def main() -> None:
     config.RUNS.mkdir(exist_ok=True)
+    hold = only_worker()  # kept open: the lock lives as long as this connection
+    if hold is None:
+        sys.exit("another worker is already running: this one stops (one job at a time, Safety 4)")
     cut = [j["id"] for j in jobqueue.recent(200) if j["state"] == "running"]
     if k := end_orphans(cut):
         print(f"{k} runner(s) left over from the last worker stop were ended (their own Chrome only)", flush=True)
@@ -201,6 +232,7 @@ def main() -> None:
     print("worker ready: one job at a time", flush=True)
     while True:
         try:
+            hold = keep_only_worker(hold)
             jobqueue.beat()
             monitors.settle()  # no run stays Running or Waiting after its job ended (crash, stop, cancel)
             if not run_next():

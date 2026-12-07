@@ -105,11 +105,23 @@ def where(target: dict[str, Any] | None, d: dict[str, Any]) -> str | None:
     return None
 
 
+def _env(d: dict[str, Any]) -> str:
+    return (d.get("environment") or {}).get("name") or "default"
+
+
+def scope(d: dict[str, Any]) -> str:
+    """Where a failure count lives (D-89): project / environment / monitor. Two projects, environments or monitors
+    checking the same target never share a count, so one cannot hide or trigger the other's DOWN alert."""
+    return f"{d.get('project') or '-'}/{_env(d)}/m{d.get('monitor') or '-'}"
+
+
+def tests_of(it: dict[str, Any]) -> str:
+    return "+".join(sorted(it.get("tests") or [])) or "all"
+
+
 def flow_key(d: dict[str, Any], fid: int, target: str) -> str:
-    """A flow's own failure count (D-87): per project, environment, flow and target, never shared with a check of the
-    same target or with the same flow in another environment."""
-    env = (d.get("environment") or {}).get("name") or "default"
-    return f"flow:{d.get('project') or '-'}/{env}/{fid}/{target}"
+    """A flow's own failure count (D-87, D-89): per project, environment, monitor, flow and target."""
+    return f"flow:{scope(d)}/{fid}/{target}"
 
 
 def flow_alert(d: dict[str, Any], fid: int, target: str, r: dict[str, Any]) -> None:
@@ -124,12 +136,23 @@ def flow_alert(d: dict[str, Any], fid: int, target: str, r: dict[str, Any]) -> N
     else:
         v = Verdict(True)
     out = config.RUNS / fr["run_id"] if fr and fr.get("run_id") else config.RUNS
-    state.update_state(alert_key(flow_key(d, fid, target), v), v, out, *alert_rules(d))
+    count(d, flow_key(d, fid, target), v, out, f"flow {r['name']} on {target}")
 
 
-def alert_key(name: str, v: Any) -> str:
-    """An expired login is one account incident (BR-003), never a failure of the title or channel."""
-    return "account" if "SESSION_EXPIRED" in v.reasons else name
+def account_key(d: dict[str, Any]) -> str:
+    return f"account:{d.get('project') or '-'}/{_env(d)}"
+
+
+def count(d: dict[str, Any], key: str, v: Any, out: Path, label: str, legacy: str | None = None) -> None:
+    """Count one item's result under its own key (D-89). An expired login is one incident of the project's account in
+    that environment (BR-003), never a failure of the title or channel; a real pass also resolves that incident."""
+    acc, who = account_key(d), f"login for {d.get('project') or '-'}"
+    if "SESSION_EXPIRED" in v.reasons:
+        state.update_state(acc, v, out, *alert_rules(d), label=who, legacy="account")
+        return
+    state.update_state(key, v, out, *alert_rules(d), label=label, legacy=legacy)
+    if v.ok:
+        state.update_state(acc, v, out, *alert_rules(d), label=who, legacy="account")
 
 
 def alert_rules(d: dict[str, Any]) -> tuple[bool, int, bool]:
@@ -173,7 +196,7 @@ async def run_title(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
     result, reason = sweep.classify(v, notice)
     if out:
         sweep.tidy(out, result)
-        state.update_state(alert_key(f"title-{row['id']}", v), v, out, *alert_rules(d))
+        count(d, f"title:{scope(d)}/{row['id']}/{tests_of(it)}", v, out, row["title"], legacy=f"title-{row['id']}")
     res: dict[str, Any] = {}
     if out and (out / "result.json").exists():
         res = json.loads((out / "result.json").read_text(encoding="utf-8"))
@@ -219,7 +242,7 @@ async def run_search(it: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
     stage = next((r for r in v.reasons if r in search.STAGES), None)
     if out:
         sweep.tidy(out, "PASS" if v.ok else "FAIL")
-        state.update_state(alert_key(target["name"], v), v, out, *alert_rules(d))
+        count(d, f"search:{scope(d)}/{target['name']}/{tests_of(it)}", v, out, name, legacy=target["name"])
     row = {"title": name, "run_id": out.name if out else None, "reasons": v.reasons, "found": found.get("picked"),
            "method": found.get("method"), "login_expired": "SESSION_EXPIRED" in v.reasons}
     if stage:
@@ -250,7 +273,8 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None) ->
                     "tests": registry.results_for(it.get("tests") or [], set(), live)}
         rows: list[dict[str, Any]] = []
         slack, after, recovery = alert_rules(d)
-        await runner.main([it["target"]], slack, want, d.get("window_s"), rows, session_of(d), after, recovery)
+        keys = lambda t: (f"check:{scope(d)}/{t['name']}/{tests_of(it)}", account_key(d))  # noqa: E731
+        await runner.main([it["target"]], slack, want, d.get("window_s"), rows, session_of(d), after, recovery, keys)
         return check_result(it["tests"], rows[0] if rows else None, live)
     if it["kind"] == "flow":
         pub = flowstore.published(int(it["flow"]))
@@ -305,7 +329,7 @@ async def run(rid: int) -> bool:
         monitors.update_run(rid, state="cancelled", ended_at=monitors._now(),
                             results={"items": [], "note": f"project {r['project']} is paused"})
         return True
-    d = {**r["definition"], "project": r["project"]}
+    d = {**r["definition"], "project": r["project"], "monitor": r["monitor_id"]}
     out: list[dict[str, Any]] = [{"n": n, "kind": it["kind"], "item": it, "state": "QUEUED"} for n, it in enumerate(d["items"], 1)]
     monitors.update_run(rid, state="running", started_at=monitors._now(), results={"items": out})
     print(f"monitor run {rid}: {r['name']} ({len(out)} items, group {d.get('group')})", flush=True)

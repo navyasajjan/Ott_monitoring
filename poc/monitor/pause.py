@@ -14,13 +14,14 @@ from monitor import db
 
 
 def paused_projects() -> set[str] | None:
-    """Ids of paused projects; None if the database is configured but not reachable."""
+    """Ids of projects that may not run: paused, or not active (no platform OK yet, Safety 3; D-89: a sweep or
+    Check live TV only asked about pause). None if the database is configured but not reachable."""
     try:
         db.url()
     except OperationalError:  # no database configured: no project pause (kill switch only)
         return set()
     try:
-        return {r["id"] for r in db.connect().execute("SELECT id FROM projects WHERE paused").fetchall()}
+        return {r["id"] for r in db.connect().execute("SELECT id FROM projects WHERE paused OR state <> 'active'").fetchall()}
     except DbError:
         return None
 

@@ -67,7 +67,7 @@ async def main(ids: list[int]) -> int:
             fr = flowstore.run(rid)
             f = flowstore.get(fr["flow_id"]) if fr else None
             if f and pause.is_paused(f["project"]):
-                print(f"flow run {rid}: project {f['project']} is paused (D-68): not run")
+                print(f"flow run {rid}: project {f['project']} is paused or not active (D-68, D-89): not run")
                 flowstore.finish_run(rid, "cancelled", None, ["PROJECT_PAUSED"], [], [])
                 continue
             failed += not await run_one(pw, rid)

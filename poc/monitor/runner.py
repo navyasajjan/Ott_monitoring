@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from monitor import config, pause, state
 from monitor.checks import account
@@ -12,8 +12,15 @@ from monitor.evidence import scrub
 from monitor.playback import browser
 
 
+def cron_keys(t: dict[str, Any]) -> tuple[str, str]:
+    """check.py / cron (no monitor): the target's count and its account's, apart from every monitor's (D-89)."""
+    p, env = config.project_of(t), t.get("env") or "default"
+    return f"check:{p}/{env}/cron/{t['name']}", f"account:{p}/{env}"
+
+
 async def main(names: list[str] | None, alert: bool, want: set[str] | None = None, window_s: int | None = None,
-               results: list[dict[str, Any]] | None = None, session: str | None = None, after: int = 2, recovery: bool = True) -> int:
+               results: list[dict[str, Any]] | None = None, session: str | None = None, after: int = 2, recovery: bool = True,
+               keys: Callable[[dict[str, Any]], tuple[str, str]] | None = None) -> int:
     """Check targets one by one. Returns the number of failing targets. A monitor (D-62) passes the result codes
     of its selected tests (`want`), its playback length and a list that receives one row per checked target."""
     from playwright.async_api import async_playwright
@@ -21,7 +28,7 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
     targets = [t for t in config.load_targets() if not names or t["name"] in names]
     paused = pause.paused_projects()
     if held := [t["name"] for t in targets if pause.is_paused(config.project_of(t), paused, ask=False)]:
-        print(f"skipped, project paused (D-68): {', '.join(held)}" if paused is not None
+        print(f"skipped, project paused or not active (D-68, D-89): {', '.join(held)}" if paused is not None
               else f"skipped, pause state unknown (database not reachable): {', '.join(held)}")
         targets = [t for t in targets if t["name"] not in held]
     failed = 0
@@ -47,10 +54,16 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
                 print("  login expired: skipping channel checks (re-run --login)")
                 if life := account.record_expiry(state_path(t), config.RUNS / "session_lifetimes.jsonl"):
                     print(f"  session lifetime: {life['status']} {life['reason']}")  # TC-A3, shadow
-                state.update_state("account", v, out, alert, after, recovery)
+                acc = (keys or cron_keys)(t)[1]
+                state.update_state(acc, v, out, alert, after, recovery, label=f"login for {config.project_of(t)}",
+                                   legacy="account")
                 failed += 1
                 break
-            state.update_state(t["name"], v, out, alert, after, recovery)
+            key, acc = (keys or cron_keys)(t)
+            state.update_state(key, v, out, alert, after, recovery, label=t["name"], legacy=t["name"])
+            if v.ok:  # a real pass proves the login works: its incident resolves and can alert again
+                state.update_state(acc, v, out, alert, after, recovery, label=f"login for {config.project_of(t)}",
+                                   legacy="account")
             failed += not v.ok
             if t.get("control") and not v.ok:
                 print("  control stream failing: monitor problem, skipping channel checks")

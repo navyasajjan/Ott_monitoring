@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import psycopg
 from psycopg.types.json import Jsonb
 
 from monitor import config, db, flowstore, jobqueue
@@ -253,29 +254,41 @@ def _tick(con: Any, now: datetime) -> list[int]:
     for m in con.execute("SELECT m.*, p.min_interval_min AS floor FROM monitors m JOIN projects p ON p.id = m.project "
                          "WHERE m.state='running' AND m.mode IN ('scheduled', 'continuous') AND NOT m.archived "
                          "AND p.state='active' AND NOT p.paused ORDER BY m.id").fetchall():
-        busy = open_groups(m["id"])  # a group with a run waiting or running is never queued again (no overlap)
-        cal, s = calendar(m), schedule_of(m)
-        for grp in GROUPS:
-            every = interval_min(m, grp, m["floor"])
-            items = [i for i in m["items"] if i["kind"] != "sweep" and group(i, targets) == grp]
-            col = f"next_{grp}_at"
-            planned = m[col]
-            if not items or (planned and planned > now):
-                continue
-            if (cal and planned is None) or (not cal and every is None):  # no clock slot left / group not scheduled
-                continue
-            if grp in busy:  # its last run still waits or plays: this slot waits for it, then runs once (late)
-                continue
-            planned = planned or now  # an interval group that never ran: its first slot is now
-            nxt = following(s, planned, now, m["floor"]) if cal else _next_interval(planned, now, every)  # type: ignore[arg-type]
-            try:
-                made.append(enqueue(m, items, f"schedule:{m['id']}", grp, planned_at=planned))
-            except jobqueue.Refused as e:  # queue full: try again at the next slot, never pile up
-                print(f"monitor {m['id']} {grp}: not queued ({e})", flush=True)
-            con.execute(f"UPDATE monitors SET {col}=%s WHERE id=%s", (nxt, m["id"]))
-        if cal and s["type"] == "once":  # a one-time schedule that has queued all its groups ends by itself
-            con.execute("UPDATE monitors SET state='stopped', updated_at=%s WHERE id=%s "
-                        "AND next_live_at IS NULL AND next_vod_at IS NULL", (_now(), m["id"]))
+        try:
+            with con.transaction():  # a savepoint: a bad monitor rolls back only its own slots (D-89)
+                made += _tick_one(con, m, now, targets)
+        except psycopg.OperationalError:
+            raise  # the database itself is gone: the whole tick waits for it
+        except Exception as e:  # one bad row (schedule, item, duplicate slot) never stops the other monitors
+            print(f"scheduler: monitor {m['id']} skipped this tick: {type(e).__name__}: {e}", flush=True)
+    return made
+
+
+def _tick_one(con: Any, m: dict[str, Any], now: datetime, targets: dict[str, Any]) -> list[int]:
+    made: list[int] = []
+    busy = open_groups(m["id"])  # a group with a run waiting or running is never queued again (no overlap)
+    cal, s = calendar(m), schedule_of(m)
+    for grp in GROUPS:
+        every = interval_min(m, grp, m["floor"])
+        items = [i for i in m["items"] if i["kind"] != "sweep" and group(i, targets) == grp]
+        col = f"next_{grp}_at"
+        planned = m[col]
+        if not items or (planned and planned > now):
+            continue
+        if (cal and planned is None) or (not cal and every is None):  # no clock slot left / group not scheduled
+            continue
+        if grp in busy:  # its last run still waits or plays: this slot waits for it, then runs once (late)
+            continue
+        planned = planned or now  # an interval group that never ran: its first slot is now
+        nxt = following(s, planned, now, m["floor"]) if cal else _next_interval(planned, now, every)  # type: ignore[arg-type]
+        try:
+            made.append(enqueue(m, items, f"schedule:{m['id']}", grp, planned_at=planned))
+        except jobqueue.Refused as e:  # queue full: try again at the next slot, never pile up
+            print(f"monitor {m['id']} {grp}: not queued ({e})", flush=True)
+        con.execute(f"UPDATE monitors SET {col}=%s WHERE id=%s", (nxt, m["id"]))
+    if cal and s["type"] == "once":  # a one-time schedule that has queued all its groups ends by itself
+        con.execute("UPDATE monitors SET state='stopped', updated_at=%s WHERE id=%s "
+                    "AND next_live_at IS NULL AND next_vod_at IS NULL", (_now(), m["id"]))
     return made
 
 

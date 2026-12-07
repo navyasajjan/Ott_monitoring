@@ -64,6 +64,7 @@ export function RunDetailPage({ id, ov, toast, reload }: { id: string; ov: Overv
           <ResultBadge r={run.result} extra={na ? undefined : run.reasons.map((r) => r.split(":")[0]).join(", ") || undefined} />
           <h2 style={{ marginTop: 6 }}>{run.ok ? "Played fine" : na ? "Not released yet: nothing to play" : run.lines[0]}</h2>
           {!na && run.summary !== (run.ok ? "Played fine" : run.lines[0]) && <p>{run.summary}</p>}
+          {run.rejudge && <p className="small muted">Under rule {run.rejudge.rule} this run would be {run.rejudge.new.ok ? "PASS" : run.rejudge.new.reasons.join(", ")}. The result above is what the monitor recorded at the time.</p>}
         </div>
         <div className="actions" style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
           {inc ? <span className="small muted">{inc.open ? "Part of an open incident" : "Part of a resolved incident"} ({inc.runs.length} failed runs)</span>

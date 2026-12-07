@@ -19,6 +19,8 @@ export interface Run {
   duration_s: number | null;
   files: string[];
   label: string | null;
+  /** Run detail only: the reading under a later rule (rejudge.py); result and reasons stay as recorded. */
+  rejudge?: { rule: string; at: string; new: { ok: boolean; reasons: string[] } } | null;
 }
 
 export type SweepResult = "PASS" | "FAIL" | "NOT_AVAILABLE" | "ERROR";

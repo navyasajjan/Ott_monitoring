@@ -132,3 +132,57 @@ def test_resume_needs_the_typed_project_id_and_a_reason(client: TestClient) -> N
     assert client.post("/api/projects/test-streams/pause", json={"paused": True}).json()["paused"] is True
     assert client.post("/api/projects/test-streams/pause",
                        json={"paused": False, "confirm": " test-streams ", "reason": "back on"}).json()["paused"] is False
+
+
+def test_a_project_without_its_platform_ok_runs_nothing_on_any_path(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-89: 'not active' (no written platform OK, Safety 3) holds like a pause on every path: API, worker, monitor
+    runner, terminal check, scheduler. Before, Check live TV and the sweep only asked about pause."""
+    db.connect().execute("UPDATE projects SET paused=false, state='blocked' WHERE id='aha'")
+    assert pause.is_paused("aha") and not pause.is_paused("test-streams")
+    assert client.post("/api/run/start", json={"kind": "live", "project": "aha"}).status_code == 409
+    assert client.post("/api/run/start", json={"kind": "sweep", "limit": 5, "project": "aha"}).status_code == 409
+    jid = jobqueue.add("sweep", {"project": "aha", "limit": 5}, "queued before the OK was withdrawn")
+    assert worker.run_next() and jobqueue.get(jid)["state"] == "cancelled"
+    seen: list[str] = []
+
+    async def fake(pw, t, want):  # noqa: ANN001
+        seen.append(t["name"])
+        return Verdict(True, []), config.RUNS
+    monkeypatch.setattr(runner.browser, "check_target", fake)
+    asyncio.run(runner.main(None, False))
+    assert seen == ["test"]
+    aha = mon("aha", "chan")
+    assert monitors.tick(datetime(2026, 12, 2, 12, tzinfo=timezone.utc)) == []
+    with pytest.raises(jobqueue.Refused):
+        monitors.run_now(aha, "me")
+
+
+def test_one_bad_monitor_never_stops_the_others_schedule(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    bad, good = mon("test-streams", "test"), mon("test-streams", "test")
+    real = monitors.calendar
+    monkeypatch.setattr(monitors, "calendar", lambda m: (_ for _ in ()).throw(ValueError("broken schedule")) if m["id"] == bad else real(m))
+    made = monitors.tick(datetime(2026, 12, 2, 12, tzinfo=timezone.utc))
+    assert [monitors.run(r)["monitor_id"] for r in made] == [good]
+
+
+def test_only_one_worker_runs(pg: None) -> None:
+    """D-89: a second worker would end the first one's running jobs as orphans and play a second stream at once."""
+    first = worker.only_worker()
+    assert first is not None and worker.only_worker() is None
+    first.close()  # the first worker ends (or crashes): its lock goes with its connection
+    again = worker.only_worker()
+    assert again is not None
+    again.close()
+
+
+def test_a_worker_whose_lock_died_takes_it_again_or_stops(pg: None) -> None:
+    """D-89 review: the lock dies with its connection (Postgres restart); the worker must not run on without it."""
+    first = worker.only_worker()
+    first.close()  # what a database restart does to it
+    again = worker.keep_only_worker(first)
+    assert again is not first and worker.only_worker() is None
+    again.close()
+    other = worker.only_worker()  # another worker got it while this one's connection was down
+    with pytest.raises(SystemExit):
+        worker.keep_only_worker(again)
+    other.close()

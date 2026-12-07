@@ -46,7 +46,7 @@ def refuse_if_paused(project: str) -> None:
     if paused is None:  # fail closed: an unknown pause state never lets a run start
         raise HTTPException(503, "Database not running: pause state unknown, nothing is queued")
     if project in paused:
-        raise HTTPException(409, f"project {project} is paused: resume it in Project Settings first")
+        raise HTTPException(409, f"project {project} is paused or not active: nothing is queued (resume it in Project Settings)")
 
 
 def enqueue(kind: str, args: dict[str, Any], request: Request, *, project: str, **extra: Any) -> int:

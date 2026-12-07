@@ -142,7 +142,7 @@ def test_monitor_alert_settings_reach_the_check(tmp_path: Path, monkeypatch: pyt
     seen: list[Any] = []
 
     async def fake_main(*a: Any) -> int:
-        seen.append(a[-2:])
+        seen.append(a[-3:-1])
         return 0
     monkeypatch.setattr(runmonitor.config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS])
     from monitor import runner

@@ -66,7 +66,8 @@ def api_run(run_id: str) -> dict[str, Any]:
     if not rec:
         raise HTTPException(404, "run not finished or not found")
     samples = _json(folder / "samples.json", [])
-    return {**rec, "samples": samples, "log": run_log(folder, samples)}
+    # a later rule's reading (rejudge.py); result.json above stays what the monitor said at the time
+    return {**rec, "samples": samples, "log": run_log(folder, samples), "rejudge": _json(folder / "rejudge.json", None)}
 
 
 class Label(BaseModel):
