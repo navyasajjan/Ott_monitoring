@@ -15,13 +15,13 @@ const TABS: [string, string, (t: string) => boolean][] = [
 /** Pick catalogue titles for a monitor (D-75): search, type tabs, select all shown / clear, pages of 50. Series and
  * seasons are groups: "Add episodes" picks each episode, because Start Watching on a series page plays only one.
  * Selections are stable catalogue ids; the API checks them again. */
-export function ContentPicker({ project, picked, setPicked, max, onLoad }: {
-  project: string; picked: Set<string>; setPicked: (s: Set<string>) => void; max: number; onLoad?: (c: Content) => void;
+export function ContentPicker({ project, picked, setPicked, max, onLoad, tab0 }: {
+  project: string; picked: Set<string>; setPicked: (s: Set<string>) => void; max: number; onLoad?: (c: Content) => void; tab0?: string;
 }) {
   const [cat, setCat] = useState<Content | null>(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState(tab0 ?? "all");  // tab0: the Run screen opens on its ticked type
   const [onlyPicked, setOnlyPicked] = useState(false);
   const [page, setPage] = useState(0);
   const [note, setNote] = useState("");

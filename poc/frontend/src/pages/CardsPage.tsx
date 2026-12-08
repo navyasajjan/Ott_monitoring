@@ -8,10 +8,13 @@ import { runSelected } from "../hooks/useMonitors";
 
 const LAST = [["all", "Any last result"], ["fail", "Last run failed"], ["ok", "Last run fine"], ["none", "Never run"]] as const;
 
-/** Test Cases or Test Flows as cards (D-70): search, filters, select one / all, run the selection once now.
- * The numbers are from this project's real runs (GET /api/projects/{p}/cards). */
-export function CardsPage({ project, kind, toast }: { project: string; kind: "test" | "flow"; toast: (m: string) => void }) {
+const TYPES = [["all", "All types"], ["test", "Built-in"], ["flow", "Flows"]] as const;
+
+/** Tests: built-in test cases and test flows as one list of cards (D-70, merged in D-107): search, filters,
+ * select one / all, run the selection once now. The numbers are from this project's real runs (GET /api/projects/{p}/cards). */
+export function CardsPage({ project, only, toast }: { project: string; only: (typeof TYPES)[number][0]; toast: (m: string) => void }) {
   const [all, setAll] = useState<CardItem[] | null>(null);
+  const [type, setType] = useState(only);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("All");
   const [last, setLast] = useState<(typeof LAST)[number][0]>("all");
@@ -19,12 +22,12 @@ export function CardsPage({ project, kind, toast }: { project: string; kind: "te
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     getJSON<{ tests: CardItem[]; flows: CardItem[] }>(`/api/projects/${project}/cards`)
-      .then((r) => setAll(kind === "test" ? r.tests : r.flows)).catch(() => setAll([]));
-  }, [project, kind]);
+      .then((r) => setAll([...r.tests, ...r.flows])).catch(() => setAll([]));
+  }, [project]);
   useEffect(() => { load(); setPicked(new Set()); }, [load]);
 
   const cats = useMemo(() => ["All", ...new Set((all ?? []).map((c) => c.category))], [all]);
-  const shown = (all ?? []).filter((c) => (cat === "All" || c.category === cat)
+  const shown = (all ?? []).filter((c) => (type === "all" || c.kind === type) && (cat === "All" || c.category === cat)
     && (!q || `${c.name} ${c.description} ${c.category}`.toLowerCase().includes(q.toLowerCase()))
     && (last === "all" || (last === "none" ? !c.last_result : last === "fail" ? ["FAIL", "FAILED", "ERROR"].includes(c.last_result ?? "") : ["CLEAR", "PASSED"].includes(c.last_result ?? ""))));
   const runnable = shown.filter((c) => c.kind === "test" || c.published);
@@ -35,18 +38,17 @@ export function CardsPage({ project, kind, toast }: { project: string; kind: "te
     runSelected(project, keys).then((rid) => { toast(`Queued as monitor run #${rid}`); location.hash = `monitorrun/${rid}`; })
       .catch((e: Error) => toast(e.message)).finally(() => setBusy(false));
   };
-  const title = kind === "test" ? "Test Cases" : "Test Flows";
 
   return (
     <section className="view on" aria-labelledby="h-cards">
-      <div className="page-head"><div><h1 id="h-cards">{title}</h1>
-        <p>{kind === "test" ? "Built-in checks that run on every playback. Open one to see its journey; duplicate it to make an editable flow."
-          : "End-to-end journeys in one browser session, made in the builder. Publish one to run it."}</p></div>
-        <div className="actions"><a className="btn btn-primary btn-sm" href="#flow/new"><Icon id="i-play" />{kind === "test" ? "New test case" : "New flow"}</a></div></div>
+      <div className="page-head"><div><h1 id="h-cards">Tests</h1>
+        <p>Built-in checks run on every playback. Flows are your own journeys, made in the builder; publish one to run it.</p></div>
+        <div className="actions"><a className="btn btn-primary btn-sm" style={{ whiteSpace: "nowrap" }} href="#flow/new"><Icon id="i-play" />New flow</a></div></div>
       <ActiveRuns project={project} toast={toast} />
       <div className="glass card" style={{ marginBottom: 14 }}>
         <div className="run-bar" style={{ borderTop: 0, paddingTop: 0 }}>
-          <input type="search" placeholder={`Search ${title.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: "1 1 220px" }} aria-label="Search" />
+          <input type="search" placeholder="Search tests…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: "1 1 220px" }} aria-label="Search" />
+          <select value={type} onChange={(e) => setType(e.target.value as typeof type)} aria-label="Type">{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category">{cats.map((c) => <option key={c}>{c}</option>)}</select>
           <select value={last} onChange={(e) => setLast(e.target.value as typeof last)} aria-label="Last result">{LAST.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </div>
@@ -58,7 +60,7 @@ export function CardsPage({ project, kind, toast }: { project: string; kind: "te
         </div>
       </div>
       {!all ? <div className="glass card">Loading…</div> : !all.length ? (
-        <div className="glass card small muted">No {kind === "test" ? "test cases" : "test flows"} in this project yet. <a href="#flow/new">Create one</a>, or switch project (top left).</div>
+        <div className="glass card small muted">No tests in this project yet. <a href="#flow/new">Create one</a>, or switch project (top left).</div>
       ) : !shown.length ? <div className="glass card small muted">Nothing matches the search or filters.</div> : (
         <div className="tcards">{shown.map((c) => <TestCard key={c.key} c={c} selected={picked.has(c.key)} onSelect={() => flip(c.key)} onRun={() => run([c.key])} />)}</div>
       )}

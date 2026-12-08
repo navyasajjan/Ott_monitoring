@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { getJSON, sendJSON } from "../api/client";
-import type { Schedule } from "../api/types";
+import type { Project, Schedule, Status } from "../api/types";
 import { Badge } from "../components/Badge";
 import { runWord } from "../components/JobControl";
 import { DAYS } from "../components/MonitorEditor";
+import { Monitors } from "../components/Monitors";
 import { dayTime } from "../utils/format";
 
 export interface ScheduleRow {
@@ -27,8 +28,9 @@ export function when(r: ScheduleRow): string {
   return [r.live_every_min && `Live TV every ${r.live_every_min} min`, r.vod_every_min && `VOD every ${r.vod_every_min} min`].filter(Boolean).join(" · ") || "No interval set";
 }
 
-/** Every scheduled monitor of every project in one place (Phase 3): when it runs next, its last run, Pause / Resume / Stop. */
-export function SchedulesPage({ toast }: { toast: (m: string) => void }) {
+/** The current project's saved monitors (make, edit, run, pause, delete), then every scheduled monitor of every project
+ * (Phase 3): when it runs next, its last run, Pause / Resume / Stop. */
+export function SchedulesPage({ project, current, status, toast }: { project: string; current?: Project; status: Status | null; toast: (m: string) => void }) {
   const [rows, setRows] = useState<ScheduleRow[] | null>(null);
   const [err, setErr] = useState("");
   const load = useCallback(() => getJSON<ScheduleRow[]>("/api/schedules").then((r) => { setRows(r); setErr(""); }).catch((e: Error) => setErr(e.message)), []);
@@ -38,8 +40,10 @@ export function SchedulesPage({ toast }: { toast: (m: string) => void }) {
   return (
     <section className="view on" aria-labelledby="h-sch">
       <div className="page-head"><div><h1 id="h-sch">Schedules</h1>
-        <p>Every scheduled monitor of every project. Runs still play one at a time; a missed slot is skipped, never caught up. Edit a monitor on its project's Overview.</p></div></div>
+        <p>Saved monitors of {current?.name ?? project}, then every scheduled monitor of every project. A missed slot is skipped, never caught up.</p></div></div>
+      <Monitors key={project} project={project} status={status} toast={(m) => { toast(m); load(); }} part="schedules" />
       <div className="glass card">
+        <h2>All projects</h2>
         {err && <p className="notice">{err}</p>}
         {!rows ? <p className="small muted">Loading…</p> : !rows.length ? <p className="small muted" style={{ margin: 0 }}>No scheduled monitors yet. Make one with Schedule… on a project's Overview.</p> : (
           <div className="table-wrap"><table>

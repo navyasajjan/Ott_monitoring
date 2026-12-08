@@ -10,13 +10,13 @@ import { JobControl, runWord } from "./JobControl";
 import { LogPanel } from "./LogPanel";
 import { DAYS, MonitorEditor, type Preset } from "./MonitorEditor";
 
-const ITEM_STATE: Record<string, [string, string, string]> = {
+export const ITEM_STATE: Record<string, [string, string, string]> = {
   ...STEP_STATUS, QUEUED: ["b-idle", "i-clock", "Waiting"], RUNNING: ["b-info", "i-play", "Running"],
   CANCELLED: ["b-idle", "i-x", "Cancelled"], ABORTED: ["b-warn", "i-x", "Aborted"], ERROR: ["b-warn", "i-alert", "Could not run"],
 };
 
 export const itemLabel = (it: MonitorItem, opts: MonitorOptions | null, title?: string) =>
-  it.kind === "check" ? `${it.target} · ${it.tests.length} test${it.tests.length === 1 ? "" : "s"}`
+  it.kind === "check" ? `${opts?.targets.find((t) => t.id === it.target)?.title ?? it.target} · ${it.tests.length} test${it.tests.length === 1 ? "" : "s"}`
     : it.kind === "flow" ? `Flow: ${opts?.flows.find((f) => f.id === it.flow)?.name ?? `#${it.flow}`}`
       : it.kind === "search" ? `"${it.name}"${[it.type !== "any" && it.type, it.language, it.season && `S${it.season}`, it.episode && `E${it.episode}`].filter(Boolean).map((x) => ` · ${x}`).join("")}`
         : it.kind === "title" ? title ?? `Title #${it.id}` : `Catalogue: ${it.limit} titles`;
@@ -51,7 +51,10 @@ const testsOf = (m: Monitor, opts: MonitorOptions) => {
 /** Overview (D-64, D-71, D-72): pick test cases and flows with checkboxes, then Run now or Schedule; the run in
  * progress with Abort; the schedules with Run now / Pause / Resume / Edit / Duplicate / Delete; the latest runs with
  * Cancel / Abort. The API checks every rule again (pauses, minimum interval, environment, one run at a time). */
-export function Monitors({ project, status, toast }: { project: string; status: Status | null; toast: (m: string) => void }) {
+export function Monitors({ project, status, toast, targets, extra = [], part }: {
+  project: string; status: Status | null; toast: (m: string) => void; targets?: string[]; extra?: MonitorItem[];
+  part?: "run" | "schedules";  // Run screen: picking and running only; Schedules screen: the saved monitors only; Overview: both
+}) {
   const { monitors, runs, reload } = useMonitors(project);
   const opts = useMonitorOptions(project);
   const [edit, setEdit] = useState<Monitor | "new" | null>(null);
@@ -76,7 +79,7 @@ export function Monitors({ project, status, toast }: { project: string; status: 
   const flipPick = (id: string) => { const n = new Set(picked); if (n.has(id)) n.delete(id); else n.add(id); setPicked(n); };
   const runNow = () => {
     setBusy(true);
-    runSelected(project, [...picked]).then((rid) => toast(`Queued as monitor run #${rid}: it starts when the stream is free`))
+    runSelected(project, [...picked], targets, extra).then((rid) => toast(`Queued as monitor run #${rid}: it starts when the stream is free`))
       .catch((e: Error) => toast(e.message)).finally(() => { setBusy(false); reload(); });
   };
   const schedule = () => {
@@ -84,10 +87,11 @@ export function Monitors({ project, status, toast }: { project: string; status: 
     setEdit("new");
   };
 
+  const see = part === "run" ? " · see Schedules" : "";
   return (
     <>
-      <div className="glass card" style={{ marginBottom: 14 }}>
-        <h2>Test cases and flows<span className="sub">{picked.size} of {choices.length} selected · on every target of the project</span>
+      {part !== "schedules" && <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>Test cases and flows<span className="sub">{picked.size} of {choices.length} selected · {targets ? `on ${targets.length} chosen channel${targets.length === 1 ? "" : "s"}` : "on every target of the project"}</span>
           <span style={{ flex: 1 }} />
           <label className="check small"><input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(choices.map((c) => c.id)))} />Select all</label></h2>
         <div className="pick">{groups.map((g) => (
@@ -96,16 +100,16 @@ export function Monitors({ project, status, toast }: { project: string; status: 
           {!opts.flows.length && <p className="small muted" style={{ margin: 0 }}>No published test flows yet.</p>}</div>
         {blocked && <p className="notice">{blocked}: nothing starts until it is resumed.</p>}
         <div className="run-bar">
-          <button className="btn btn-primary" disabled={busy || !!blocked || !picked.size} onClick={runNow}><Icon id="i-play" />Run now</button>
+          <button className="btn btn-primary" disabled={busy || !!blocked || (!picked.size && !extra.length)} onClick={runNow}><Icon id="i-play" />Run now</button>
           <button className="btn" disabled={busy || !picked.size} onClick={schedule} title="Choose when, where and how often, then save"><Icon id="i-clock" />Schedule…</button>
-          <span className="muted small">one stream at a time · no retries on a platform</span>
+          <span className="muted small">no retries on a platform · streams at once: Project Settings</span>
         </div>
-      </div>
+      </div>}
 
-      {current && <div className="glass card" style={{ marginBottom: 14 }}><LiveStrip run={current} status={status} opts={opts} toast={toast}
+      {part !== "schedules" && current && <div className="glass card" style={{ marginBottom: 14 }}><LiveStrip run={current} status={status} opts={opts} toast={toast}
         next={(() => { const m = monitors?.find((x) => x.id === current.monitor_id); return m?.state === "running" ? [m.next_live_at, m.next_vod_at].filter(Boolean).sort()[0] ?? null : null; })()} /></div>}
 
-      <div className="glass card" style={{ marginBottom: 14 }}>
+      {part !== "run" && <div className="glass card" style={{ marginBottom: 14 }}>
         <h2>Schedules and monitors<span className="sub">{list.length}</span>
           <span style={{ flex: 1 }} />
           <label className="check small" style={{ marginRight: 10 }}><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Show deleted</label>
@@ -135,15 +139,15 @@ export function Monitors({ project, status, toast }: { project: string; status: 
                 {m.state !== "stopped" && <button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/state`, { state: "stopped" }, `${m.name}: stopped`)}><Icon id="i-minus" />Stop schedule</button>}
                 <button className="btn btn-sm" onClick={() => { setPreset(undefined); setEdit(m); }}>Edit</button>
                 <button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/duplicate`, undefined, `${m.name}: copied (paused)`)}>Duplicate</button>
-                <button className="btn btn-sm" onClick={() => window.confirm(`Delete "${m.name}"? It stops and its waiting run is cancelled. Past runs, results and evidence stay in Run History.`)
+                <button className="btn btn-sm" onClick={() => window.confirm(`Delete "${m.name}"? It stops and its waiting run is cancelled. Past runs, results and evidence stay in Run > History.`)
                   && act("DELETE", `/api/monitors/${m.id}`, undefined, `${m.name}: deleted (history kept)`)}><Icon id="i-x" />Delete</button>
               </div> : <div className="mon-actions"><button className="btn btn-sm" onClick={() => act("POST", `/api/monitors/${m.id}/archive`, { archived: false }, `${m.name}: restored`)}>Restore</button></div>}
             </article>);
         })}</div>
-      </div>
+      </div>}
 
-      <div className="glass card" style={{ marginBottom: 14 }}>
-        <h2>Recent runs<a className="sub" href="#monitorruns">all</a></h2>
+      {!part && <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>Recent runs<a className="sub" href="#runs">all</a></h2>
         {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No runs yet.</p> : runs.slice(0, 8).map((r) => {
           const w = runWord(r.state, r.job_cancel);
           return (
@@ -154,13 +158,13 @@ export function Monitors({ project, status, toast }: { project: string; status: 
               <JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} toast={(t) => { toast(t); reload(); }} />
             </div>);
         })}
-      </div>
+      </div>}
       {edit && <MonitorEditor project={project} opts={opts} mon={edit === "new" ? null : edit} preset={edit === "new" ? preset : undefined}
         onClose={() => setEdit(null)} onSaved={(m) => {
           const isNew = edit === "new";
           setEdit(null);
-          if (isNew && m.mode !== "once") act("POST", `/api/monitors/${m.id}/state`, { state: "running" }, `Saved and started ${m.name}`);  // refused while paused: says why
-          else { toast(`Saved ${m.name}`); reload(); }
+          if (isNew && m.mode !== "once") act("POST", `/api/monitors/${m.id}/state`, { state: "running" }, `Saved and started ${m.name}${see}`);  // refused while paused: says why
+          else { toast(`Saved ${m.name}${see}`); reload(); }
         }} />}
     </>
   );
@@ -169,9 +173,11 @@ export function Monitors({ project, status, toast }: { project: string; status: 
 /** A monitor run: each item's state with links to its evidence (check) or steps (flow); the log while it plays;
  * Cancel while it waits, Abort while it runs (Aborting until the worker has closed the browser). */
 /** Manual Retry (D-90): queues one failed item again. A platform item (aha) asks the person to confirm first. */
-async function retryItem(run: number, n: number, toast?: (m: string) => void) {
+/** n = null: Retry all (D-114), every failed or could-not-run item as one new run. */
+async function retryItem(run: number, n: number | null, toast?: (m: string) => void) {
   const say = toast ?? ((m: string) => window.alert(m));
-  const send = (confirm: boolean) => sendJSON<{ run: number }>("POST", `/api/monitor-runs/${run}/items/${n}/retry`, { confirm });
+  const url = n == null ? `/api/monitor-runs/${run}/retry` : `/api/monitor-runs/${run}/items/${n}/retry`;
+  const send = (confirm: boolean) => sendJSON<{ run: number }>("POST", url, { confirm });
   try {
     let r: { run: number };
     try { r = await send(false); } catch (e) {
@@ -198,6 +204,11 @@ export function LiveStrip({ run, status, opts, toast, next }: { run: MonitorRun;
       <div className="mon-top"><b>{run.name}</b><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
         <Badge c={w[0]} i={w[1]}>{w[2]}</Badge><JobControl job={run.job_id} state={run.state} aborting={run.job_cancel} toast={toast} /></span></div>
       <div className="progress" aria-label={`${finished} of ${items.length} done`}><i style={{ width: `${(100 * finished) / Math.max(1, items.length)}%` }} /></div>
+      {(() => {
+        const again = items.filter((i) => ["FAILED", "ERROR"].includes(i.state) && i.kind !== "sweep").length;
+        return again > 1 && !["queued", "running"].includes(run.state) &&
+          <button className="btn btn-sm btn-primary" style={{ float: "right", whiteSpace: "nowrap" }} onClick={() => retryItem(run.id, null, toast)}>Retry all {again}</button>;
+      })()}
       <p className="small" style={{ margin: "4px 0" }}>{finished} done · {items.length - finished} left · {count("PASSED")} passed · {count("FAILED")} failed{count("ERROR") ? ` · ${count("ERROR")} could not run` : ""}
         {next ? <span className="muted"> · next scheduled run {dayTime(next)}</span> : null}</p>
       {now && run.state === "running" && <p className="small" style={{ margin: "0 0 4px" }}><b>Now:</b> {itemLabel(now.item, opts, cur?.title)}
@@ -221,7 +232,7 @@ export function LiveStrip({ run, status, opts, toast, next }: { run: MonitorRun;
       {run.results.note && !["queued", "running"].includes(run.state) && <p className="small muted" style={{ margin: 0 }}>{run.results.note}</p>}
       {run.state === "running" && cur && <details><summary className="small">Show log</summary><LogPanel lines={(cur.log ?? []).slice(-15)} note={`${cur.target} · ${cur.elapsed_s} s`} /></details>}
       {run.state === "queued" && <p className="small muted" style={{ margin: 0 }}>Waiting for the worker (one stream at a time).</p>}
-      {run.definition.retry_of && <p className="small muted" style={{ margin: 0 }}>Retry of item {run.definition.retry_of.item} of <a href={`#monitorrun/${run.definition.retry_of.run}`}>run #{run.definition.retry_of.run}</a> (started by a person, D-90).</p>}
+      {run.definition.retry_of && <p className="small muted" style={{ margin: 0 }}>Retry of {run.definition.retry_of.items ? `items ${run.definition.retry_of.items.join(", ")}` : `item ${run.definition.retry_of.item}`} of <a href={`#monitorrun/${run.definition.retry_of.run}`}>run #{run.definition.retry_of.run}</a> (started by a person, D-90).</p>}
     </div>
   );
 }

@@ -36,7 +36,7 @@ export function JourneyPage({ project, kind, id, status, toast }: { project: str
 
   return (
     <section className="view on" aria-labelledby="h-j">
-      <div className="crumb small muted"><a href={kind === "test" ? "#tests" : "#flows"}>{kind === "test" ? "Test Cases" : "Test Flows"}</a> / {j.name}</div>
+      <div className="crumb small muted"><a href="#tests">Tests</a> / {j.name}</div>
       <div className="page-head">
         <div><h1 id="h-j">{j.name} <Badge c={j.status === "built" || j.status === "published" ? "b-ok" : "b-idle"} i="i-check">{j.status}</Badge></h1><p>{j.description || j.category}</p></div>
         <div className="actions">

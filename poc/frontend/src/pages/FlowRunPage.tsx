@@ -29,7 +29,7 @@ export function FlowRunPage({ id }: { id: number }) {
   useEffect(() => { getJSON<LogLine[]>(`/api/flow-runs/${id}/logs?${qs}`).then(setLogs).catch(() => setLogs([])); }, [id, qs, run?.state, live ? tick : 0]);
 
   if (run === undefined || !actions) return <section className="view on"><div className="glass card">Loading…</div></section>;
-  if (run === null) return <section className="view on"><div className="glass card"><h2>Run not found</h2><a href="#tests">Test Cases</a></div></section>;
+  if (run === null) return <section className="view on"><div className="glass card"><h2>Run not found</h2><a href="#tests">Tests</a></div></section>;
   const title = Object.fromEntries(actions.map((a) => [a.id, a.title]));
   const failed = run.steps.find((s) => s.status === "FAILED");
   const ev = (f: string) => run.run_id ? `/evidence/${run.run_id}/${f}` : "#";
@@ -44,7 +44,7 @@ export function FlowRunPage({ id }: { id: number }) {
         <div className="actions">{(() => { const w = runWord(run.state, run.job_cancel); return <Badge c={w[0]} i={w[1]}>{w[2]}</Badge>; })()}
           <JobControl job={run.job_id} state={run.state} aborting={run.job_cancel} /></div>
       </div>
-      {run.state === "queued" && <p className="notice">Waiting in the queue. The worker runs one check at a time (python worker.py must be running).</p>}
+      {run.state === "queued" && <p className="notice">Waiting in the queue. The worker runs one check at a time (python -m monitor.worker must be running).</p>}
       {failed && (
         <div className="glass card" role="alert" style={{ borderColor: "var(--bad)", marginBottom: 14 }}>
           <h2 style={{ color: "var(--bad)" }}>Failed at step {failed.n}: {title[failed.action] ?? failed.action} <span className="mono small">({failed.step_id})</span></h2>

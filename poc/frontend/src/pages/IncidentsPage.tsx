@@ -21,7 +21,7 @@ export function IncidentsPage({ ov, toast, reload }: { ov: Overview; toast: (m: 
   const act = (i: Incident, action: IncidentAction) => {
     setBusy(true);
     sendJSON("POST", `/api/incidents/${encodeURIComponent(i.key)}/action`, { action, note: note.trim() || null })
-      .then(() => { toast(`${i.target}: ${DID[action]}`); setNote(""); reload(); })
+      .then(() => { toast(`${i.title ?? i.target}: ${DID[action]}`); setNote(""); reload(); })
       .catch((e: Error) => toast(e.message)).finally(() => setBusy(false));
   };
   return (
@@ -40,7 +40,7 @@ export function IncidentsPage({ ov, toast, reload }: { ov: Overview; toast: (m: 
                   <Fragment key={i.key}>
                     <tr>
                       <td><Badge c={s[0]} i={s[1]}>{s[2]}</Badge>{i.false_alarm && <> <Badge c="b-idle" i="i-minus">False alarm</Badge></>}</td>
-                      <td><b>{i.target}</b> <span className="type">{ov.targets.find((t) => t.id === i.target)?.type}</span></td>
+                      <td><b title={i.target}>{i.title ?? i.target}</b> <span className="type">{ov.targets.find((t) => t.id === i.target)?.type}</span></td>
                       <td>{i.reason}</td>
                       <td className="num" title={i.started_at}>{dayTime(i.started_at)}</td>
                       <td className="num">{duration(i.started_at, i.ended_at)}</td>

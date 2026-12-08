@@ -23,20 +23,26 @@ export function useMonitors(project: string) {
 /** What the setup panel may offer for this project; loaded once per project. */
 export function useMonitorOptions(project: string) {
   const [opts, setOpts] = useState<MonitorOptions | null>(null);
-  useEffect(() => { getJSON<MonitorOptions>(`/api/projects/${project}/monitor-options`).then(setOpts).catch(() => setOpts(null)); }, [project]);
+  useEffect(() => {  // a slow answer for the project left behind must not overwrite the new one's
+    let live = true;
+    setOpts(null);
+    getJSON<MonitorOptions>(`/api/projects/${project}/monitor-options`).then((o) => live && setOpts(o)).catch(() => live && setOpts(null));
+    return () => { live = false; };
+  }, [project]);
   return opts;
 }
 
 const RUN_NOW = "Run now";  // the one reusable run-once monitor per project
 
-/** Run these test cases (registry ids) and flows ("flow:<id>") once now, on every target of the project, through the
+/** Run these test cases (registry ids) and flows ("flow:<id>") once now, on every target of the project (or only the `only` ones: Run screen), through the
  * project's "Run now" monitor (D-64). Every rule is checked again by the API (paused, published flows, targets). */
-export async function runSelected(project: string, keys: string[]): Promise<number> {
+export async function runSelected(project: string, keys: string[], only?: string[], extra: MonitorItem[] = []): Promise<number> {
   const opts = await getJSON<MonitorOptions>(`/api/projects/${project}/monitor-options`);
   const tests = keys.filter((k) => !k.startsWith("flow:"));
   const items: MonitorItem[] = [
-    ...(tests.length ? opts.targets.map((t) => ({ kind: "check" as const, target: t.id, tests, on_fail: "continue" as const })) : []),
+    ...(tests.length ? opts.targets.filter((t) => !only || only.includes(t.id)).map((t) => ({ kind: "check" as const, target: t.id, tests, on_fail: "continue" as const })) : []),
     ...keys.filter((k) => k.startsWith("flow:")).map((k) => ({ kind: "flow" as const, flow: Number(k.slice(5)), on_fail: "continue" as const })),
+    ...extra,  // the Run screen's catalogue batch of the chosen types (D-102)
   ];
   // its own run of the project's "Run now" monitor: never edits it, so runs already waiting stay queued
   return (await sendJSON<{ run: number }>("POST", `/api/projects/${project}/run-now`, { name: RUN_NOW, items, mode: "once" })).run;

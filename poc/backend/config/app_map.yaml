@@ -1,0 +1,78 @@
+# aha staging (myplex-stag) app map: every selector and text pattern the code uses for this app.
+# Code reads this file and never hard-codes them. Source: docs/APP_DISCOVERY_GUIDE.md, live look 2026-11-26 (P0-4).
+# When the app changes, fix the value here; a missing one gives SELECTOR_BROKEN / ERROR, never FAIL.
+
+# --- detail page and login (sweep.py)
+play_button: &play_button 'button:text-matches("(Start|Continue) Watching") >> visible=true >> nth=0'  # label flips after a first view
+not_available: &not_released 'not released yet|coming soon'   # regex, case-insensitive: "not meant to play yet", not a failure
+logged_in: 'Active plan:'                       # shown on /my-aha only when logged in
+logged_out: 'Create your aha experience'        # logged-out picker; a slow page shows neither
+
+# --- PRD-15 checks (monitor/checks/). "unverified" = not seen on aha yet: a miss gives INCONCLUSIVE, never FAIL.
+player_title: &player_title 'div.px-4.py-4 > h1'              # player title bar, e.g. "Aadi Shambhala" (live look 2026-11-27)
+player_meta: &player_meta 'div.px-4.py-4 > p'                # "Action, Horror Thriller • HD • 2h 24m" / "News • Live"
+error_dialog: '[role="dialog"], [role="alertdialog"]'  # unverified: the app's own message box
+unavailable_patterns:                           # TC-B1: name -> regex (case-insensitive) on page / dialog text
+  not_released: *not_released                   # "This movie not released yet, please stay tuned for the updates"
+  geo: 'not available in your (region|country|location)'   # unverified
+  off_air: 'off.?air|no programme'                           # unverified (live, per EPG)
+plan_expiry: '(?:valid till|expires on|renews on|valid until)\s*:?\s*([0-9A-Za-z ,/-]{6,20}\d{4})'  # unverified; My Aha shows no date today
+subs_display: '.vjs-text-track-display'        # video.js subtitle overlay (cues seen on screen 2026-11-24)
+subscribe_button: 'subscribe|upgrade|buy|rent'  # regex on a premium title's main button (unverified)
+ad_playing:                                     # an ad is on screen while any of these is visible (monitor/checks/ads.py)
+  - '.vjs-ad-playing'                           # unverified on aha: video.js ads plugin class, set only during an ad
+
+# --- player (monitor/playback/player_api.py)
+# Player library: video.js 8. VOD = dash.js 5.1.1 (DASH) at player._dashPlayer; live = video.js VHS (HLS) at
+# player.tech().vhs. Both are private fields: monitor/playback/player_api.py is the only code that touches them.
+player_container: '.video-js'                   # element.player = the video.js player
+audio_subs_button: 'Audio & Subtitles'          # button, by accessible name (hover the player first)
+quality_button: 'Quality'                       # button, by accessible name
+audio_panel: 'div:has(> div:text-is("Audio"))'          # seen on live 2026-11-26
+subs_panel: 'div:has(> div:text-is("Subtitles"))'       # not seen yet (live Tv9 has no subtitles): unverified
+quality_panel: 'div:has(> div:text-is("Video Quality"))'  # options: Auto, High/Medium/Low "Up to 1080p/720p/480p"
+panel_close: 'button:has(img[alt="Close Settings"]), img[alt="closeButton"]'  # closes the panel, not the player
+menu_empty_texts: ['No audio tracks available', 'Recommended', 'Off']  # menu lines that are not a track
+quality_height: 'Up to (\d+)p'                  # regex: the height a quality option promises
+
+# --- test flows (monitor/flow/actions.py, P1): where "navigate" goes and the elements a flow may name.
+# Paths are joined to the target's own site. Source: docs/APP_DISCOVERY_GUIDE.md §2, §4-6 (seen 2026-11-24).
+nav:
+  home: /home
+  search: /search
+  movies: /movies
+  shows: /shows
+  watch_for_free: /watch-for-free
+  my_aha: /my-aha
+login_check_page: my_aha                       # nav entry that shows logged_in / logged_out (check_login)
+elements:                                       # name -> selector; flows use these names, never raw selectors
+  content_card: '[class*="cardGrp"]'            # a card in a row (guide §5: >= 1 within 12 s)
+  row_title: 'main h2, main h3'                 # unverified: row headings
+  banner_next: 'button[aria-label="Next banner"]'
+  search_box: 'input[placeholder="Search movies, shows & more"]'
+  search_results: 'text=Showing Results for'
+  play_button: *play_button                     # same selector as above (one home)
+  player_title: *player_title
+  player_meta: *player_meta
+  more_like_this_tab: 'role=tab[name="More Like This"]'
+
+# --- search monitors (monitor/search.py, D-76): how a viewer finds a typed name. Source: guide §4, §6.
+search:
+  link: 'a[href="/search"]'                     # sidebar Search (guide §4); clicked like a viewer
+  box: 'input[placeholder="Search movies, shows & more"]'
+  results: 'text=Showing Results for'           # results header (guide §6)
+  no_results: "We don.t have that"              # regex: the "no results" text (guide §6, zzqxw)
+  card: '[class*="cardGrp"]'                    # unverified on the search page: a result card
+  live_link: ''                                 # Live TV section link; aha has none (Tv9 is only a card), so live = search only
+  live_card: '[class*="cardGrp"]'               # unverified: a channel card in the Live TV section
+  card_types:                                   # regex on a card's own text -> its type; no match = type not shown
+    live: '\blive\b'
+    episode: '\bepisode\b|\bep\.?\s*\d'
+    series: '\bseason\b|\bseries\b'
+    movie: '\bmovie\b'
+catalogue_api:                                  # Get latest (D-117): the web app's own row API, read like the app does; never plays
+  base: https://falconstag-api.myplex.com/content/v2/carousel/   # seen 2026-12-08 (and 2026-11-23); staging only
+  menu_group: navMenuPortal                     # _info?group=navMenuPortal -> the menu pages (name, actionUrl)
+  pages: [home, movies, shows, watch-for-free]  # menu actionUrl values whose rows are listed (not search, offers, my-aha)
+  page_size: 50                                 # titles per request (startIndex counts from 1; totalhits when the row has more)
+  copy_headers: [clientkey, contentlanguage, x-myplex-platform, x-myplex-tenant-id]  # taken from the app's own first row request, kept in memory only

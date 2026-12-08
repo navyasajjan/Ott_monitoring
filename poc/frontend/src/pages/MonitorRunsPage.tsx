@@ -2,46 +2,12 @@ import { useEffect, useState } from "react";
 import { getJSON } from "../api/client";
 import type { MonitorOptions, MonitorRun, Status, TitleHistory } from "../api/types";
 import { Badge } from "../components/Badge";
-import { JobControl, runWord } from "../components/JobControl";
 import { LiveStrip } from "../components/Monitors";
 import { STEP_STATUS, TEST_RESULT, TYPE_NAME } from "../constants/labels";
-import { useMonitorOptions, useMonitors } from "../hooks/useMonitors";
+import { useMonitorOptions } from "../hooks/useMonitors";
 import { dayTime } from "../utils/format";
 
 const took = (r: MonitorRun) => r.started_at && r.ended_at ? `${Math.round((+new Date(r.ended_at) - +new Date(r.started_at)) / 1000)} s` : "—";
-
-/** Run History > Monitor runs (plan v2): every run of this project's monitors, newest first, with its items. */
-export function MonitorRunsPage({ project }: { project: string }) {
-  const { runs } = useMonitors(project);
-  return (
-    <section className="view on" aria-labelledby="h-mr">
-      <div className="page-head"><div><h1 id="h-mr">Monitor runs</h1><p>Each run of a monitor: its items in order, and what each one found. Converted package and pipeline runs are kept here too.</p></div></div>
-      <div className="glass card">
-        {!runs.length ? <p className="small muted" style={{ margin: 0 }}>No monitor runs yet. Start one on the Overview.</p> : (
-          <div className="table-wrap"><table>
-            <thead><tr><th>Run</th><th>Monitor</th><th>State</th><th>Items</th><th>Started</th><th>Took</th><th><span className="sr-only">Stop</span></th></tr></thead>
-            <tbody>{runs.map((r) => {
-              const items = r.results.items ?? [];
-              const n = (s: string) => items.filter((i) => i.state === s).length;
-              const w = runWord(r.state, r.job_cancel);
-              return (
-                <tr key={r.id}>
-                  <td><a href={`#monitorrun/${r.id}`}>#{r.id}</a></td>
-                  <td>{r.name}</td>
-                  <td><Badge c={w[0]} i={w[1]}>{w[2]}</Badge></td>
-                  <td className="small">{items.length ? `${n("PASSED")} passed · ${n("FAILED")} failed · ${n("ERROR") ? `${n("ERROR")} could not run · ` : ""}${n("BLOCKED")} blocked${n("ABORTED") + n("CANCELLED") ? ` · ${n("ABORTED")} aborted · ${n("CANCELLED")} cancelled` : ""}` : `${r.definition.items?.length ?? 0} items`}</td>
-                  <td className="small muted">{dayTime(r.started_at ?? r.created_at)}</td>
-                  <td className="small muted">{took(r)}</td>
-                  <td><JobControl job={r.job_id} state={r.state} aborting={r.job_cancel} /></td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-        )}
-      </div>
-    </section>
-  );
-}
 
 /** One monitor run: each item's state with links to its evidence (check run) or steps (flow run). */
 export function MonitorRunPage({ id, project, status }: { id: number; project: string; status: Status | null }) {
@@ -58,7 +24,7 @@ export function MonitorRunPage({ id, project, status }: { id: number; project: s
     <section className="view on" aria-labelledby="h-mrd">
       <div className="page-head"><div><h1 id="h-mrd">Monitor run #{id}</h1>
         <p>{run ? `${run.name} · queued ${dayTime(run.created_at)} · took ${took(run)}` : err || "Loading…"}</p></div>
-        <div className="actions"><a className="btn btn-sm" href="#monitorruns">All monitor runs</a></div></div>
+        <div className="actions"><a className="btn btn-sm" href="#runs">History</a></div></div>
       {run && run.state === "legacy" ? <LegacyRun run={run} /> : run && <div className="glass card"><LiveStrip run={run} status={status} opts={opts} /></div>}
       {run && run.definition.items?.some((i) => i.kind === "title" || i.kind === "search") && <TitleHistoryCard monitor={run.monitor_id} opts={opts} />}
     </section>
@@ -105,7 +71,7 @@ function LegacyRun({ run }: { run: MonitorRun }) {
       <h2>Converted from an old {d.stages ? "pipeline" : "package"} run<span className="sub">ended: {st.state ?? st.job_state ?? "unknown"}</span></h2>
       {d.targets && <p className="small">Targets: <span className="mono">{d.targets.join(", ")}</span><br />Tests: {d.tests?.join(", ")}</p>}
       {d.stages && <ol className="strip-items">{d.stages.map((s) => <li key={s.id}>{s.name}: {st.stages?.[s.id]?.state ?? "—"}</li>)}</ol>}
-      <p className="small muted" style={{ margin: 0 }}>Its check runs are in Run History &gt; Runs, at the time it ran.</p>
+      <p className="small muted" style={{ margin: 0 }}>Its check runs are in Run &gt; History, at the time it ran.</p>
     </div>
   );
 }

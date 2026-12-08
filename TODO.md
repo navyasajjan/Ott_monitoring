@@ -38,6 +38,14 @@
 - [ ] D-76 search monitors: first real run on aha (Tv9 Telugu, one movie, one episode) once you OK resuming: confirm the result card selector, what cards show (type, language, episode), whether Tv9 is in search, and whether a header Subscribe button gives false NOT_ENTITLED
 - [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all
 - [ ] D-75 title monitors: first real run on aha (one movie, one episode, Tv9) once you OK resuming the project; check "not released yet" titles and micro dramas play as expected
+- [x] aha login: restored (D-116) and confirmed working by Get latest at 19:31 (home page logged in). If "Login expired" comes back: Logins & Test Accounts > Log in, type the OTP, wait for the home page before closing
+- [ ] Mobile app ([docs/mobile-app-plan.md](docs/mobile-app-plan.md)), **User:** ask the aha team for a written OK to test the app on staging + a staging APK (ideally with player logs) + that our account works in the app; get one real Android phone. Then a 1-day test (can DRM video be read on the phone?) before any build; adb / Appium only after asking
+- [ ] D-109: aha set to 4 (done 18:37, logged); first 4-at-once aha run on your go: watch for "too many devices" / account screen-limit errors and PC load
+- [ ] D-108/D-109 speed: 4 lanes share one Python process (proof: little time saved); give each lane its own process if 4 at once should really be faster
+- [x] D-108 proof run (2026-12-08, runs #77 / #78): 8/8 passed both ways, each once; 4 at once 211 s vs ~234 s one at a time, first frames slower, CPU 73-88 %. Fault test (rule 13 for D-105) still owed, on your go
+- [ ] D-108 in Docker: one Xvfb display + one sound sink per lane, then lift the Docker limit of one
+- [x] D-103 step 2, "Get latest": built (D-117); first real run waits for the API + worker restart and your go
+- [ ] D-103 step 5 (later): the title picker and the catalogue sweep read from the database instead of runs/catalog-myplex.json
 - [ ] D-75: real catalogue refresh from aha (carousel + contentDetail API, browse only, records each episode's series / season ids): needs your OK for a browse run on staging
 - [ ] D-75: alerts for titles use the per-title 2-in-a-row count; decide whether 50 titles may send 50 Slack alerts or one grouped one
 - [ ] Backend audit 2026-12-02 (worklog entry 14), fixes waiting for OK:
@@ -147,7 +155,7 @@
 - [x] sweep.py: all 2,103 aha movies/episodes/trailers/shorts, one at a time, no retry, no Slack, resumable, stops on PAUSE; Catalogue page on the dashboard (2026-11-24, D-28)
 - [x] First sweep run `--limit 10` (1 PASS, 9 NOT_AVAILABLE, 0 FAIL)
 - [ ] **User:** review the 10 results (dashboard → Catalogue)
-- [x] Tech Ops OK for the sweep (D-30). Next: `python sweep.py --limit 200 --type movie` (one batch), then user review before the next
+- [x] Tech Ops OK for the sweep (D-30). Next: `python -m monitor.cli.sweep --limit 200 --type movie` (one batch), then user review before the next
 - [x] Dashboard shows all runs with a Source badge + filter + Title column; counts = platform + sweep (2026-11-24, D-29)
 - [ ] **User:** decide whether cron `check.py` should stop sending Slack DOWN alerts for public test streams (today it still alerts for them and for the control stream; dashboard and inject.py without `--alert` send nothing)
 - [x] inject.py guard: allowlist `source: lab/test`; platform targets refused, `--healthy` = local lab only (2026-11-26, D-35)
@@ -172,7 +180,7 @@
 - [ ] **User:** ask the platform team for a staging title with Widevine DRM and one with 2+ audio tracks (none found; guide §11)
 - [ ] Language check (PRD-03, after POC): aha "Aadi Shambhala" advertises Tamil/Kannada/Malayalam but the stream has only "Telugu Stereo"; use it as the first real test case
 - [ ] aha targets: point `url` straight at `/player/...` pages (they autoplay; no play-button click needed)
-- [ ] Re-run `python inject.py` (check.py has uncommitted changes; the 2026-11-24 run was stopped)
+- [ ] Re-run `python -m monitor.cli.inject` (check.py has uncommitted changes; the 2026-11-24 run was stopped)
 - [ ] Put the printed channel URLs in targets.yaml; add play_selector if needed; one check each
 - [ ] Shared (non-personal) monitoring account before cron / 48 h run
 - [ ] Login check (PRD-01): expired session / logged out → 1 alert
@@ -217,5 +225,5 @@
 - [ ] bipbop audio: make sure there's no gap ≥ 5 s that would false-alarm AUDIO_SILENT
 - [x] 2026-11-30: dashboard **Run a check** panel (Check live TV / Sweep next N / Stop), D-48
 - [ ] Sweep batch 2 (all types, D-47) from the dashboard, then user review
-- [x] 2026-11-30: restructure (D-50): Python into poc/monitor/ package, React UI into pages/components/hooks; commands unchanged
+- [x] 2026-11-30: restructure (D-50): Python into poc/backend/monitor/ package, React UI into pages/components/hooks; commands unchanged
 - [ ] Update docs/APP_DISCOVERY_GUIDE.md and docs/scale.md paths to monitor/ (both had uncommitted edits during D-50, left alone)

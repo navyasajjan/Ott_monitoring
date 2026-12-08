@@ -9,7 +9,14 @@ import { TestStreams } from "../components/TestStreams";
  * and its minimum interval between scheduled runs (editable, with the platform team's OK). App map: App Discovery. */
 export function SettingsPage({ project, targets, toast, onChanged }: { project: Project | undefined; targets: Target[]; toast: (m: string) => void; onChanged: () => void }) {
   const [every, setEvery] = useState(project?.min_interval_min ?? 15);
-  useEffect(() => { if (project) setEvery(project.min_interval_min); }, [project]);
+  const [many, setMany] = useState(project?.streams_at_once ?? 1);  // items of one run playing at once (D-109)
+  useEffect(() => { if (project) { setEvery(project.min_interval_min); setMany(project.streams_at_once ?? 1); } }, [project]);
+  const saveMany = (n: number) => {  // saved the moment it is picked (logged); back to the saved value if refused
+    setMany(n);
+    sendJSON("PUT", `/api/projects/${project?.id}/streams`, { streams_at_once: n })
+      .then(() => { toast(`Streams at once: ${n} (saved, logged)`); onChanged(); })
+      .catch((e: Error) => { setMany(project?.streams_at_once ?? 1); toast(`Not changed: ${e.message}`); });
+  };
   const save = () => sendJSON("PUT", `/api/projects/${project?.id}/settings`, { min_interval_min: every })
     .then(() => { toast(`Minimum interval: ${every} min (logged)`); onChanged(); }).catch((e: Error) => toast(e.message));
   // Resume needs the project id typed again and a reason; the API checks both (D-74). Pause stays one click.
@@ -50,8 +57,12 @@ export function SettingsPage({ project, targets, toast, onChanged }: { project: 
             <dt className="muted">Environment</dt><dd style={{ margin: 0 }}>{project.environment}</dd>
             <dt className="muted">Devices</dt><dd style={{ margin: 0 }}>{project.devices.join(", ")}</dd>
             <dt className="muted">Approval</dt><dd style={{ margin: 0 }}>{project.note}</dd>
-            <dt className="muted">Limits</dt><dd style={{ margin: 0 }}>one stream at a time · no automatic retry on a platform · catalogue batches of at most 200</dd>
-            <dt className="muted">Targets</dt><dd style={{ margin: 0 }}>{project.targets.map((t) => <span key={t} className="mono">{t} </span>)}{!project.targets.length && "none"}</dd>
+            <dt className="muted">Limits</dt><dd style={{ margin: 0 }}>
+              <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>Streams at once
+                <select value={many} aria-label="Streams at once" title="More than 1 only with the platform team's written OK; every change is logged"
+                  onChange={(e) => saveMany(Number(e.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+              <span className="muted"> · {many === 1 ? "one at a time" : `each in its own Chrome`} · no automatic retry on a platform · at most 200 catalogue titles per run</span></dd>
+            <dt className="muted">Targets</dt><dd style={{ margin: 0 }}>{project.targets.map((t) => <span key={t}>{targets.find((x) => x.id === t)?.title ?? t} </span>)}{!project.targets.length && "none"}</dd>
           </dl>
         </div>
         <div className="glass card">
@@ -70,7 +81,7 @@ export function SettingsPage({ project, targets, toast, onChanged }: { project: 
           <tbody>
             {targets.filter((t) => project.targets.includes(t.id)).map((t) => (
               <tr key={t.id}>
-                <td className="mono">{t.id}</td><td>{t.type} <span className="type">{t.kind}</span></td><td>{t.env}</td>
+                <td title={t.id}>{t.title ?? t.id}</td><td>{t.type} <span className="type">{t.kind}</span></td><td>{t.env}</td>
                 <td>{t.audio ? "checked" : "off"}</td><td className="num">{t.window_s ?? "—"} s</td>
                 <td>{t.auth === "required" ? (t.logged_in ? <Badge c="b-ok" i="i-check">logged in</Badge> : <Badge c="b-idle" i="i-lock">login needed</Badge>) : "none"}</td>
                 <td className="mono" title={t.url} style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.url.replace(/^https?:\/\//, "")}</td>

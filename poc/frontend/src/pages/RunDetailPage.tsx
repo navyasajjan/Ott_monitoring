@@ -90,7 +90,7 @@ export function RunDetailPage({ id, ov, toast, reload }: { id: string; ov: Overv
         </div>
         <div className="glass card" data-spec="Charts · samples.json">
           <h2>Playback over {Math.round(span)} seconds<span className="sub">{shade ? "freeze shaded" : `${samples.length} samples`}</span></h2>
-          <AxisChart data={samples.map((s) => s.t)} max={Math.max(1, ...samples.map((s) => s.t))} color="#6AA6DA" label="Playback clock" span={span} shade={shade} aria="Playback clock over time" />
+          <AxisChart data={samples.map((s) => s.t ?? 0)} max={Math.max(1, ...samples.map((s) => s.t ?? 0))} color="#6AA6DA" label="Playback clock" span={span} shade={shade} aria="Playback clock over time" />
           <AxisChart data={fps} max={Math.max(30, ...fps)} color="#000000" label="Frames shown / s" span={span} shade={shade} aria="Frames shown per second over time" />
           <div className="legend"><span style={{ ["--c" as string]: "#6AA6DA" }}>Playback clock (s)</span><span style={{ ["--c" as string]: "#000000" }}>Frames shown / s</span><span style={{ ["--c" as string]: "#E1E5AC" }}>No new frames</span></div>
         </div>

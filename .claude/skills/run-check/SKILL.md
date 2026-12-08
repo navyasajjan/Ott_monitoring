@@ -1,6 +1,6 @@
 ---
 name: run-check
-description: Run the OTT monitor's playback check (poc/check.py) locally or in Docker and read the result and evidence. Use when asked to run a check, test a channel, smoke-test the monitor, or see why a target failed.
+description: Run the OTT monitor's playback check (`python -m monitor.cli.check` in poc/backend) locally or in Docker and read the result and evidence. Use when asked to run a check, test a channel, smoke-test the monitor, or see why a target failed.
 ---
 
 # Run a check
@@ -9,7 +9,7 @@ Work from `poc/`.
 
 1. **Pick the mode.**
    - Unit rules only: `python -m pytest -q tests`
-   - Local (Windows/macOS, video only, no silence check): `HEADLESS=1 python check.py --target <name> --no-alert`. HEADLESS only works for public streams; DRM needs a visible Chrome.
+   - Local (Windows/macOS, video only, no silence check): `HEADLESS=1 python -m monitor.cli.check --target <name> --no-alert`. HEADLESS only works for public streams; DRM needs a visible Chrome.
    - Full (DRM, audio, ffmpeg): build and run the Docker image (see [Commands](../../../README.md#commands) in README).
 2. **Use `--no-alert`** unless the user asked for Slack messages. Check one target with `--target`. Never loop it fast: 1 stream at a time.
 3. **Read the result.** Each run prints `PASS/FAIL [reasons] {stats}` and writes `runs/<time>_<target>/`:

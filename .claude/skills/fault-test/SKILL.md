@@ -1,6 +1,6 @@
 ---
 name: fault-test
-description: Run or extend the OTT monitor's fault injection (poc/inject.py) to prove every detector catches its fault and a clean stream passes. Use for "run the fault tests", "prove detection works", demo prep, adding a new fault, or after changing any rule or threshold.
+description: Run or extend the OTT monitor's fault injection (`python -m monitor.cli.inject` in poc/backend) to prove every detector catches its fault and a clean stream passes. Use for "run the fault tests", "prove detection works", demo prep, adding a new fault, or after changing any rule or threshold.
 ---
 
 # Fault test
@@ -9,9 +9,9 @@ Work from `poc/`.
 
 ## Run
 
-- All faults: `python inject.py` (Docker for `mute_audio`; outside Linux it prints SKIPPED)
-- One fault: `python inject.py --fault black_stream`
-- Demo / success criterion 2: `python inject.py --alert` posts each result to Slack tagged `[FAULT TEST]`
+- All faults: `python -m monitor.cli.inject` (Docker for `mute_audio`; outside Linux it prints SKIPPED)
+- One fault: `python -m monitor.cli.inject --fault black_stream`
+- Demo / success criterion 2: `python -m monitor.cli.inject --alert` posts each result to Slack tagged `[FAULT TEST]`
 
 Pass bar: every row says **CAUGHT**, including `none` (the clean baseline must PASS). Report the full table. A MISSED row is a failure, and so is a SKIPPED row that should have run.
 
@@ -39,7 +39,7 @@ Chaos Stream Proxy faults (segment 404, slow segments at the proxy) wait for Doc
 
 ## Add a fault
 
-1. Write `async def name(page, phase)` in `poc/monitor/faults/cases.py`. Use `phase == "setup"` for routes before load and `phase == "playing"` for changes after the first frame.
+1. Write `async def name(page, phase)` in `poc/backend/monitor/faults/cases.py`. Use `phase == "setup"` for routes before load and `phase == "playing"` for changes after the first frame.
 2. Add it to `FAULTS` as `(hook, reason it must produce or None, lab variant or None)`. A lab variant (`LAB_VARIANTS` in `monitor/faults/streams.py`) runs a fresh local ffmpeg stream for that fault.
 3. Inject it only in our browser. Never change anything on the platform.
 4. Run it **and** `none` to show the fault is caught and the clean stream still passes.

@@ -1,4 +1,4 @@
-import type { Overview, Project, Status } from "../api/types";
+import type { Overview, Project, Sample, Status } from "../api/types";
 import { SourceBadge } from "../components/Badge";
 import { Spark } from "../components/Charts";
 import { Icon } from "../components/Icon";
@@ -17,6 +17,7 @@ export function LivePage({ ov, status, toast, setStatus, project }: { ov: Overvi
   const target = ov.targets.find((t) => t.id === (cur?.target ?? last?.target));
   const samples = data?.samples ?? [];
   const fps = fpsSeries(samples);
+  const lastS = samples[samples.length - 1] as Sample | undefined;
   const win = target?.window_s ?? ((cur ?? last)?.source === "sweep" ? 20 : 25);
 
   const steps: Step[] = cur
@@ -37,7 +38,7 @@ export function LivePage({ ov, status, toast, setStatus, project }: { ov: Overvi
       </div>
       <RunPanel status={status} toast={toast} setStatus={setStatus} project={project} />
       {!cur && !last ? (
-        <div className="glass card"><h2>No runs yet</h2><p className="small muted" style={{ margin: 0 }}>Start one: <span className="mono">python check.py --target control-apple-bipbop --no-alert</span></p></div>
+        <div className="glass card"><h2>No runs yet</h2><p className="small muted" style={{ margin: 0 }}>Start one: <span className="mono">python -m monitor.cli.check --target control-apple-bipbop --no-alert</span></p></div>
       ) : (
         <div className="live-grid">
           <div className="glass card" data-spec="LiveFrame · shot.png of the run">
@@ -55,9 +56,9 @@ export function LivePage({ ov, status, toast, setStatus, project }: { ov: Overvi
             <p className="small muted" style={{ margin: "8px 0 0" }}>May look black on DRM content. Playback is judged by the frame counter, not this image.</p>
             <div className="progress" aria-hidden="true"><i style={{ width: `${Math.min(100, ((cur ? cur.elapsed_s : data?.duration_s ?? 0) / win) * 100)}%` }} /></div>
             <div className="grid g3" style={{ marginTop: 12 }}>
-              <div className="metric glass-strong" data-spec="video.currentTime"><div className="top"><span className="small muted">Playback clock</span><span className="v">{samples.length ? `${samples[samples.length - 1].t.toFixed(1)} s` : "—"}</span></div><Spark data={samples.map((s) => s.t)} max={Math.max(1, ...samples.map((s) => s.t))} color="#6AA6DA" /></div>
+              <div className="metric glass-strong" data-spec="video.currentTime"><div className="top"><span className="small muted">Playback clock</span><span className="v">{lastS?.t != null ? `${lastS.t.toFixed(1)} s` : "—"}</span></div><Spark data={samples.map((s) => s.t ?? 0)} max={Math.max(1, ...samples.map((s) => s.t ?? 0))} color="#6AA6DA" /></div>
               <div className="metric glass-strong" data-spec="rVFC presentedFrames Δ/s"><div className="top"><span className="small muted">Frames shown / s</span><span className="v">{fps.length ? Math.round(fps[fps.length - 1]) : "—"}</span></div><Spark data={fps} max={Math.max(30, ...fps)} color="#000000" /></div>
-              <div className="metric glass-strong" data-spec="video.readyState 0–4"><div className="top"><span className="small muted">Player ready (0–4)</span><span className="v">{samples.length ? samples[samples.length - 1].rs : "—"}</span></div><Spark data={samples.map((s) => s.rs)} max={4} color="#6AA6DA" /></div>
+              <div className="metric glass-strong" data-spec="video.readyState 0–4"><div className="top"><span className="small muted">Player ready (0–4)</span><span className="v">{lastS?.rs ?? "—"}</span></div><Spark data={samples.map((s) => s.rs ?? 0)} max={4} color="#6AA6DA" /></div>
             </div>
           </div>
           <div className="glass card" data-spec="StepTimeline · rebuilt from result.json + samples.json">

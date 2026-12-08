@@ -1,9 +1,0 @@
-.env
-secrets/
-runs/
-__pycache__/
-.pytest_cache/
-frontend/node_modules/
-frontend/dist/
-frontend/.vercel/
-frontend/.env*.local

@@ -9,13 +9,15 @@ What it checks, how to run it, the layout and the status are in [README.md](READ
 | Fact | Its only home |
 |---|---|
 | Detection rules (words), commands, layout, status, changelog | [README.md](README.md) |
-| Threshold values | constants at the top of [poc/monitor/detection/rules.py](poc/monitor/detection/rules.py) |
-| What to check (targets, URLs, logins) | [poc/targets.yaml](poc/targets.yaml); public test streams added from the dashboard: Postgres table `test_streams` (D-93) |
-| aha selectors, menu texts, player facts | [poc/app_map.yaml](poc/app_map.yaml) |
+| Threshold values | constants at the top of [poc/backend/monitor/detection/rules.py](poc/backend/monitor/detection/rules.py) |
+| What to check (targets, URLs, logins) | [poc/backend/config/targets.yaml](poc/backend/config/targets.yaml); public test streams added from the dashboard: Postgres table `test_streams` (D-93) |
+| Platform catalogue (every aha title, new / removed) | Postgres `catalogue_items` + `catalogue_refreshes` (D-103), first loaded from `poc/backend/runs/catalog-myplex.json`; "Get latest" (D-117) refreshes both the tables and that file, which the title picker and title checks read; how it reads aha: `catalogue_api` in app_map.yaml |
+| aha selectors, menu texts, player facts | [poc/backend/config/app_map.yaml](poc/backend/config/app_map.yaml) |
 | aha as a viewer sees it (pages, screenshots, error texts) | [docs/APP_DISCOVERY_GUIDE.md](docs/APP_DISCOVERY_GUIDE.md) |
 | Full design, requirements (BR-xxx), POC success criteria | [docs/PRD.md](docs/PRD.md) (+ [.html](docs/PRD.html)), [docs/architecture.md](docs/architecture.md) |
 | Remaining validations, build phases, load budget | [docs/PRD-15-validations.md](docs/PRD-15-validations.md) |
 | Scaling limits and plan | [docs/scale.md](docs/scale.md) |
+| Mobile app monitoring plan (Android, iOS) | [docs/mobile-app-plan.md](docs/mobile-app-plan.md) |
 | Dashboard purpose and build brief | [docs/dashboard-purpose.md](docs/dashboard-purpose.md), [docs/dashboard-build-prompt.md](docs/dashboard-build-prompt.md) |
 | Why things are the way they are | [decisions.md](decisions.md) (append only) |
 | Open tasks | [TODO.md](TODO.md) |
@@ -28,10 +30,10 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 1. **Ask before installing** any software, package, plugin or tool.
 2. **Ask before deleting** any file the user or a teammate made (my own temporary run output is fine).
 3. **New platforms need a written OK.** No platform URL goes in targets.yaml and nothing runs against a platform until the user confirms the platform team's OK in writing (a message counts) and a non-personal account exists.
-   - **aha staging** (`myplex-stag`): cleared (D-23). One playback at a time, no retries.
+   - **aha staging** (`myplex-stag`): cleared (D-23). Up to 4 playbacks at once from the monitor's account, each in its own Chrome (platform team's written OK 2026-12-08, D-109), no retries.
    - **Manorama:** approved but blocked by Akamai ("Access Denied" again on 2026-11-30, D-46) until Kondal confirms the allowlist works. No runs against it until then (disabled in targets.yaml).
-4. **Platform load:** one stream at a time, never an automatic retry on a platform target (BR-001), no load tests.
-5. **Catalogue sweep** (D-30, D-47): all four types (movies, episodes, trailers, shorts), one batch of at most 200, then stop for the user's review before the next batch. The dashboard's Start button enforces the 200 cap (D-48).
+4. **Platform load:** one stream at a time unless the platform team agreed in writing to more (the project's "Streams at once" setting, D-109; aha: 4), never an automatic retry on a platform target (BR-001), no load tests.
+5. **Catalogue sweep** (D-30, D-47, D-102): the four types (movies, episodes, trailers, shorts) by default, or only the types ticked on the Run screen (Other = micro-dramas and stories), one batch of at most 200, then stop for the user's review before the next batch. The dashboard's Start button enforces the 200 cap (D-48).
 6. **Faults** are injected only in our own browser, and only on `source: test` / `source: lab` targets (D-35). Never touch the platform itself.
 7. **Login** (D-40): Claude opens a headed browser and fills in the email; the user types the OTP in that browser window. OTPs are never pasted in chat, stored, logged or fetched automatically. Never bypass a captcha.
 8. **Credentials** live only in `.env` and `secrets/` (chmod 600). Never in code, targets.yaml, logs, Slack, evidence or `runs/` (no HAR files, no cookies). URLs are stored without query strings.
@@ -41,15 +43,15 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 9. **Plan first** for any change touching more than one file: show a short plan and wait for OK. Single-file fixes go ahead.
 10. **Keep it small:** standard library first, no new dependency or abstraction unless a success criterion needs it. Python via `python-pro`, held back by `ponytail`.
 11. **Selectors and texts** come from app_map.yaml, never hard-coded. **Thresholds** change only together with `tests/test_decide.py`.
-12. **New rule or feature = new test** in `poc/tests/`.
-13. **Detector changes** (check.py, inject.py or a threshold): run `python inject.py` and show the table. Every row must say CAUGHT, and the clean and hard-negative rows must PASS.
+12. **New rule or feature = new test** in `poc/backend/tests/`.
+13. **Detector changes** (`monitor/cli/check.py`, `monitor/cli/inject.py`, `monitor/detection/` or a threshold): run `python -m monitor.cli.inject` and show the table. Every row must say CAUGHT, and the clean and hard-negative rows must PASS.
 
-## How to run the tests (from `poc/`)
+## How to run the tests (from `poc/backend/`)
 
 ```bash
-uvicorn backend.app:app --host 127.0.0.1 --port 8080   # start the dashboard first, every time
+uvicorn api.app:app --host 127.0.0.1 --port 5000   # start the API first, every time (UI: `npm run dev` in poc/frontend, http://localhost:3000)
 python -m pytest -q tests                                 # must pass before anything is "done"; show the output
-python inject.py                                          # after detector changes (rule 13)
+python -m monitor.cli.inject                                          # after detector changes (rule 13)
 ```
 
 Other commands (smoke check, sweep, login, eval, Docker, cron, kill switch) are in [README.md](README.md#commands).

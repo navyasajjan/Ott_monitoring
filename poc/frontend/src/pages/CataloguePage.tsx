@@ -27,8 +27,8 @@ export function CataloguePage() {
 
   return (
     <section className="view on" aria-labelledby="h-cat">
-      <div className="page-head"><div><h1 id="h-cat">Catalogue</h1>
-        <p>Every movie, episode, trailer and short played once for {sw.window_s} s by <span className="mono">python sweep.py</span>.</p></div></div>
+      <div className="page-head"><div><h1 id="h-cat">Title results</h1>
+        <p>The result of every catalogue title the monitor has played. A title check opens each movie, episode, trailer or short, plays it for {sw.window_s} s, one after another, and notes whether it played fine. Start one on the Run tab: tick Movies, Shows, Trailers, Short videos or Other.</p></div></div>
       <div className="kpis" style={{ marginBottom: 16 }}>
         <div className="kpi glass-strong"><div className="v">{sw.checked}<span className="small muted"> / {sw.total}</span></div><div className="l">Checked</div></div>
         {(["PASS", "FAIL", "NOT_AVAILABLE", "ERROR"] as SweepResult[]).map((r) => (
@@ -70,7 +70,7 @@ export function CataloguePage() {
                   <td>{i.run ? <a href={`#run/${i.run}`}>{i.clip ? "clip + screenshot" : "screenshot"}</a> : <span className="muted">—</span>}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={6} className="muted">{sw.checked ? "No items match these filters." : "Not swept yet: python sweep.py --limit 10"}</td></tr>}
+              {!rows.length && <tr><td colSpan={6} className="muted">{sw.checked ? "No items match these filters." : "No titles checked yet: start a title check on the Run tab"}</td></tr>}
             </tbody>
           </table>
         </div>

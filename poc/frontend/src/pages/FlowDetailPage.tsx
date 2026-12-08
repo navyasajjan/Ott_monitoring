@@ -22,7 +22,7 @@ export function FlowDetailPage({ id, toast }: { id: number; toast: (m: string) =
     return () => clearInterval(t);
   }, [id]);
   if (flow === undefined || !actions) return <section className="view on"><div className="glass card">Loading…</div></section>;
-  if (flow === null) return <section className="view on"><div className="glass card"><h2>Flow not found</h2><a href="#tests">Test Cases</a></div></section>;
+  if (flow === null) return <section className="view on"><div className="glass card"><h2>Flow not found</h2><a href="#tests">Tests</a></div></section>;
 
   const title = Object.fromEntries(actions.map((a) => [a.id, a.title]));
   const v = flow.versions[0];
@@ -35,7 +35,7 @@ export function FlowDetailPage({ id, toast }: { id: number; toast: (m: string) =
 
   return (
     <section className="view on" aria-labelledby="h-fd">
-      <a href="#tests" className="btn btn-ghost btn-sm back"><Icon id="i-left" />Test Cases</a>
+      <a href="#tests" className="btn btn-ghost btn-sm back"><Icon id="i-left" />Tests</a>
       <div className="page-head">
         <div><h1 id="h-fd">{flow.name}</h1>
           <p>Project {flow.project} · target <span className="mono">{d.target}</span> · version {v.version}{" "}

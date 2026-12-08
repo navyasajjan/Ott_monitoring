@@ -50,7 +50,7 @@ Viewer-side automated monitoring for movies, live TV channels and live sports, u
 - **YuppTV runs several OTT clients/apps.** The first client to monitor must be named before anything runs against production.
 - **Access today:** no app source code, internal APIs, player SDK telemetry or streaming infrastructure. Subscriber-side only.
 - **Tech Ops status:** account request submitted. Tech Ops asked **which OTT client** and for **manager / account-manager approval** before provisioning.
-- **Promised to Tech Ops:** one browser session, one playback at a time, **no automatic retries** in production.
+- **Promised to Tech Ops:** one browser session, one playback at a time, **no automatic retries** in production. (aha staging: up to 4 at once, each in its own browser, with the platform team's written OK of 2026-12-08, D-109).
 
 ### Critical path (blocking)
 | # | Action | Owner |
@@ -77,7 +77,7 @@ Internal access is a realistic later ask: player telemetry (PRD-08 Phase 2), int
 | Content | Synthetic fault lab + public test streams (incl. 1 Widevine DRM stream), then 3–5 approved channels; a monitor can also take typed channel, movie, series and episode names, find each through the app's search like a viewer (never a direct URL, never just the first result) and play it, at most 50 per monitor, each searched and checked again every round (D-76; the catalogue picker of D-75 is kept for saved monitors) | All live channels, live sports, movie catalog, app pages |
 | Account | None at first; then the Tech Ops monitoring account | Same account, automatic login (PRD-11) |
 | Checks | Start, buffering, frozen, black, silence, live stuck | + audio language, subtitles, wrong content, login/paywall, catalog, app health |
-| Schedule | saved monitors (D-62/D-63/D-72): every N minutes (Live TV and VOD each have their own interval, 15 min today), one time, daily, weekly or custom days and times in a timezone; never under the project's approved minimum, a missed slot runs once (no bursts); any run can be cancelled or aborted on its own; **one playback at a time, no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
+| Schedule | saved monitors (D-62/D-63/D-72): every N minutes (Live TV and VOD each have their own interval, 15 min today), one time, daily, weekly or custom days and times in a timezone; never under the project's approved minimum, a missed slot runs once (no bursts); any run can be cancelled or aborted on its own; **one playback at a time (aha staging: up to 4 at once, each in its own browser, with the platform team's written OK of 2026-12-08, D-109), no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
 | Alerts | Slack after 2 consecutive failed runs, with clip | Incident states, grouping, P0–P3, AI summaries, runbooks |
 | Dashboards | None | Grafana via OpenQoE |
 | Proof | Fault lab: each fault 20–30×, plus 48 h clean run | Golden set + gates + monthly drills (PRD-07/09) |
@@ -311,7 +311,7 @@ if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFra
 ### 📐 Decision rules (thresholds are decisions; tune via PRD-07)
 | Rule | Condition | Result |
 |---|---|---|
-| BR-201 Start failure | No `currentTime > 0` within 15 s, OR `video.error`, OR manifest/licence 4xx/5xx | FAIL `NO_START` (+ `MANIFEST_4XX` / `LICENSE_FAIL` / `PLAYER_ERROR`) |
+| BR-201 Start failure | No first picture within 15 s (live TV: 30 s, D-105). Start = the first sample with `currentTime > 0` and frames shown (`currentTime > 0` alone when the browser reports no frames: a live player jumps its clock to the live edge before any picture), OR `video.error`, OR manifest/licence 4xx/5xx | FAIL `NO_START` (+ `MANIFEST_4XX` / `LICENSE_FAIL` / `PLAYER_ERROR`) |
 | BR-202 Slow start | Time to first frame 8–15 s | WARN `SLOW_START` (trend only) |
 | BR-203 Stall | Any single stall > 3 s, OR total stall > 5% of the mid-playback time. Start-up stalls (begun within 5 s of the first frame) fail only when one, or all together, last > 3 s, and are not counted in the 5% (D-85). The alert says "at start-up" when that is why | FAIL `BUFFERING` |
 | BR-204 Freeze | **Primary:** `requestVideoFrameCallback` `presentedFrames` flat for 4 s while not paused and not buffering. **Fallback** (rVFC unsupported): `totalVideoFrames` flat for 4 s. **Cross-check:** ffmpeg `freezedetect=n=-60dB:d=4`. If only `freezedetect` fires while frames keep presenting → SUSPECT (likely static content such as a scoreboard/studio graphic) → vision confirm (PRD-04), never a direct FAIL. | FAIL `FROZEN` |

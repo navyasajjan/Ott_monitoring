@@ -1,5 +1,5 @@
 
-// Shapes returned by backend/ (FastAPI).
+// Shapes returned by poc/backend/api (FastAPI).
 export type Result = "PASS" | "WARN" | "FAIL" | "BLOCKED" | "MONITOR_ERROR" | "NOT_AVAILABLE";
 
 export type Source = "platform" | "sweep" | "test" | "fault";
@@ -47,10 +47,10 @@ export interface Sweep {
 }
 
 export interface Sample {
-  t: number;
+  t?: number;  // missing in title-check samples (time stamp only)
   ts: number;
   paused: boolean;
-  rs: number;
+  rs?: number;
   err: string | null;
   frames: number | null;
   pf?: number | null;
@@ -58,6 +58,7 @@ export interface Sample {
 
 export interface Target {
   id: string;
+  title?: string;  // the name shown (targets.yaml title); id stays the internal name
   kind: string;
   type: string;
   env: string;
@@ -70,6 +71,7 @@ export interface Target {
 
 export interface Incident {
   target: string;
+  title?: string;  // the channel / movie / episode name (run title); target stays the id
   reason: string;
   result: Result;
   started_at: string;
@@ -101,7 +103,7 @@ export interface Status {
 
 export interface Job {
   id: number;
-  kind: "live" | "sweep" | "flow" | "monitor" | "login";
+  kind: "live" | "sweep" | "flow" | "monitor" | "login" | "catalogue";
   limit: number;
   state: "queued" | "running" | "done" | "cancelled" | "aborted" | "failed";
   started_at: string | null;
@@ -146,7 +148,7 @@ export type TestResult = "FAIL" | "CLEAR" | "NOT_RUN" | "PASS" | "NOT_APPLICABLE
 // ---------------------------------------------------------------- P1: projects, Action Library, test flows
 
 export interface Project {
-  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string; min_interval_min: number; paused: boolean;
+  id: string; name: string; state: "active" | "blocked" | "draft"; environment: string; devices: string[]; note: string; min_interval_min: number; streams_at_once?: number; paused: boolean;
   targets: string[]; flows: number; published: number; last_run: string | null; runs_24h: number; failures_24h: number;
   catalogue: boolean;  // owns the catalogue target: Check live TV and the sweep run only here
 }
@@ -221,7 +223,7 @@ export type MonitorItem =
   | { kind: "flow"; flow: number; on_fail: "stop" | "continue" }
   | { kind: "title"; id: string; tests: string[]; on_fail: "stop" | "continue" }
   | ({ kind: "search"; target: string; tests: string[]; on_fail: "stop" | "continue" } & SearchEntry)
-  | { kind: "sweep"; limit: number; on_fail: "stop" | "continue" };
+  | { kind: "sweep"; limit: number; types?: string[]; on_fail: "stop" | "continue" };
 
 export interface Monitor {
   id: number; project: string; name: string; environment_id: number | null; account_id: number | null;
@@ -237,7 +239,7 @@ export interface MonitorOptions {
   min_interval_min: number; paused: boolean;
   environments: { id: number; name: string; state: string }[];
   accounts: { id: number; label: string; environment_id: number | null }[];
-  targets: { id: string; live: boolean; source: string; window_s: number | null; env: string; login: boolean }[];
+  targets: { id: string; live: boolean; source: string; window_s: number | null; env: string; login: boolean; title?: string }[];
   tests: { id: string; name: string; category: string; status: TestStatus; only: "" | "live" | "vod" }[];
   flows: { id: number; name: string }[];
   /** Catalogue titles (D-75): the per-monitor limit and seconds per title for the estimate; null = no catalogue. */
@@ -268,6 +270,8 @@ export interface MonitorRunItem {
   n: number; kind: string; item: MonitorItem; state: string; note?: string; run_id?: string | null; flow_run?: number | null;
   name?: string; title?: string; reasons?: string[]; tests?: Record<string, TestResult>;
   stage?: string | null; found?: string | null; method?: string | null;
+  took_s?: number; start_s?: number | null; chrome?: number; at?: string;
+  progress?: { done: number; left: number; passed: number; failed: number; errors: number; now: string | null };  // title check: done / left  // at: start clock; own time, time to first frame (Run screen), parallel lane (D-108)
 }
 
 /** When a scheduled monitor runs (D-72); null = every N minutes (Live TV / VOD). days: 0 = Monday. */
@@ -277,7 +281,7 @@ export interface Schedule {
 export interface MonitorRun {
   id: number; monitor_id: number; name: string; job_id: number | null; state: string; created_at: string;
   job_state: string | null; job_cancel: boolean | null;
-  started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[]; retry_of?: { run: number; item: number } };
+  started_at: string | null; ended_at: string | null; definition: { group: string; items: MonitorItem[]; retry_of?: { run: number; item?: number; items?: number[] } };
   results: { items?: MonitorRunItem[]; note?: string };
 }
 

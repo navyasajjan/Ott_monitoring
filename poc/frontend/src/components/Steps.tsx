@@ -45,7 +45,7 @@ export function runSteps(run: Run, target: Target | undefined, samples: Sample[]
   return [
     ["Run started", run.id, clock(run.started_at), "done"],
     ["Loaded saved login", login ? "own session file for this site" : "public stream, no login needed", "", login && has("SESSION_EXPIRED") ? "fail" : login ? "done" : "pend"],
-    ["Player started", (start != null ? `first frame ${start.toFixed(1)} s after opening` : "no picture within 15 s") + parts(run), start != null ? `+${start.toFixed(1)} s` : "", has("NO_START", "PLAYER_ERROR") ? "fail" : "done"],
+    ["Player started", (start != null ? `first frame ${start.toFixed(1)} s after opening` : `no picture within ${(run.stats.start_limit_s as number | undefined) ?? 15} s`) + parts(run), start != null ? `+${start.toFixed(1)} s` : "", has("NO_START", "PLAYER_ERROR") ? "fail" : "done"],
     ["Watched playback", `${samples.length} samples, one per second${stalls(run)}`, run.duration_s != null ? `${run.duration_s} s` : "", has("BUFFERING", "FROZEN", "LIVE_STALLED", "LIVE_ENDED") ? "fail" : "done"],
     ["Checked the recording", `black ${blackS != null ? `${blackS.toFixed(1)} s` : "n/a"} · silence ${silS != null ? `${silS.toFixed(1)} s` : "not measured here"}`, "", has("BLACK", "AUDIO_SILENT") ? "fail" : "done"],
     ["Decided result", `${run.result}${run.reasons.length && run.result !== "NOT_AVAILABLE" ? ` · ${run.reasons.join(", ")}` : ""}`, "", run.ok || run.result === "NOT_AVAILABLE" ? "done" : "fail"],

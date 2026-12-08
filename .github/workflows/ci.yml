@@ -33,14 +33,14 @@ jobs:
       DATABASE_URL: postgresql://monitor@127.0.0.1:5432/monitor
     defaults:
       run:
-        working-directory: poc
+        working-directory: poc/backend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: poc/requirements*.txt
+          cache-dependency-path: poc/backend/requirements*.txt
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pip install -r requirements-dev.txt
       # -rs lists every skipped test with its reason; a database test skipped here means the service is broken
@@ -73,9 +73,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "$(grep '^ruff==' poc/requirements-dev.txt)" # the pin lives in requirements-dev.txt
+      - run: pip install "$(grep '^ruff==' poc/backend/requirements-dev.txt)" # the pin lives in requirements-dev.txt
       # real errors only (syntax, undefined names, broken comparisons), never style: a red lint is always a bug
-      - run: ruff check --select E9,F63,F7,F82 --target-version py312 poc
+      - run: ruff check --select E9,F63,F7,F82 --target-version py312 poc/backend
 
   security:
     runs-on: ubuntu-24.04
@@ -89,10 +89,10 @@ jobs:
           python-version: "3.12"
       - run: pip install pip-audit==2.7.3
       - name: Known-vulnerable Python packages
-        run: pip-audit -r poc/requirements-dev.txt
+        run: pip-audit -r poc/backend/requirements-dev.txt
       - name: Leaked secrets (whole history)
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 git /repo --redact --no-banner
       - name: Files that must never be committed (CLAUDE.md rule 8)
         run: |
-          bad=$(git ls-files | grep -E '(^|/)\.env$|(^|/)state[^/]*\.json$|\.har$|(^|/)cookies[^/]*$|^poc/secrets/|^poc/runs/' || true)
+          bad=$(git ls-files | grep -E '(^|/)\.env$|(^|/)state[^/]*\.json$|\.har$|(^|/)cookies[^/]*$|^poc/(backend/)?secrets/|^poc/(backend/)?runs/' || true)
           if [ -n "$bad" ]; then echo "Must not be in git:"; echo "$bad"; exit 1; fi

@@ -9,7 +9,7 @@ const STATE: Record<Project["state"], [string, string, string]> = {
 /** Landing page (ui.md §2): every configured OTT project. Choosing one sets the context for every other screen. */
 export function ProjectsPage({ projects, current, choose }: { projects: Project[] | null; current: string; choose: (id: string) => void }) {
   if (!projects) return <section className="view on"><div className="glass card">Loading…</div></section>;
-  const open = (id: string) => { choose(id); location.hash = "tests"; };
+  const open = (id: string) => { choose(id); location.hash = "project"; };  // details of the project (D-109); the dropdown still switches
   return (
     <section className="view on" aria-labelledby="h-pr">
       <div className="page-head"><div><h1 id="h-pr">Projects</h1>

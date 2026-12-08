@@ -9,7 +9,7 @@ export const RES: Record<Result, [string, string]> = {
 };
 
 export const SOURCE: Record<Source, [string, string, string]> = {
-  platform: ["s-platform", "i-target", "Platform"], sweep: ["s-sweep", "i-book", "Catalogue sweep"],
+  platform: ["s-platform", "i-target", "Platform"], sweep: ["s-sweep", "i-book", "Title check"],
   test: ["s-test", "i-play", "Test stream"], fault: ["s-fault", "i-flask", "Fault lab"],
 };
 
@@ -18,19 +18,18 @@ export const REASON_ICON: Record<string, string> = { FROZEN: "i-snow", BLACK: "i
 /** Main navigation (plan v2 §4, D-65): the Projects landing, then the items that work inside the chosen project.
  * [hash id, label, sub-pages shown as tabs]. Packages and pipelines are gone: a monitor does both (D-62). */
 export const NAV_MAIN: [string, string, [string, string][]][] = [
-  ["overview", "Overview", [["overview", "Monitors"], ["live", "Active Runs"]]],
-  ["tests", "Test Cases", [["tests", "Test Cases"], ["rules", "Detection rules"]]],
-  ["flows", "Test Flows", [["flows", "Test Flows"], ["actions", "Action Library"]]],
-  ["runs", "Run History", [["runs", "Runs"], ["monitorruns", "Monitor runs"], ["catalogue", "Catalogue sweep"]]],
-  ["incidents", "Issues & Logs", []],
-  ["reports", "Reports", []],
-  ["discovery", "App Discovery", []],
+  ["runnow", "Run", [["runnow", "Run"], ["live", "Active Runs"], ["runs", "History"], ["catalogue", "Title results"]]],  // History includes monitor runs (D-111)
+  ["content", "Catalogue", []],
+  // ["overview", "Overview", []],  // hidden on the user's request (D-112); OverviewPage kept. Active Runs moved to Run (D-110)
+  ["tests", "Tests", [["tests", "Tests"], /* ["rules", "Detection rules"], hidden 2026-12-08 (user); page #rules still works */ ["actions", "Action Library"]]],  // test cases + flows on one screen (D-107)
+  ["reports", "Reports", [["reports", "Reports"], ["incidents", "Incidents"]]],  // Issues & Logs is a tab of Reports (D-113)
+  // ["discovery", "App Discovery", []],  // hidden on the user's request; AppDiscoveryPage kept, still opens at #discovery
   ["logins", "Logins & Test Accounts", []],
   ["settings", "Project Settings", []],
 ];
 /** Every routable page id and its main item. */
-export const NAV_OF: Record<string, string> = Object.fromEntries([["projects", "projects"], ["schedules", "projects"], ...NAV_MAIN.flatMap(([id, , subs]) =>
-  (subs.length ? subs : [[id, ""]]).map(([sub]) => [sub, id]))]);
+export const NAV_OF: Record<string, string> = Object.fromEntries([["projects", "projects"], ["schedules", "projects"], ["project", "projects"], ["monitorruns", "runnow"], ...NAV_MAIN.flatMap(([id, , subs]) =>
+  (subs.length ? subs : [[id, ""]]).map(([sub]) => [sub, id])), ["flows", "tests"]]);  // old #flows links open Tests filtered to flows
 
 export const SWEEP_RES: Record<SweepResult, [string, string, string]> = {
   PASS: ["b-ok", "i-check", "Pass"], FAIL: ["b-bad", "i-x", "Fail"],

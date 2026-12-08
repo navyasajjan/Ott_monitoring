@@ -106,7 +106,7 @@ export function FlowBuilderPage({ id, project, projects, toast }: { id: number |
   const v = flow?.versions[0];
   return (
     <section className="view on" aria-labelledby="h-fb">
-      <a href={id ? `#flow/${id}` : "#tests"} className="btn btn-ghost btn-sm back"><Icon id="i-left" />{id ? "Back to the flow" : "Test Cases"}</a>
+      <a href={id ? `#flow/${id}` : "#tests"} className="btn btn-ghost btn-sm back"><Icon id="i-left" />{id ? "Back to the flow" : "Tests"}</a>
       <div className="page-head">
         <div><h1 id="h-fb">{id ? `Edit: ${flow?.name ?? ""}` : "New test flow"}</h1>
           <p>Project <b>{projectId}</b>{v && <> · version {v.version} <Badge c={VERSION_STATE[v.state][0]} i={VERSION_STATE[v.state][1]}>{VERSION_STATE[v.state][2]}</Badge>

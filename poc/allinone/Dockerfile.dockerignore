@@ -1,0 +1,13 @@
+# Build context is poc/. Never in the image: logins, keys, run evidence (Safety 8), local installs and builds.
+**/.env
+**/.env.*
+!backend/.env.example
+backend/secrets/
+backend/runs/
+**/.venv*/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/.vercel/

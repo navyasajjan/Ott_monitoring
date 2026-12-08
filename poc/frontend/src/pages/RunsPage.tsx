@@ -1,26 +1,86 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Overview, Source } from "../api/types";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { getJSON } from "../api/client";
+import type { MonitorRun, Overview, Run, Source } from "../api/types";
 import { Badge, ResultBadge, SourceBadge } from "../components/Badge";
 import { Icon } from "../components/Icon";
+import { JobControl, runWord } from "../components/JobControl";
 import { PAGE, SOURCE } from "../constants/labels";
 import { dayTime } from "../utils/format";
 
-export function RunsPage({ ov, filter, setFilter }: { ov: Overview; filter: string; setFilter: (s: string) => void }) {
+const took = (r: MonitorRun) => r.started_at && r.ended_at ? `${Math.round((+new Date(r.ended_at) - +new Date(r.started_at)) / 1000)} s` : "—";
+const counts = (r: MonitorRun) => {
+  const items = r.results.items ?? [];
+  if (!items.length) return `${r.definition.items?.length ?? 0} items`;
+  const n = (s: string) => items.filter((i) => i.state === s).length;
+  return [[n("PASSED"), "passed"], [n("FAILED"), "failed"], [n("ERROR"), "could not run"], [n("BLOCKED"), "blocked"],
+    [n("ABORTED"), "aborted"], [n("CANCELLED"), "cancelled"]].filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(" · ") || `${items.length} items`;
+};
+
+type Entry = { at: string; check: Run } | { at: string; group: MonitorRun; checks: Run[] };
+
+/** History (D-111): History and Monitor runs on one screen. Grouped: each monitor run is one row that opens to its
+ * checks; checks started outside a monitor run (terminal, cron, sweep batch, fault lab) are rows of their own.
+ * Ungrouped: one row per check, as before. Check rows: GET /api/overview; groups: GET /api/projects/{p}/monitor-runs. */
+export function RunsPage({ ov, project, filter, setFilter }: { ov: Overview; project: string; filter: string; setFilter: (s: string) => void }) {
   const [res, setRes] = useState("");
   const [src, setSrc] = useState("");
   const [page, setPage] = useState(0);
+  const [grouped, setGrouped] = useState(true);
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const [mruns, setMruns] = useState<MonitorRun[]>([]);
+  useEffect(() => {
+    const load = () => getJSON<MonitorRun[]>(`/api/projects/${project}/monitor-runs?limit=500`).then(setMruns).catch(() => setMruns([]));
+    load();
+    const t = window.setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, [project]);
   // sweep items are one run each: filter them with Source, not one target entry per title
   const names = useMemo(() => [...new Set(ov.runs.filter((r) => r.source !== "sweep").map((r) => r.target))].sort(), [ov.runs]);
-  const rows = ov.runs.filter((r) => (!filter || r.target === filter) && (!res || r.result === res) && (!src || r.source === src));
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const filtered = !!(filter || res || src);
+  const match = (r: Run) => (!filter || r.target === filter) && (!res || r.result === res) && (!src || r.source === src);
+
+  const entries = useMemo<Entry[]>(() => {
+    const checks = ov.runs.filter(match);
+    if (!grouped) return checks.map((check) => ({ at: check.started_at, check }));
+    const owner = new Map<string, number>();
+    for (const m of mruns) for (const i of m.results.items ?? []) if (i.run_id) owner.set(i.run_id, m.id);
+    const inGroup = new Map<number, Run[]>();
+    const out: Entry[] = [];
+    for (const c of checks) {
+      const g = owner.get(c.id);
+      if (g == null) out.push({ at: c.started_at, check: c });
+      else inGroup.set(g, [...(inGroup.get(g) ?? []), c]);
+    }
+    // a group shows when one of its checks matches the filters; unfiltered, every monitor run shows (queued, flow-only, cancelled too)
+    for (const m of mruns) if (inGroup.has(m.id) || !filtered) out.push({ at: m.started_at ?? m.created_at, group: m, checks: inGroup.get(m.id) ?? [] });
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }, [ov.runs, mruns, grouped, filter, res, src]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pages = Math.max(1, Math.ceil(entries.length / PAGE));
   const p = Math.min(page, pages - 1);
-  useEffect(() => setPage(0), [filter, res, src]);
+  useEffect(() => setPage(0), [filter, res, src, grouped]);
+  const flip = (id: number) => { const n = new Set(open); if (n.has(id)) n.delete(id); else n.add(id); setOpen(n); };
+  const nChecks = entries.reduce((k, e) => k + ("check" in e ? 1 : e.checks.length), 0);
+  const nGroups = entries.filter((e) => "group" in e).length;
+
+  const CheckRow = ({ r, inner }: { r: Run; inner?: boolean }) => (
+    <tr className={`click${inner ? " sub-row" : ""}`} tabIndex={0} onClick={() => (location.hash = `run/${r.id}`)} onKeyDown={(e) => e.key === "Enter" && (location.hash = `run/${r.id}`)}>
+      <td className="num" title={r.started_at} style={inner ? { paddingLeft: 34 } : undefined}>{dayTime(r.started_at)}</td>
+      <td><SourceBadge s={r.source} /></td>
+      <td><b>{r.title}</b>{r.title !== r.target && <div className="small muted mono">{r.target}</div>}</td>
+      <td><ResultBadge r={r.result} /></td>
+      <td>{r.summary}</td>
+      <td className="num">{r.duration_s != null ? `${Math.round(r.duration_s)} s` : "—"}</td>
+      <td>{r.label ? <Badge c="b-info" i="i-check">{r.label === "false" ? "False alarm" : r.label === "real" ? "Real" : "Not sure"}</Badge> : <span className="muted">—</span>}</td>
+    </tr>
+  );
 
   return (
     <section className="view on" aria-labelledby="h-runs">
-      <div className="page-head"><div><h1 id="h-runs">Runs</h1><p>Every check from every source, newest first. Only Platform and Catalogue sweep runs count toward failures and incidents.</p></div></div>
-      <div className="glass card" data-spec="RunsTable · GET /api/overview → runs">
+      <div className="page-head"><div><h1 id="h-runs">History</h1><p>Every run and every check, newest first. A run you started (Run now, a schedule) opens to its checks; checks started on their own stand alone. Only Platform and Title check results count toward failures and incidents.</p></div></div>
+      <div className="glass card" data-spec="History · GET /api/overview → runs + GET /api/projects/{p}/monitor-runs">
         <div className="filters">
+          <label className="check"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} />Group by run</label>
           <label className="sr-only" htmlFor="fSource">Source</label>
           <select id="fSource" value={src} onChange={(e) => setSrc(e.target.value)}>
             <option value="">All sources</option>
@@ -36,12 +96,12 @@ export function RunsPage({ ov, filter, setFilter }: { ov: Overview; filter: stri
             <option value="">All results</option>
             {["PASS", "WARN", "FAIL", "NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR"].map((r) => <option key={r} value={r}>{r === "NOT_AVAILABLE" ? "NOT AVAILABLE" : r}</option>)}
           </select>
-          <span className="muted small">{rows.length} runs</span>
+          <span className="muted small">{grouped ? `${nGroups} runs · ` : ""}{nChecks} checks</span>
           {pages > 1 && (
             <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
-              <button className="btn btn-sm" disabled={p === 0} onClick={() => setPage(p - 1)} aria-label="Newer runs"><Icon id="i-left" /></button>
+              <button className="btn btn-sm" disabled={p === 0} onClick={() => setPage(p - 1)} aria-label="Newer"><Icon id="i-left" /></button>
               <span className="small muted num">page {p + 1} of {pages}</span>
-              <button className="btn btn-sm" disabled={p >= pages - 1} onClick={() => setPage(p + 1)} aria-label="Older runs"><span style={{ display: "inline-flex", transform: "rotate(180deg)" }}><Icon id="i-left" /></span></button>
+              <button className="btn btn-sm" disabled={p >= pages - 1} onClick={() => setPage(p + 1)} aria-label="Older"><span style={{ display: "inline-flex", transform: "rotate(180deg)" }}><Icon id="i-left" /></span></button>
             </span>
           )}
         </div>
@@ -49,18 +109,26 @@ export function RunsPage({ ov, filter, setFilter }: { ov: Overview; filter: stri
           <table>
             <thead><tr><th>Time (IST)</th><th>Source</th><th>Title</th><th>Result</th><th>What happened</th><th>Duration</th><th>Label</th></tr></thead>
             <tbody>
-              {rows.slice(p * PAGE, (p + 1) * PAGE).map((r) => (
-                <tr key={r.id} className="click" tabIndex={0} onClick={() => (location.hash = `run/${r.id}`)} onKeyDown={(e) => e.key === "Enter" && (location.hash = `run/${r.id}`)}>
-                  <td className="num" title={r.started_at}>{dayTime(r.started_at)}</td>
-                  <td><SourceBadge s={r.source} /></td>
-                  <td><b>{r.title}</b>{r.title !== r.target && <div className="small muted mono">{r.target}</div>}</td>
-                  <td><ResultBadge r={r.result} /></td>
-                  <td>{r.summary}</td>
-                  <td className="num">{r.duration_s != null ? `${Math.round(r.duration_s)} s` : "—"}</td>
-                  <td>{r.label ? <Badge c="b-info" i="i-check">{r.label === "false" ? "False alarm" : r.label === "real" ? "Real" : "Not sure"}</Badge> : <span className="muted">—</span>}</td>
-                </tr>
-              ))}
-              {!rows.length && <tr><td colSpan={7} className="muted">{ov.runs.length ? "No runs match these filters." : "No runs yet: start the monitor with python check.py --no-alert"}</td></tr>}
+              {entries.slice(p * PAGE, (p + 1) * PAGE).map((e) => {
+                if ("check" in e) return <CheckRow key={e.check.id} r={e.check} />;
+                const m = e.group, on = open.has(m.id), w = runWord(m.state, m.job_cancel);
+                return (
+                  <Fragment key={`m${m.id}`}>
+                    <tr className="click group-row" tabIndex={0} aria-expanded={on} onClick={() => flip(m.id)} onKeyDown={(k) => k.key === "Enter" && flip(m.id)}>
+                      <td className="num"><span style={{ display: "inline-flex", transform: on ? "rotate(-90deg)" : "rotate(180deg)", marginRight: 6, verticalAlign: "middle" }}><Icon id="i-left" /></span>{dayTime(m.started_at ?? m.created_at)}</td>
+                      <td><Badge c="b-info" i="i-list">Run #{m.id}</Badge></td>
+                      <td><b>{m.name}</b><div className="small muted">{counts(m)}</div></td>
+                      <td><Badge c={w[0]} i={w[1]}>{w[2]}</Badge></td>
+                      <td className="small">{e.checks.length} check{e.checks.length === 1 ? "" : "s"}{filtered && e.checks.length < (m.results.items?.length ?? 0) ? " match the filters" : ""} · <a href={`#monitorrun/${m.id}`} onClick={(k) => k.stopPropagation()}>Open run</a></td>
+                      <td className="num">{took(m)}</td>
+                      <td onClick={(k) => k.stopPropagation()}><JobControl job={m.job_id} state={m.state} aborting={m.job_cancel} /></td>
+                    </tr>
+                    {on && (e.checks.length ? e.checks.map((c) => <CheckRow key={c.id} r={c} inner />)
+                      : <tr className="sub-row"><td colSpan={7} className="small muted" style={{ paddingLeft: 34 }}>No playback checks in this run (queued, cancelled, or flows only): <a href={`#monitorrun/${m.id}`}>open the run</a> for its items.</td></tr>)}
+                  </Fragment>
+                );
+              })}
+              {!entries.length && <tr><td colSpan={7} className="muted">{ov.runs.length || mruns.length ? "Nothing matches these filters." : "No runs yet: start one on Run."}</td></tr>}
             </tbody>
           </table>
         </div>

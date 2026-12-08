@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ContentPicker } from "./ContentPicker";
 import { createPortal } from "react-dom";
 import { sendJSON } from "../api/client";
 import type { Monitor, MonitorItem, MonitorOptions, Schedule, SearchEntry } from "../api/types";
@@ -14,7 +15,7 @@ const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) =>
 const TYPES: [Schedule["type"], string][] = [["interval", "Every N minutes"], ["once", "One time"], ["daily", "Daily"], ["weekly", "Weekly"], ["custom", "Custom (days and times)"]];
 
 /** The Overview selection a new schedule starts from: test case ids and flow ids. */
-export interface Preset { tests: string[]; flows: number[] }
+export interface Preset { tests: string[]; flows: number[]; titles?: string[] }  // titles: ticked on the Catalogue page
 
 /** New / edit monitor (D-71), in groups: Where (environment, test account, targets), What (test cases, flows),
  * How long (playback), How often (run once / schedule with Live TV and VOD minutes / continuous), If something fails,
@@ -27,12 +28,13 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
   const sweep = items.find((i) => i.kind === "sweep");
   const titleItems = items.filter((i): i is Extract<MonitorItem, { kind: "title" }> => i.kind === "title");
   const searchItems = items.filter((i): i is Extract<MonitorItem, { kind: "search" }> => i.kind === "search");
-  const [name, setName] = useState(mon?.name ?? (preset ? `Schedule · ${preset.tests.length + preset.flows.length} selected` : ""));
+  const [name, setName] = useState(mon?.name ?? (preset?.titles ? `Schedule · ${preset.titles.length} title${preset.titles.length === 1 ? "" : "s"}`
+    : preset ? `Schedule · ${preset.tests.length + preset.flows.length} selected` : ""));
   const [env, setEnv] = useState<number | "">(mon?.environment_id ?? opts.environments.find((e) => e.state === "active")?.id ?? "");
   const [acc, setAcc] = useState<number | "">(mon?.account_id ?? "");
-  const [targets, setTargets] = useState(new Set(preset ? opts.targets.map((t) => t.id) : checks.map((c) => c.target)));
+  const [targets, setTargets] = useState(new Set<string>(preset?.titles ? [] : preset ? opts.targets.map((t) => t.id) : checks.map((c) => c.target)));
   const [tests, setTests] = useState(new Set(preset?.tests ?? [...checks, ...titleItems, ...searchItems].flatMap((c) => c.tests)));
-  const [picked, setPicked] = useState(new Set(titleItems.map((t) => t.id)));  // catalogue titles saved before D-76: kept, still run
+  const [picked, setPicked] = useState(new Set(preset?.titles ?? titleItems.map((t) => t.id)));  // catalogue titles: from the Catalogue page, or saved before D-76
   const [entries, setEntries] = useState<SearchEntry[]>(searchItems.map(({ name, type, language, season, episode }) => ({ name, type, language, season, episode })));
   const [where, setWhere] = useState(searchItems[0]?.target ?? "");  // the platform target searched on (D-76)
   const [flows, setFlows] = useState(new Set(preset?.flows ?? items.flatMap((i) => (i.kind === "flow" ? [i.flow] : []))));
@@ -143,18 +145,23 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
                 {t.only && <span className="muted small">{t.only === "live" ? "Live TV only" : "VOD only"}</span>}</label>))}</fieldset>))}</div>
           <div className="small muted">What to watch · found through the app's search, opened and played like a viewer, with the test cases above · searched again every round
             {chosen.some((t) => t.only) && <> · Live-TV-only and VOD-only tests show "Not applicable" on the other kind</>}</div>
+          {opts.titles && <div style={{ marginBottom: 10 }}>
+            <div className="small" style={{ margin: "0 0 6px" }}><b>Pick from the catalogue</b> · movies, shows, episodes, trailers, live TV we already have · {picked.size} picked (at most {opts.titles.max})</div>
+            <ContentPicker project={project} picked={picked} setPicked={setPicked} max={opts.titles.max} />
+            <div className="small muted" style={{ margin: "8px 0 0" }}>Or type a name below: the monitor searches the app for it each round (for titles not in the list).</div>
+          </div>}
           {searchOn.length ? <>
             {searchOn.length > 1 && <label className="field">Search in
               <select value={site?.id} onChange={(e) => setWhere(e.target.value)}>{searchOn.map((t) => <option key={t.id} value={t.id}>{t.id}</option>)}</select></label>}
             <SearchEntries entries={entries} setEntries={setEntries} languages={sx.languages} max={sx.max - picked.size} />
           </> : <p className="small muted" style={{ margin: 0 }}>No platform target{envName ? ` in ${envName}` : ""}: searching needs the app's own pages.</p>}
-          {picked.size > 0 && <p className="small notice" style={{ margin: 0 }}>{picked.size} catalogue title{picked.size === 1 ? "" : "s"} picked before search monitors (D-75): kept and still checked every round.
+          {picked.size > 0 && !opts.titles && <p className="small notice" style={{ margin: 0 }}>{picked.size} catalogue title{picked.size === 1 ? "" : "s"} {preset?.titles ? "picked on the Catalogue page: each is played every round, one at a time." : "picked before search monitors (D-75): kept and still checked every round."}
             <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => setPicked(new Set())}>Remove them</button></p>}
           <div className="small muted">Test flows · published only · each on its own target, after the checks</div>
           <div className="pick">{opts.flows.length ? opts.flows.map((f) => (
             <label key={f.id} className="check"><input type="checkbox" checked={flows.has(f.id)} onChange={() => flip(flows, f.id, setFlows)} />{f.name}</label>
           )) : <p className="small muted" style={{ margin: 0 }}>No published flows in this project.</p>}</div>
-          {opts.targets.some((t) => t.login) && <label className="field">Catalogue batch (titles, 0 = none)
+          {opts.targets.some((t) => t.login) && <label className="field">Titles to check from the catalogue (0 = none)
             <input type="number" min={0} max={200} value={batch} onChange={(e) => setBatch(Math.max(0, Math.min(200, Number(e.target.value) || 0)))} />
             <span className="muted small">at most 200, then it stops for your review · only with Run once</span></label>}
         </fieldset>
