@@ -4,7 +4,7 @@
 - [x] CI (D-88): first run on PR #6 (2026-12-07): pip-audit found python-dotenv 1.0.1 and pytest 8.3.4; pins raised (D-89); then tests, UI, lint, security all green
 - [x] Python 3.12 + every pin incl. playwright 1.49.1 and ruff in `poc/.venv312`, same pins as CI (`requirements-dev.txt`, D-96, 2026-12-07)
 - [x] Pinned packages installed in `poc/.venv` (2026-12-07, user OK): every pin exact except playwright (1.49.1 does not build on Python 3.15 here; the venv uses the system 1.65.2; CI and Docker run 1.49.1 on 3.12)
-- [ ] **User:** Vercel check fails on PR #6: the Vercel project is linked to this repo with no Root Directory (set it to `poc/dashboard/web` or unlink the repo)
+- [ ] **User:** Vercel check fails on PR #6: the Vercel project is linked to this repo with no Root Directory (set it to `poc/frontend` (moved 2026-12-08, D-100) or unlink the repo)
 - [x] Code review of PRs #2-#5 incl. `feat/dashboard-run-panel` (5 passes, 2026-12-05); fixes still on the tip done (D-83)
 - [ ] **User:** merge the stack: retarget #3 to `main` (its base `feat/dashboard-run-panel` has no PR), then #2, #3, #4, #5 with *Create a merge commit* (not squash), then the stabilize branch
 - [ ] Review leftovers (2026-12-05): ads gating in decide() can hide NO_START while `ad_playing` is unverified on aha; first request per thread fails after a Postgres restart (stale connection); PRD still says SQLite (D-52, rule 16); player_api hard-codes `video` and the hover point (rule 11); new PLAY_WAIT_S without a test_decide case; read_tracks says PASS on empty dash.js lists

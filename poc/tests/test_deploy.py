@@ -10,7 +10,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from monitor import config, jobqueue, worker
-from monitor.dashboard.app import app
+from backend.app import app
 
 POC = Path(__file__).resolve().parents[1]
 

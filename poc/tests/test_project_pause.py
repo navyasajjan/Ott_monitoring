@@ -17,7 +17,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from monitor import config, db, flowstore, jobqueue, monitors, pause, runner, sweep, worker  # noqa: E402
-from monitor.dashboard.app import app as dash_app  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
 from monitor.detection.rules import Verdict  # noqa: E402
 from monitor.flow.validate import validate  # noqa: E402
 

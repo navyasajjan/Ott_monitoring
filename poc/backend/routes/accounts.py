@@ -11,8 +11,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from monitor import config, db, flowstore
-from monitor.dashboard.routes.jobs import enqueue
-from monitor.dashboard.services.readers import status
+from backend.routes.jobs import enqueue
+from backend.services.readers import status
 
 router = APIRouter()
 

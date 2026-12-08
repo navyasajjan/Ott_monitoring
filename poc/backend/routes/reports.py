@@ -17,7 +17,7 @@ from psycopg import OperationalError
 
 from monitor import config, db, flowstore
 from monitor import incidents as incidents_db
-from monitor.dashboard.services.readers import COUNTED, all_runs, incidents, project_of_run
+from backend.services.readers import COUNTED, all_runs, incidents, project_of_run
 
 router = APIRouter()
 NOT_JUDGED = ("NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR")  # neither a pass nor a fail (D-29, BR-003, BR-004)

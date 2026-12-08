@@ -17,7 +17,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from monitor import config, db, jobqueue, monitors, worker  # noqa: E402
-from monitor.dashboard.app import app as dash_app  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
 
 TARGETS = [{"name": "live1", "live": True, "kind": "hls", "source": "test", "url": "https://x/a.m3u8"},
            {"name": "chan", "kind": "page", "project": "aha", "url": "https://x/live"}]
@@ -198,7 +198,7 @@ def test_incident_actions_refuse_unknown_incidents_empty_notes_and_bad_actions(c
 
 
 def test_an_operator_acts_only_on_incidents_of_its_own_projects(client: TestClient) -> None:
-    from monitor.dashboard import security
+    from backend import security
 
     failed_run("20261207-100000_chan")  # chan belongs to aha
     op, ui = security.User("op", "operator", frozenset({"test-streams"})), {"x-monitor-request": "1"}
@@ -402,7 +402,7 @@ def test_runs_of_a_disabled_or_removed_test_stream_stay_in_test_streams(report_r
 
 def test_catalogue_incidents_belong_to_the_catalogue_project(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from monitor import sweep
-    from monitor.dashboard import security
+    from backend import security
 
     monkeypatch.setattr(config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS] + [{"name": sweep.TARGET, "kind": "page", "project": "aha"}])
     op, ui = security.User("op", "operator", frozenset({"aha"})), {"x-monitor-request": "1"}

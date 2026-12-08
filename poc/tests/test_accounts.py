@@ -13,7 +13,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from monitor import config, db, jobqueue, pause, worker  # noqa: E402
-from monitor.dashboard.app import app as dash_app  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
 
 TARGETS = [{"name": "chan", "kind": "page", "project": "aha", "url": "https://x/live", "state": "secrets/state-x.json"},
            {"name": "test", "kind": "hls", "source": "test", "url": "https://x/a.m3u8"}]

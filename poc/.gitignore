@@ -3,5 +3,7 @@ secrets/
 runs/
 __pycache__/
 .pytest_cache/
-dashboard/web/node_modules/
-dashboard/web/dist/
+frontend/node_modules/
+frontend/dist/
+frontend/.vercel/
+frontend/.env*.local

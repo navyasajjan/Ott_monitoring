@@ -13,7 +13,7 @@ import psycopg
 import pytest
 
 from monitor import config, db
-from monitor.dashboard.services import readers, runindex
+from backend.services import readers, runindex
 
 TARGETS = [{"name": "chan", "kind": "page", "url": "https://x/live"}, {"name": "test", "kind": "hls", "url": "https://x/a.m3u8"}]
 

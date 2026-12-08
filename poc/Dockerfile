@@ -5,9 +5,9 @@
 # The dashboard's React UI, built here so the image does not depend on a dist/ folder on the build machine.
 FROM node:22-slim AS web
 WORKDIR /web
-COPY dashboard/web/package.json dashboard/web/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY dashboard/web/ ./
+COPY frontend/ ./
 RUN npm run build
 
 FROM mcr.microsoft.com/playwright/python:v1.49.1-noble
@@ -25,10 +25,10 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 RUN python -m playwright install chrome
 COPY *.py targets.yaml app_map.yaml entrypoint.sh ./
 COPY monitor ./monitor
+COPY backend ./backend
 COPY migrations ./migrations
 COPY tests ./tests
-COPY dashboard/api.py ./dashboard/api.py
-COPY --from=web /web/dist ./dashboard/web/dist
+COPY --from=web /web/dist ./frontend/dist
 RUN chmod 755 entrypoint.sh && mkdir -p runs secrets && chown -R pwuser:pwuser /app
 
 USER pwuser

@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from monitor import config, db, jobqueue, monitors, state, worker  # noqa: E402
 from monitor.cli import runmonitor  # noqa: E402
-from monitor.dashboard.app import app as dash_app  # noqa: E402
-from monitor.dashboard.routes import flows as flow_routes  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
+from backend.routes import flows as flow_routes  # noqa: E402
 from monitor.detection.rules import Verdict  # noqa: E402
 
 TARGETS = [{"name": "live1", "live": True, "kind": "hls", "source": "test", "url": "https://streams.example.org/a.m3u8"},

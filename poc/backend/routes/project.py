@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from monitor import config, db, flowstore, streams
-from monitor.dashboard.services.readers import audit
+from backend.services.readers import audit
 from monitor.playback import player_api
 from monitor.playback.browser import APP
 

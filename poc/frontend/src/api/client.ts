@@ -1,4 +1,4 @@
-// Fetch helpers for dashboard/api.py.
+// Fetch helpers for backend/ (FastAPI).
 /** Sent with every change: the server refuses changes without it, so another site cannot make them (D-84). */
 export const WRITE_HEADERS = { "Content-Type": "application/json", "X-Monitor-Request": "1" };
 export async function getJSON<T>(url: string): Promise<T> {

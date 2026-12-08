@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from monitor.dashboard.app import app as dash_app  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
 from tests.test_security import UI, env  # noqa: E402,F401  (same fixture: own runs/, test targets)
 
 

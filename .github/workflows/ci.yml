@@ -54,14 +54,14 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: poc/dashboard/web
+        working-directory: poc/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: poc/dashboard/web/package-lock.json
+          cache-dependency-path: poc/frontend/package-lock.json
       - run: npm ci
       - run: npm run build # tsc type check + vite build
 

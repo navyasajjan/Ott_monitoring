@@ -13,8 +13,8 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from monitor import config, flowstore, sweep
-from monitor.dashboard.routes.jobs import enqueue, refuse_if_paused
-from monitor.dashboard.services.readers import all_runs, audit, status
+from backend.routes.jobs import enqueue, refuse_if_paused
+from backend.services.readers import all_runs, audit, status
 from monitor.flow.engine import SPECS
 from monitor.flow.validate import validate
 from monitor.playback.browser import APP

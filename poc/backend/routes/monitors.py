@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
 from monitor import config, db, flowstore, jobqueue, monitors, registry, search, sweep, titles
-from monitor.dashboard.services.readers import audit, status
+from backend.services.readers import audit, status
 
 router = APIRouter()
 

@@ -146,7 +146,7 @@ export default function App() {
             <section className="view on">
               <div className="glass card">
                 <h2>{error ? "Can't reach the monitor API" : "Loading…"}</h2>
-                {error && <p className="small muted" style={{ margin: 0 }}>Start the API: <span className="mono">uvicorn dashboard.api:app --host 127.0.0.1 --port 8080</span></p>}
+                {error && <p className="small muted" style={{ margin: 0 }}>Start the API: <span className="mono">uvicorn backend.app:app --host 127.0.0.1 --port 8080</span></p>}
               </div>
             </section>
           ) : (

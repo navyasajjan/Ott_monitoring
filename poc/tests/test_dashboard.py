@@ -14,8 +14,8 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from monitor import config, sweep, worker  # noqa: E402
-from monitor.dashboard.app import app as dash_app  # noqa: E402
-from monitor.dashboard.services import readers  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
+from backend.services import readers  # noqa: E402
 
 SECRET = "sk-TOP-SECRET-123"
 

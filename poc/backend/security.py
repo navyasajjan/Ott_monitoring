@@ -10,7 +10,7 @@
    cannot be told (or that is global) is admin-only.
 
 Users: DASHBOARD_USER / DASHBOARD_PASSWORD in .env (one admin, as before), and/or secrets/dashboard_users.json:
-  [{"user": "ops", "password": "<python -m monitor.dashboard.security hash>", "role": "operator", "projects": ["test-streams"]}]
+  [{"user": "ops", "password": "<python -m backend.security hash>", "role": "operator", "projects": ["test-streams"]}]
 Passwords are stored only as PBKDF2 hashes there; .env keeps its single plain admin password (as before, D-52).
 """
 
@@ -140,7 +140,7 @@ def _job(jid: str) -> str | None:
 
 
 def _run(run_id: str) -> str | None:
-    from monitor.dashboard.services import readers
+    from backend.services import readers
     try:
         facts = readers.run_facts(readers._run_folder(run_id))
     except Exception:  # unknown run: the route itself answers 404
@@ -151,12 +151,12 @@ def _run(run_id: str) -> str | None:
 
 def _incident(key: str) -> str | None:
     """An incident's project, from its target as the reports count it (catalogue titles: the catalogue's project)."""
-    from monitor.dashboard.services import readers
+    from backend.services import readers
     return readers.project_of_run(key.rpartition("@")[0], None)
 
 
 def _catalogue(_: str) -> str | None:
-    from monitor.dashboard.routes.jobs import catalogue_project
+    from backend.routes.jobs import catalogue_project
     return catalogue_project()
 
 
@@ -201,6 +201,6 @@ def refuse(method: str, path: str, headers: Any, user: User) -> tuple[int, str] 
     return None
 
 
-if __name__ == "__main__":  # python -m monitor.dashboard.security hash  -> paste into secrets/dashboard_users.json
+if __name__ == "__main__":  # python -m backend.security hash  -> paste into secrets/dashboard_users.json
     import getpass
     print(hash_password(getpass.getpass("password: ")))

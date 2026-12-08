@@ -113,7 +113,7 @@ def client(pg: None, monkeypatch: pytest.MonkeyPatch):
     from fastapi.testclient import TestClient
 
     from monitor import worker
-    from monitor.dashboard.app import app
+    from backend.app import app
 
     monkeypatch.setattr(worker, "command", lambda kind, args: [sys.executable, "-c", "import time; time.sleep(60)"])
     db.connect().execute("UPDATE projects SET min_interval_min=15, state='active', paused=false WHERE id='test-streams'")

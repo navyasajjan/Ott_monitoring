@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from monitor import config, db, monitors, runner  # noqa: E402
 from monitor.cli import runmonitor  # noqa: E402
-from monitor.dashboard.app import app as dash_app  # noqa: E402
+from backend.app import app as dash_app  # noqa: E402
 from monitor.detection.rules import Verdict  # noqa: E402
 
 TARGETS = [{"name": "chan", "kind": "page", "project": "aha", "env": "staging", "url": "https://x/live", "state": "secrets/default.json"},
@@ -32,7 +32,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     monkeypatch.setattr(config, "ROOT", tmp_path)
     monkeypatch.setattr(config, "load_targets", lambda *a, **k: [dict(t) for t in TARGETS])
     monkeypatch.setattr(runmonitor.pause, "paused_projects", lambda: set())
-    monkeypatch.setattr("monitor.dashboard.routes.jobs.pause.paused_projects", lambda: set())
+    monkeypatch.setattr("backend.routes.jobs.pause.paused_projects", lambda: set())
     con = db.connect()
     # test database (monitor_test) only: this file tests environment and account, pausing is test_project_pause.py
     con.execute("UPDATE projects SET state='active', min_interval_min=15, paused=false WHERE id IN ('aha', 'test-streams')")

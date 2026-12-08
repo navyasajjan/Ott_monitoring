@@ -15,7 +15,7 @@ import psycopg
 from psycopg.types.json import Json
 
 from monitor import config, db
-from monitor.dashboard.services import readers
+from backend.services import readers
 
 SETTLE_S = 300  # files still change after result.json (clip moved or deleted, fault.json, lab clean-up)
 # shortcut: a row is not updated if its folder changes after SETTLE_S, and the index assumes one runs/ folder

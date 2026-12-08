@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from monitor import config
-from monitor.dashboard.services.readers import audit, status
+from backend.services.readers import audit, status
 
 
 router = APIRouter()

@@ -1,5 +1,5 @@
 
-// Shapes returned by dashboard/api.py.
+// Shapes returned by backend/ (FastAPI).
 export type Result = "PASS" | "WARN" | "FAIL" | "BLOCKED" | "MONITOR_ERROR" | "NOT_AVAILABLE";
 
 export type Source = "platform" | "sweep" | "test" | "fault";

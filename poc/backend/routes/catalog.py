@@ -13,8 +13,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from monitor import config, flowstore, monitors, registry
-from monitor.dashboard.routes.flows import Body, api_flow_create
-from monitor.dashboard.services.readers import all_runs
+from backend.routes.flows import Body, api_flow_create
+from backend.services.readers import all_runs
 from monitor.flow.engine import SPECS
 from monitor.playback.browser import PLAY_TARGET
 

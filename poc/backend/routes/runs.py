@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from monitor import config, sweep
 from monitor import incidents as incidents_db
-from monitor.dashboard.services.readers import (
+from backend.services.readers import (
     EVIDENCE,
     LABELS,
     _json,

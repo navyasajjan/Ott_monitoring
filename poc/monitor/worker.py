@@ -234,7 +234,7 @@ def keep_only_worker(hold: Any) -> Any:
 
 def health() -> int:
     """`python worker.py --health` for Docker (D-99): 0 if the worker checked in within WORKER_STALE_S, else 1."""
-    from monitor.dashboard.app import WORKER_STALE_S
+    from backend.app import WORKER_STALE_S
 
     try:
         seen = jobqueue.worker_seen_s()

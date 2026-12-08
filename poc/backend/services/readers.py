@@ -13,8 +13,8 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from monitor import config, evidence, state, sweep
-from monitor.dashboard.services import runindex
-from monitor.dashboard.services.jobs import job_info, services
+from backend.services import runindex
+from backend.services.jobs import job_info, services
 from monitor.detection import rules
 
 

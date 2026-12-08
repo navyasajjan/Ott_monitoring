@@ -47,7 +47,7 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 ## How to run the tests (from `poc/`)
 
 ```bash
-uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   # start the dashboard first, every time
+uvicorn backend.app:app --host 127.0.0.1 --port 8080   # start the dashboard first, every time
 python -m pytest -q tests                                 # must pass before anything is "done"; show the output
 python inject.py                                          # after detector changes (rule 13)
 ```

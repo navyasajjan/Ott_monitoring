@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from monitor import config, jobqueue, monitors, pause, sweep
-from monitor.dashboard.services.readers import audit, status
+from backend.services.readers import audit, status
 
 
 router = APIRouter()

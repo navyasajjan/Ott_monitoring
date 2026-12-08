@@ -179,7 +179,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg: None):
     from fastapi.testclient import TestClient
 
     from monitor import worker
-    from monitor.dashboard.app import app as dash_app
+    from backend.app import app as dash_app
 
     runs = tmp_path / "runs"
     runs.mkdir()

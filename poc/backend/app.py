@@ -2,7 +2,7 @@
 (platform, catalogue sweep, test stream, fault lab). Only platform + sweep runs count toward failures,
 incidents and health (D-29). The dashboard never sends Slack messages.
 
-Run:  uvicorn dashboard.api:app --host 127.0.0.1 --port 8080   (from poc/, after `npm run build` in dashboard/web)
+Run:  uvicorn backend.app:app --host 127.0.0.1 --port 8080   (from poc/, after `npm run build` in frontend/)
 
 The verdict, reasons and summary come from the run's files and rules.summary(); nothing is re-decided here.
 Writes: the kill switch (runs/PAUSE), result labels (runs/labels.jsonl), and queue/stop/cancel of runs
@@ -23,10 +23,10 @@ from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 
 from monitor import config
-from monitor.dashboard import security
-from monitor.dashboard.routes import accounts, catalog, control, flows, jobs, monitors, project, reports, runs
+from backend import security
+from backend.routes import accounts, catalog, control, flows, jobs, monitors, project, reports, runs
 
-WEB = config.ROOT / "dashboard" / "web" / "dist"  # the built React UI
+WEB = config.ROOT / "frontend" / "dist"  # the built React UI
 
 app = FastAPI(title="Stream Monitor dashboard", docs_url=None, redoc_url=None)
 for r in (runs.router, control.router, jobs.router, flows.router, monitors.router, accounts.router, project.router, catalog.router, reports.router):
@@ -51,7 +51,7 @@ def healthz() -> Response:
 
 @app.middleware("http")
 async def guard(request: Request, call_next: Any) -> Response:
-    """Login, CSRF and per-project access for every request (D-84, monitor/dashboard/security.py)."""
+    """Login, CSRF and per-project access for every request (D-84, backend/security.py)."""
     if request.url.path == "/healthz" and request.method == "GET":
         return await run_in_threadpool(healthz)
     client = request.client.host if request.client else None
