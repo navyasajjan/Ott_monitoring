@@ -38,7 +38,7 @@ python backup.py                                          # full database backup
 python runmonitor.py --run ID                             # one queued monitor run (the worker starts this; items in order, stop / carry on, D-63)
 python check.py --target NAME --tests freeze-detection,black-screen --no-alert   # only these tests: other optional checks are skipped (D-63)
 python convert.py                                         # check: every old package / pipeline has its monitor (D-62); --apply was run once 2026-12-01
-python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use monitor_test and are skipped if Postgres is down
+python -m pytest -q tests                                 # decision rules + lab streams (needs ffmpeg); database tests use their own monitor_test_<pid> database (made and dropped per run, D-98) and are skipped if Postgres is down
 HEADLESS=1 python check.py --target control-apple-bipbop --no-alert   # smoke run of one target (no audio check on Windows)
 HEADLESS=1 python check.py --no-alert                     # check every target
 python inject.py                                          # fault table: every row must say CAUGHT
@@ -49,12 +49,15 @@ python sweep.py --limit 10                                # catalogue sweep; res
 python check.py --login <target>                          # login (rules: CLAUDE.md Safety 7); replaces the state file only when you finish, old one kept as .bak
 cd dashboard/web && npm install && npm run build && cd ../..   # build the dashboard UI (after changing web/src)
 
+docker compose --profile deploy up -d --build            # deployment (D-99): Postgres + dashboard (127.0.0.1:8080) + worker, restarted on crash
+docker compose --profile deploy ps                        # each service with its health (dashboard: GET /healthz, worker: python worker.py --health)
+docker compose --profile deploy run --rm --no-deps worker python inject.py          # fault table inside Docker (mute_audio needs its sound card)
+docker compose --profile deploy run --rm --no-deps worker python -m pytest -q tests  # the test suite inside the image
 docker build -t ott-monitor-poc .
 docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" -v "$PWD/secrets:/app/secrets" ott-monitor-poc
-docker run --rm --shm-size=1g --env-file .env -v "$PWD/runs:/app/runs" ott-monitor-poc python inject.py
 ```
 
-Docker setup: `cp .env.example .env` and add the Slack webhook or bot token. Cron on the VM (every 15 min, one stream at a time; the lock in `runs/` stops overlaps):
+Docker setup: `cp .env.example .env`, set `POSTGRES_PASSWORD`, and for the deploy profile `DASHBOARD_USER` / `DASHBOARD_PASSWORD` (inside Docker no request counts as this machine, D-84). Kept across restarts: the `pgdata` volume, `./runs`, `./secrets`. Back up with `python backup.py`. Cron on the VM (every 15 min, one stream at a time; the lock in `runs/` stops overlaps):
 `*/15 * * * * cd /opt/ott-monitor/poc && docker run --rm --shm-size=1g --env-file .env -v $PWD/runs:/app/runs -v $PWD/secrets:/app/secrets ott-monitor-poc >> runs/cron.log 2>&1`
 
 **Kill switch:** `touch runs/PAUSE` (or remove the cron line): stops every project. **Project pause** (D-68): Project Settings → Pause project stops one project (Resume needs the project id typed again and a reason, logged, D-74) (scheduler, worker, API, terminal commands); aha was resumed from the dashboard on 2026-12-03 (reason "ok to test") and is not paused now.
@@ -155,8 +158,10 @@ poc/
   monitor/dashboard/security.py  login, CSRF guard and per-project roles for every request (D-84)
   dashboard/web/src/           React + TypeScript (Vite) UI, same look as the reference mockup: App.tsx (shell), pages/ (one per screen), components/, hooks/, api/ (client + types), utils/, constants/, styles/
   migrations/                  numbered SQL files, applied once each on first connect (D-52); rollback/ holds the undo files
-  docker-compose.yml           Postgres 17 for the monitor, 127.0.0.1 only, password from .env
-  Dockerfile, entrypoint.sh    Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
+  docker-compose.yml           Postgres 17 (127.0.0.1 only); profile deploy adds dashboard + worker with health checks (D-99)
+  Dockerfile, entrypoint.sh    one image: React UI built inside, Chrome stable + Xvfb + PulseAudio null sink + ffmpeg
+  .dockerignore                keeps .env, secrets/, runs/ and venvs out of the image
+  requirements-dev.txt         requirements.txt + dashboard, test and lint pins (CI and the image use it, D-96)
   .env.example                 Slack + session settings (the real .env is never committed)
   runs/                        (generated) evidence per run: log.txt (≤ 200 lines, no tokens, D-31), result/samples/shot/clip; .lock, PAUSE
 ```
@@ -216,6 +221,7 @@ History:
 Git, test and review rules: [CLAUDE.md](CLAUDE.md).
 
 ## Changelog
+- **2026-12-07:** **Ready to deploy** (branch `feat/deploy-readiness`). Public test streams are checked before every play on every path, the manual `check.py` too (D-97): no query string, https only, no platform host, public address only; while one plays its browser cannot reach a private address or a platform CDN. One Compose file runs Postgres, the dashboard and the worker with health checks, restart on crash and data kept on disk (D-99); a job cut short by a database blip is now closed instead of left running. Each test run has its own database and files (D-98). Python 3.12 with every package pinned, the same as CI (D-96).
 - **2026-12-07:** **Dashboard Phase 3** (branch `feat/dashboard-phase3`). **Retry** (D-90): a failed or could-not-run item of a monitor run has a Retry button; it queues that one item again (never automatically; aha asks to confirm first). **Schedules** (D-91): one list of every scheduled monitor in every project with its next 3 runs, last run and Pause / Resume / Stop. **Incidents** (D-92): Acknowledge, Resolve by hand, Reopen, False alarm / Real problem (labels all its runs) and notes, with who did what and when; results and alerts do not change. **Test streams** (D-93): Project Settings of test-streams adds a public HLS / DASH stream (checked once; no query strings, no private hosts), and disables or enables it; kept in the database. **Reports** (D-94): a daily or weekly summary per project (counted like the Overview) and CSV downloads of runs and monitor runs.
 - **2026-12-07:** **Phase 1 review fixes** (D-89). Old results stay as recorded: the 9 aha runs the new start-up stall rule would pass keep their FAIL, with the new reading beside them and on the run page. Each run page shows stall seconds and where start-up time went (page, DRM, player). Alert counts are kept per project, environment, monitor, test and target. A project without its platform OK runs nothing on any path (Check live TV and the sweep only looked at pause before). One bad monitor no longer stops every schedule; a second worker refuses to start. Two vulnerable package pins raised after the first CI run.
 - **2026-12-05:** **A short hiccup right after the picture starts is no longer BUFFERING** (D-85). Stalls in the first 5 s after the first frame fail only when they last over 3 s (one or together); the 5 % rule now counts mid-playback time only. A real start-up stall is still caught and the alert says "at start-up". Re-judged 1,064 saved runs: 9 aha runs with a single 1-2 s start-up stall change from FAIL to PASS, none newly fail. Two new fault rows: `startup_blip` (PASS) and `startup_stall` (BUFFERING); inject.py 26/26 CAUGHT.

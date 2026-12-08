@@ -20,6 +20,9 @@ class FakeCtx:
     def __init__(self, b: FakeBrowser, kw: dict[str, Any]) -> None:
         self.b, self.kw = b, kw
 
+    async def route(self, url: str, handler: object) -> None:  # the test-stream host guard (D-97)
+        pass
+
     async def add_init_script(self, script: str) -> None:  # the DRM start-up timeline (D-89)
         self.init = script
 

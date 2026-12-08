@@ -123,6 +123,19 @@ def kill(proc: subprocess.Popen[bytes]) -> None:
         lock.unlink(missing_ok=True)  # it was this runner's (now ended); never a lock whose owner still runs
 
 
+_unfinished: set[int] = set()  # jobs whose end could not be written (database away at that moment)
+UNFINISHED = "the database was away when this job ended; its result is in the run folder and the job log"
+
+
+def finish_unfinished() -> None:
+    """Once the database answers again: a job whose end could not be written is closed (aborted, with the reason), not
+    left 'running' until the next worker restart. Never re-run (BR-001)."""
+    for jid in sorted(_unfinished):
+        if (jobqueue.get(jid) or {}).get("state") == "running":
+            jobqueue.finish(jid, "aborted", note=UNFINISHED)
+        _unfinished.discard(jid)
+
+
 def run_next() -> bool:
     """Run one queued job to its end. False if there was nothing to run (or not allowed now)."""
     if busy():
@@ -133,6 +146,8 @@ def run_next() -> bool:
     try:
         return _run(job)
     except Exception as e:  # claimed but never finished: never left 'running' with no process behind it
+        if isinstance(e, DbError):
+            _unfinished.add(job["id"])  # closed by finish_unfinished when the database is back
         own = owner_path(job["id"])
         with contextlib.suppress(Exception):
             if own.exists():  # its runner already started: end it too (Ctrl-C keeps the orphan path at restart)
@@ -217,7 +232,20 @@ def keep_only_worker(hold: Any) -> Any:
     return again
 
 
+def health() -> int:
+    """`python worker.py --health` for Docker (D-99): 0 if the worker checked in within WORKER_STALE_S, else 1."""
+    from monitor.dashboard.app import WORKER_STALE_S
+
+    try:
+        seen = jobqueue.worker_seen_s()
+    except Exception:  # noqa: BLE001  # database down: the worker cannot work either
+        return 1
+    return 0 if seen is not None and seen < WORKER_STALE_S else 1
+
+
 def main() -> None:
+    if "--health" in sys.argv:
+        sys.exit(health())
     config.RUNS.mkdir(exist_ok=True)
     hold = only_worker()  # kept open: the lock lives as long as this connection
     if hold is None:
@@ -234,6 +262,7 @@ def main() -> None:
         try:
             hold = keep_only_worker(hold)
             jobqueue.beat()
+            finish_unfinished()
             monitors.settle()  # no run stays Running or Waiting after its job ended (crash, stop, cancel)
             if not run_next():
                 time.sleep(POLL_S)

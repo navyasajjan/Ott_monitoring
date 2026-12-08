@@ -1,0 +1,11 @@
+# Never in the image or the build context: logins, keys, run evidence (Safety 8), local environments.
+.env
+.env.*
+secrets/
+runs/
+.venv*/
+**/__pycache__/
+.pytest_cache/
+dashboard/web/node_modules/
+dashboard/web/dist/
+dashboard/web/.vercel/

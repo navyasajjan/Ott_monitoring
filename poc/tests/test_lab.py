@@ -12,6 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from monitor.faults import streams  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _own_lab_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not the real runs/lab-live: two test runs (or inject.py) at once would overwrite each other's segments."""
+    monkeypatch.setattr(streams, "LAB_DIR", tmp_path / "lab-live")
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_live_source_rolls_and_a_kill_looks_like_a_stall() -> None:
     with streams.live_source() as proc:
@@ -65,3 +71,13 @@ def test_lab_file_waits_out_the_playlist_swap(tmp_path: Path) -> None:
 
     assert asyncio.run(swap()) == b"#EXTM3U"
     assert asyncio.run(streams.read_lab_file(tmp_path / "gone.ts")) is None   # really deleted: 404
+
+
+def test_the_start_wait_rides_out_a_playlist_mid_swap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Docker bind mount answered ENODATA (errno 61) for a read during ffmpeg's rename: not a crash, just not ready."""
+    f = tmp_path / "live.m3u8"
+    assert streams._segments(f) == 0  # not there yet
+    f.write_text("#EXTM3U\n#EXTINF:2,\na.ts\n#EXTINF:2,\nb.ts\n")
+    assert streams._segments(f) == 2
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (_ for _ in ()).throw(OSError(61, "No data available")))
+    assert streams._segments(f) == 0

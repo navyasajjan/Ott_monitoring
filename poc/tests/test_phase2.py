@@ -21,7 +21,7 @@ from monitor.dashboard.app import app as dash_app  # noqa: E402
 from monitor.dashboard.routes import flows as flow_routes  # noqa: E402
 from monitor.detection.rules import Verdict  # noqa: E402
 
-TARGETS = [{"name": "live1", "live": True, "kind": "hls", "source": "test", "url": "https://x/a.m3u8"},
+TARGETS = [{"name": "live1", "live": True, "kind": "hls", "source": "test", "url": "https://streams.example.org/a.m3u8"},
            {"name": "chan", "kind": "page", "project": "aha", "url": "https://x/live"}]
 CHECK = {"kind": "check", "target": "live1", "tests": ["black-screen"], "on_fail": "continue"}
 

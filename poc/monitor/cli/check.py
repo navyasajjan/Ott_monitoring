@@ -24,6 +24,7 @@ def cli() -> None:
     from dotenv import load_dotenv
 
     load_dotenv(config.ROOT / ".env")
+    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]  # a Windows console (cp1252) crashed on Playwright's box-drawn errors
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", action="append", help="check only this target (repeatable)")
     ap.add_argument("--no-alert", action="store_true", help="print results, send nothing to Slack")

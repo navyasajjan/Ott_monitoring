@@ -33,9 +33,27 @@ for r in (runs.router, control.router, jobs.router, flows.router, monitors.route
     app.include_router(r)
 
 
+WORKER_STALE_S = 120  # the worker checks in every few seconds, during a job too (jobqueue.beat)
+
+
+def healthz() -> Response:
+    """For Docker and a load balancer (D-99): 200 while this server and its database answer; 503 otherwise. No login,
+    no data beyond two facts. A stopped worker does not make the dashboard unhealthy (it would restart the wrong
+    container); it shows as worker_ok false and has its own health check (python worker.py --health)."""
+    from monitor import jobqueue
+
+    try:
+        seen = jobqueue.worker_seen_s()
+    except Exception:  # noqa: BLE001  # database down or not set up
+        return JSONResponse({"ok": False, "db": False}, status_code=503)
+    return JSONResponse({"ok": True, "db": True, "worker_ok": seen is not None and seen < WORKER_STALE_S})
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next: Any) -> Response:
     """Login, CSRF and per-project access for every request (D-84, monitor/dashboard/security.py)."""
+    if request.url.path == "/healthz" and request.method == "GET":
+        return await run_in_threadpool(healthz)
     client = request.client.host if request.client else None
     user = security.authenticate(request.headers.get("authorization", ""), client)
     if user is None:

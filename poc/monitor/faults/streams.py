@@ -78,7 +78,7 @@ def live_source(variant: str = "normal") -> Iterator[subprocess.Popen[bytes]]:
     LAB["proc"] = proc
     try:
         playlist, deadline = LAB_DIR / "live.m3u8", time.monotonic() + 30
-        while not (playlist.exists() and playlist.read_text().count("#EXTINF") >= 3):
+        while _segments(playlist) < 3:
             if proc.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("lab live source did not start (is ffmpeg installed?)")
             time.sleep(0.5)
@@ -87,6 +87,15 @@ def live_source(variant: str = "normal") -> Iterator[subprocess.Popen[bytes]]:
         proc.kill()
         proc.wait()
         LAB.pop("proc", None)
+
+
+def _segments(playlist: Path) -> int:
+    """Segments listed so far; 0 while ffmpeg swaps the file (on a Docker bind mount a read mid-swap fails with
+    ENODATA, not FileNotFoundError: seen 2026-12-07)."""
+    try:
+        return playlist.read_text().count("#EXTINF")
+    except OSError:
+        return 0
 
 
 def subs_cues(text: str = "the quick brown fox jumps over the lazy dog", shift: float = 0) -> str:

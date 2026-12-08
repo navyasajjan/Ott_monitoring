@@ -28,6 +28,10 @@ TTL_S, BACKOFF_S = 5, 30
 _seen: dict[str, Any] = {"at": 0.0, "rows": [], "down_until": 0.0}
 
 
+class NotAllowed(Exception):
+    """A test target that may not be played (play_problem)."""
+
+
 def rows() -> list[dict[str, Any]]:
     return db.connect().execute("SELECT * FROM test_streams ORDER BY name").fetchall()
 
@@ -75,6 +79,10 @@ def check(name: str, kind: str, url: str, taken: set[str]) -> str | None:
         return f"{name} is already a target"
     if name.startswith(RESERVED):
         return f"a name may not start with {', '.join(RESERVED)} (used by catalogue and lab runs)"
+    return _url_problem(url, (".m3u8",) if kind == "hls" else (".mpd",))
+
+
+def _url_problem(url: str, ends: tuple[str, ...]) -> str | None:
     u = urlsplit(url)
     if u.scheme != "https" or not u.hostname:
         return "the URL must start with https://"
@@ -82,15 +90,42 @@ def check(name: str, kind: str, url: str, taken: set[str]) -> str | None:
         return "the URL has a query string (?...): it may hold a token. Use a public stream URL without one"
     if u.username or u.password:
         return "the URL must not hold a user name or password"
-    host = u.hostname.lower()
+    if _platform_host(u.hostname):
+        return "this looks like a platform's own stream: only public test streams here; a platform needs the written OK (Safety 3)"
+    if not u.path.lower().endswith(ends):
+        return f"the URL must end with {' or '.join(ends)}"
+    return None
+
+
+def _platform_host(host: str) -> bool:
+    host = host.lower().rstrip(".")
     # "aha" only as a whole label (aha.video), the longer words also as a start (manoramamax, myplexcdn)
     words = any(label == w or (len(w) > 3 and label.startswith(w)) for label in host.split(".") for w in PLATFORM_WORDS)
-    if words or any(host == d or host.endswith("." + d) for d in platform_domains()):
-        return "this looks like a platform's own stream: only public test streams here; a platform needs the written OK (Safety 3)"
-    want = ".m3u8" if kind == "hls" else ".mpd"
-    if not u.path.lower().endswith(want):
-        return f"an {kind.upper()} URL ends with {want}"
+    return words or any(host == d or host.endswith("." + d) for d in platform_domains())
+
+
+def host_problem(host: str) -> str | None:
+    """Why the browser may not fetch from this host while it plays a test stream (D-97); None if it may."""
+    if _platform_host(host):
+        return "a platform host (Safety 3)"
+    if not _public_ip(host):
+        return "not a public internet address"
     return None
+
+
+def play_problem(target: dict[str, Any]) -> str | None:
+    """Why this target may not be played, checked before every play on every path (check.py, worker, sweep, flows,
+    D-97); None if it may. Only `source: test` targets are checked: platform targets are cleared by Safety 3, and lab
+    streams are inject.py's own on this machine."""
+    if target.get("source") != "test":
+        return None
+    if target.get("kind") not in ("hls", "dash"):
+        return "a test target must be a public HLS or DASH stream (kind hls / dash)"
+    for k in ("url", "license_url"):
+        if target.get(k) and (why := _url_problem(target[k], (".m3u8", ".mpd") if k == "url" else ("",))):
+            return f"{k}: {why}"
+    host = urlsplit(target["url"]).hostname or ""
+    return f"url: {host} is {why}" if (why := host_problem(host)) else None
 
 
 def _public_ip(host: str) -> str | None:

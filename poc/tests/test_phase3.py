@@ -247,7 +247,7 @@ def test_an_added_stream_becomes_a_test_target_and_disable_takes_it_out(client: 
     ({"url": "https://streams.example.org/bbb/master.m3u8?token=abc"}, "query string"),
     ({"url": "http://streams.example.org/bbb/master.m3u8"}, "https://"),
     ({"url": "https://u:p@streams.example.org/bbb/master.m3u8"}, "user name"),
-    ({"url": "https://streams.example.org/bbb/manifest.mpd"}, "ends with .m3u8"),
+    ({"url": "https://streams.example.org/bbb/manifest.mpd"}, "end with .m3u8"),
     ({"name": "control"}, "already a target"),
     ({"name": "old-live"}, "already a target"),  # commented out in targets.yaml: may come back
     ({"name": "aha"}, "already a target"),
@@ -428,4 +428,4 @@ def test_a_dashboard_stream_whose_host_turned_private_is_not_played(monkeypatch:
 
     monkeypatch.setattr(streams, "_public_ip", lambda host: None)
     t = {"name": "bbb", "source": "test", "kind": "hls", "url": "https://x.example/a.m3u8", "added": "dashboard"}
-    assert "no longer a public" in runmonitor.where(t, {})
+    assert "not a public internet address" in runmonitor.where(t, {})

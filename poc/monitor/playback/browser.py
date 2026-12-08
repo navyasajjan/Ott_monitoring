@@ -15,10 +15,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
-from monitor import config
+from monitor import config, streams
 from monitor.checks import ads, availability, content, controls, subtitles
 from monitor.config import TEST_KINDS, needs_login, state_path
 from monitor.detection.media import crop_area, detect, linux_capture, run
@@ -233,6 +234,32 @@ MEDIA_CODES = {"BLACK", "AUDIO_SILENT", "FROZEN"}  # need the ffmpeg pass on the
 ALWAYS = {"SESSION_EXPIRED", "MONITOR_ERROR"}  # never hidden by a selection: an expired login blocks every test
 
 
+PLAYER_LIB = "https://cdn.jsdelivr.net/"  # where HARNESS_HTML and SHAKA_HTML load hls.js / Shaka from
+
+
+async def _guard(say: Callable[[str], None], known: list[str]) -> Callable[[Any], Awaitable[None]]:
+    """A test stream's browser fetches only from public, non-platform hosts (D-97): its manifest could name a private
+    address (our network) or a platform CDN (Safety 3). One DNS check per host per run; the `known` URLs' hosts are
+    checked before the page opens, so the start-up time does not include those lookups.
+    shortcut: Chrome resolves the host again itself, so a host that changes its answer between the two lookups is
+    not caught; pin Chrome's resolver (--host-resolver-rules) if test streams ever come from untrusted people."""
+    seen: dict[str, str | None] = {}
+    for h in {urlsplit(u).hostname for u in known if u} - {None}:
+        seen[h] = await asyncio.to_thread(streams.host_problem, h)
+
+    async def handle(route: Any) -> None:
+        u = urlsplit(route.request.url)
+        if u.scheme not in ("http", "https"):
+            return await route.continue_()  # the harness page and data: never reach the network
+        host = u.hostname or ""
+        if host not in seen:
+            seen[host] = await asyncio.to_thread(streams.host_problem, host)
+            if seen[host]:
+                say(f"blocked {host}: {seen[host]} (D-97)")
+        await (route.abort("blockedbyclient") if seen[host] else route.continue_())
+    return handle
+
+
 def split_reasons(reasons: list[str], want: set[str]) -> tuple[list[str], list[str]]:
     """(kept, not selected): a reason counts only if a selected test owns its code (D-62). 'FROZEN:12' -> FROZEN."""
     keep = [r for r in reasons if r.split(":")[0] in want | ALWAYS]
@@ -347,6 +374,9 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
                  say: Callable[[str], None], shadow: list[dict[str, Any]], steps: list[dict[str, Any]],
                  flow: list[dict[str, Any]] | None = None, want: set[str] | None = None) -> Verdict:
     """check_once's work: open one browser session, run the Play target flow (or a user flow), then judge."""
+    if why := streams.play_problem(target):  # every path plays through here: check.py, worker, sweep, flows (D-97)
+        say(f"not played: {why} (D-97)")
+        raise streams.NotAllowed(why)
     p = Play(target, out, say, fault, shadow, capture=linux_capture(), steps=steps, flow=flow is not None, want=want)
     state = state_path(target)
 
@@ -361,6 +391,8 @@ async def _watch(pw: Playwright, target: dict[str, Any], fault: FaultHook | None
             record_video_size={"width": VIEW_W, "height": VIEW_H},
         )
         await ctx.add_init_script(EME_JS)
+        if target.get("source") == "test":
+            await ctx.route("**/*", await _guard(say, [target["url"], target.get("license_url") or "", PLAYER_LIB]))
         page = p.page = await ctx.new_page()
     except BaseException:
         if shared:
