@@ -131,6 +131,7 @@ def api_project_details(project: str) -> dict[str, Any]:
                         "can_log_in": bool(target) and e["state"] == "active" and p["state"] == "active"})
         in_env = [r for t in targets if t["env"] == e["name"] for r in runs.get(t["name"], [])]
         out_envs.append({"id": e["id"], "name": e["name"], "base_url": e["base_url"], "state": e["state"], "accounts": acc,
+                         "streams_at_once": e.get("streams_at_once"),
                          "last_run": _last(in_env)})
     return {"project": p, "environments": out_envs, "targets": targets}
 
@@ -159,6 +160,24 @@ def api_add_environment(project: str, body: NewEnvironment, request: Request) ->
     if not row:
         raise HTTPException(409, f"{project} already has an environment {body.name}")
     audit("environment-add", request, project=project, environment=body.name, base_url=body.base_url, state="blocked")
+    return api_project_details(project)
+
+
+class EnvStreams(BaseModel):
+    streams_at_once: int | None = Field(None, ge=1, le=4)  # None: the project's setting (production: 1)
+
+
+@router.put("/api/projects/{project}/environments/{name}/streams")
+def api_environment_streams(project: str, name: str, body: EnvStreams, request: Request) -> dict[str, Any]:
+    """How many items of one run play at once in this environment (D-128). More than 1 only with the platform team's
+    written OK (Safety 4); every change is audited."""
+    con = db.connect()
+    env = con.execute("SELECT * FROM environments WHERE project=%s AND name=%s", (project, name)).fetchone()
+    if not env:
+        raise HTTPException(404, "no such environment")
+    con.execute("UPDATE environments SET streams_at_once=%s WHERE id=%s", (body.streams_at_once, env["id"]))
+    audit("environment-streams", request, project=project, environment=name, streams_at_once=body.streams_at_once,
+          was=env["streams_at_once"])
     return api_project_details(project)
 
 

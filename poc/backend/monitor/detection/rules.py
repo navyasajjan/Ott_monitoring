@@ -35,6 +35,7 @@ BLACK_S = 4
 SILENCE_S = 5
 
 SILENCE_RATIO = 0.8  # silence must cover most of the window: a pause in a film is not an outage (BR-301)
+LIVE_ALERT_S = 30  # Live Watcher (D-119): a stop, error or frozen picture lasting this long alerts (and buffering this long)
 
 
 @dataclass

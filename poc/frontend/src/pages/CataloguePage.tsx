@@ -27,8 +27,8 @@ export function CataloguePage() {
 
   return (
     <section className="view on" aria-labelledby="h-cat">
-      <div className="page-head"><div><h1 id="h-cat">Title results</h1>
-        <p>The result of every catalogue title the monitor has played. A title check opens each movie, episode, trailer or short, plays it for {sw.window_s} s, one after another, and notes whether it played fine. Start one on the Run tab: tick Movies, Shows, Trailers, Short videos or Other.</p></div></div>
+      <div className="page-head"><div><h1 id="h-cat">Catalogue health</h1>
+        <p><b>The latest result for each movie, show and trailer.</b> Every single check is in History. Results come from title checks: on the Run tab, tick Movies, Shows, Trailers, Short videos or Other and press Run now; each is played for {sw.window_s} s, one after another.</p></div></div>
       <div className="kpis" style={{ marginBottom: 16 }}>
         <div className="kpi glass-strong"><div className="v">{sw.checked}<span className="small muted"> / {sw.total}</span></div><div className="l">Checked</div></div>
         {(["PASS", "FAIL", "NOT_AVAILABLE", "ERROR"] as SweepResult[]).map((r) => (

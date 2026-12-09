@@ -22,10 +22,10 @@ from fastapi.responses import JSONResponse, Response
 from psycopg import OperationalError
 
 from api import security
-from api.routes import accounts, catalog, control, flows, jobs, monitors, project, reports, runs, titles
+from api.routes import accounts, catalog, control, devices, flows, jobs, livewatch, monitors, project, reports, runs, titles
 
 app = FastAPI(title="Stream Monitor dashboard", docs_url=None, redoc_url=None)
-for r in (runs.router, control.router, jobs.router, flows.router, monitors.router, accounts.router, project.router, catalog.router, reports.router, titles.router):
+for r in (runs.router, control.router, jobs.router, flows.router, monitors.router, accounts.router, project.router, catalog.router, reports.router, titles.router, livewatch.router, devices.router):
     app.include_router(r)
 
 

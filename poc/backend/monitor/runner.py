@@ -8,9 +8,25 @@ from monitor import config, pause, state
 from monitor.checks import account
 from monitor.config import state_path
 from monitor.detection.rules import Verdict
+from monitor.devices import device_of
 from monitor.evidence import scrub
 from monitor.playback import browser
 
+
+
+def result_line(v: Verdict) -> str:
+    """One readable line for the run log: PASS / FAIL with why, first picture, stalls (not the raw numbers)."""
+    from monitor.detection.rules import summary
+
+    st = v.stats or {}
+    start = st.get("start_s")
+    bits = ["PASS" if v.ok else f"FAIL: {summary(v)}" if not any(r.startswith("MONITOR_ERROR") for r in v.reasons)
+            else f"COULD NOT RUN: {v.reasons[0].partition(':')[2]}"]
+    bits.append(f"first picture {start:.1f} s" if isinstance(start, (int, float)) else "no picture")
+    stall = st.get("stall_total_s")
+    if isinstance(stall, (int, float)):
+        bits.append("no stalls" if not stall else f"stalled {stall:.1f} s")
+    return " · ".join(bits)
 
 def cron_keys(t: dict[str, Any]) -> tuple[str, str]:
     """check.py / cron (no monitor): the target's count and its account's, apart from every monitor's (D-89)."""
@@ -25,7 +41,9 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
     of its selected tests (`want`), its playback length and a list that receives one row per checked target."""
     from playwright.async_api import async_playwright
 
-    targets = [t for t in config.load_targets() if not names or t["name"] in names]
+    # an "every target" run (cron, check.py alone) stays web only: Android targets run when named (D-127)
+    targets = [t for t in config.load_targets()
+               if (t["name"] in names if names else device_of(t) == "web")]
     paused = pause.paused_projects()
     if held := [t["name"] for t in targets if pause.is_paused(config.project_of(t), paused, ask=False)]:
         print(f"skipped, project paused or not active (D-68, D-89): {', '.join(held)}" if paused is not None
@@ -40,13 +58,18 @@ async def main(names: list[str] | None, alert: bool, want: set[str] | None = Non
             if session and config.needs_login(t):  # the monitor's test account (D-69): its session, not the target's
                 t = {**t, "state": session}
             try:
-                v, out = await browser.check_target(pw, t, want)
+                if device_of(t) == "android":  # D-127; every other target plays in Chrome exactly as before
+                    from monitor.devices import android
+
+                    v, out = await android.check_target(t, want)
+                else:
+                    v, out = await browser.check_target(pw, t, want)
             except Exception as e:  # monitor-side crash: report, never count as a channel failure
                 print(f"  MONITOR_ERROR {type(e).__name__}: {scrub(str(e))}")
                 err = scrub(str(e).splitlines()[0])[:200] if str(e) else ""  # no query strings in the DB (Safety 8)
                 v = Verdict(False, [f"MONITOR_ERROR:{type(e).__name__}"], {"error": err})
                 out = getattr(e, "run_folder", config.RUNS)  # check_once's own folder: its log and result.json
-            print(f"  {'PASS' if v.ok else 'FAIL'} {v.reasons} {v.stats}  -> {out}")
+            print(f"  {result_line(v)} · folder {getattr(out, 'name', out)}")  # plain words; every number is in result.json
             if results is not None:
                 results.append({"target": t["name"], "ok": v.ok, "reasons": v.reasons, "out": str(out),
                                 "error": v.stats.get("error", "")})

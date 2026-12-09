@@ -202,7 +202,7 @@ def context(m: dict[str, Any]) -> dict[str, Any]:
     """The monitor's environment and test account as the run will use them (D-69): names and the session file name
     only, never its contents."""
     con = db.connect()
-    env = con.execute("SELECT name, state FROM environments WHERE id=%s", (m["environment_id"],)).fetchone()         if m.get("environment_id") else None
+    env = con.execute("SELECT name, state, streams_at_once FROM environments WHERE id=%s", (m["environment_id"],)).fetchone()         if m.get("environment_id") else None
     acc = con.execute("SELECT label, session_file FROM test_accounts WHERE id=%s", (m["account_id"],)).fetchone()         if m.get("account_id") else None
     return {"environment": env, "account": acc}
 
@@ -325,6 +325,12 @@ def _tick(con: Any, now: datetime) -> list[int]:
 
 def _tick_one(con: Any, m: dict[str, Any], now: datetime, targets: dict[str, Any]) -> list[int]:
     made: list[int] = []
+    if m.get("active_until") and now >= m["active_until"]:  # D-122: its time window is over: it stops itself
+        con.execute("UPDATE monitors SET state='stopped', next_live_at=NULL, next_vod_at=NULL, updated_at=%s WHERE id=%s", (_now(), m["id"]))
+        print(f"monitor {m['id']}: until time reached, stopped", flush=True)
+        return made
+    if m.get("active_from") and now < m["active_from"]:  # D-122: not started yet
+        return made
     busy = open_groups(m["id"])  # a group with a run waiting or running is never queued again (no overlap)
     cal, s = calendar(m), schedule_of(m)
     for grp in GROUPS:
@@ -387,6 +393,8 @@ def upcoming(m: dict[str, Any], n: int = 3, now: datetime | None = None) -> list
             if nxt is None:
                 break
             at = nxt
+    lo, hi = m.get("active_from"), m.get("active_until")  # D-122: only slots inside the time window
+    out = [max(a, lo) if lo else a for a in out if not hi or a < hi]
     return sorted(set(out))[:n]
 
 

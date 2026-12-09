@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { LiveIncidents } from "../components/LiveIncidents";
 import { sendJSON } from "../api/client";
 import type { Incident, IncidentAction, Overview } from "../api/types";
 import { Badge } from "../components/Badge";
@@ -14,7 +15,7 @@ const DID: Record<IncidentAction, string> = {
 
 /** Incidents (D-92): opened after 2 failed runs in a row, closed by the next pass. People acknowledge, resolve by hand,
  * mark a false alarm (labels all its runs) and keep notes; none of that changes a run's result or the alerts. */
-export function IncidentsPage({ ov, toast, reload }: { ov: Overview; toast: (m: string) => void; reload: () => void }) {
+export function IncidentsPage({ ov, toast, reload, project }: { ov: Overview; toast: (m: string) => void; reload: () => void; project: string }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,6 +29,7 @@ export function IncidentsPage({ ov, toast, reload }: { ov: Overview; toast: (m: 
     <section className="view on" aria-labelledby="h-inc">
       <div className="page-head"><div><h1 id="h-inc">Incidents</h1>
         <p>Opened after 2 failed runs in a row; closed by the next pass. Acknowledge one you are looking at, resolve it by hand, or mark a false alarm (labels all its runs). Alerts and results do not change.</p></div></div>
+      <LiveIncidents project={project} />
       <div className="glass card" data-spec="GET /api/overview → incidents · POST /api/incidents/{key}/action">
         <div className="table-wrap">
           <table>

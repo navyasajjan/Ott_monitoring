@@ -293,7 +293,8 @@ async def launch(pw: Playwright) -> Browser:
     return await pw.chromium.launch(
         channel=os.getenv("CHROME_CHANNEL", "chrome"),  # real Chrome: Widevine DRM; bundled Chromium has none
         headless=os.getenv("HEADLESS") == "1",
-        # Playwright's --disable-component-update stops Chrome loading its Widevine CDM (SHAKA_6001)
+        # Playwright's --disable-component-update stops Chrome loading its Widevine CDM (SHAKA_6001); sound stays on: the
+        # Live Run can be muted per player from Devices (D-129), never automatically
         ignore_default_args=["--mute-audio", "--disable-component-update"],
         args=["--autoplay-policy=no-user-gesture-required", "--disable-dev-shm-usage",
               "--kiosk", f"--window-size={VIEW_W},{VIEW_H}", "--window-position=0,0"],
@@ -344,6 +345,7 @@ class Chrome:
 
 
 SHARED: contextvars.ContextVar[Chrome | None] = contextvars.ContextVar("shared_chrome", default=None)
+LANE: contextvars.ContextVar[int | None] = contextvars.ContextVar("lane", default=None)  # a run's Chrome number (Devices page picture)
 
 
 def restart_every() -> int:
@@ -570,6 +572,13 @@ async def watch_playback(p: Play, params: dict[str, Any]) -> dict[str, str] | No
         s["ts"] = round(time.monotonic() - p.t0, 2)
         samples.append(s)
         say(sample_line(s))
+        if LANE.get() and len(samples) % 5 == 1:  # Devices page: this Chrome's picture every 5 s; never breaks the check
+            with contextlib.suppress(Exception):
+                pic = config.RUNS / "devices" / f"web-{LANE.get()}.jpg"
+                pic.parent.mkdir(parents=True, exist_ok=True)
+                await asyncio.wait_for(page.screenshot(path=str(pic.with_suffix(".tmp.jpg")), type="jpeg", quality=50), 3)
+                pic.with_suffix(".tmp.jpg").replace(pic)
+                (pic.parent / f"web-{LANE.get()}.txt").write_text(target.get("expected", {}).get("title") or target.get("title") or target["name"], encoding="utf-8")
         if not fired and (s.get("t") or 0) > 0:
             fired = True
             with contextlib.suppress(Exception):  # shadow check: a failed read must not break the check

@@ -9,6 +9,7 @@ from typing import Any, TYPE_CHECKING
 
 from monitor import alerts, config
 from monitor.detection import media, rules
+from monitor.devices import device_of
 from monitor.faults import streams
 from monitor.faults.cases import FAULTS, allowed, caught, pick_target
 from monitor.faults.scoring import score
@@ -41,7 +42,7 @@ async def main(names: list[str], target_name: str | None, alert: bool, repeat: i
     evaluating = repeat > 1 or healthy > 0 or real > 0
     plan = [n for _ in range(repeat) for n in names]
     plan += [n for _ in range(healthy) for n, (_, e, variant) in FAULTS.items() if e is None and variant]
-    plan += [n for _ in range(real) for n in (f"target:{t['name']}" for t in targets if allowed(t))]
+    plan += [n for _ in range(real) for n in (f"target:{t['name']}" for t in targets if allowed(t) and device_of(t) == "web")]
     report = config.RUNS / "eval" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
     rows: list[dict[str, Any]] = []
     missed = 0

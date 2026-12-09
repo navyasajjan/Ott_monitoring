@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ContentPicker } from "./ContentPicker";
+import { WhenRange, type Win, winOf, windowIso } from "./WhenRange";
 import { createPortal } from "react-dom";
 import { sendJSON } from "../api/client";
 import type { Monitor, MonitorItem, MonitorOptions, Schedule, SearchEntry } from "../api/types";
@@ -33,7 +34,7 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
   const [env, setEnv] = useState<number | "">(mon?.environment_id ?? opts.environments.find((e) => e.state === "active")?.id ?? "");
   const [acc, setAcc] = useState<number | "">(mon?.account_id ?? "");
   const [targets, setTargets] = useState(new Set<string>(preset?.titles ? [] : preset ? opts.targets.map((t) => t.id) : checks.map((c) => c.target)));
-  const [tests, setTests] = useState(new Set(preset?.tests ?? [...checks, ...titleItems, ...searchItems].flatMap((c) => c.tests)));
+  const [tests, setTests] = useState(new Set(preset?.tests ?? (mon ? [...checks, ...titleItems, ...searchItems].flatMap((c) => c.tests) : opts.tests.map((t) => t.id))));  // new: all tests
   const [picked, setPicked] = useState(new Set(preset?.titles ?? titleItems.map((t) => t.id)));  // catalogue titles: from the Catalogue page, or saved before D-76
   const [entries, setEntries] = useState<SearchEntry[]>(searchItems.map(({ name, type, language, season, episode }) => ({ name, type, language, season, episode })));
   const [where, setWhere] = useState(searchItems[0]?.target ?? "");  // the platform target searched on (D-76)
@@ -56,6 +57,10 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
   const [recovery, setRecovery] = useState(mon?.alerts.recovery ?? true);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [span, setSpan] = useState<Win>(winOf(mon?.active_from, mon?.active_until));  // D-122: nothing before Start, it stops itself at Stop
+  const [more, setMore] = useState(false);  // the rest of the settings, closed by default (simple first view)
+  const [chooseTests, setChooseTests] = useState(false);
+  const [pickOpen, setPickOpen] = useState(!!preset?.titles);
 
   const envName = opts.environments.find((e) => e.id === env)?.name;
   const inEnv = opts.targets.filter((t) => !envName || t.env === envName);  // the environment decides the targets (D-69)
@@ -93,6 +98,7 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
       name, environment_id: num(env), account_id: num(acc), items: list, mode, window_s: num(win),
       live_every_min: mode === "scheduled" && hasLive ? num(live) : null, vod_every_min: mode === "scheduled" && hasVod ? num(vod) : null,
       alerts: { slack, after, recovery }, schedule,
+      ...(mode === "once" ? { active_from: null, active_until: null } : (({ start_at, end_at }) => ({ active_from: start_at, active_until: end_at }))(windowIso(span))),
     };
     setBusy(true);
     sendJSON<Monitor>(mon ? "PUT" : "POST", mon ? `/api/monitors/${mon.id}` : `/api/projects/${project}/monitors`, body)
@@ -116,59 +122,32 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
         <h3 id="monTitle">{mon ? "Edit monitor" : "New monitor"}</h3>
         <label className="field">Name<input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tv9 every 15 min" autoFocus /></label>
 
-        <fieldset className="sect"><legend>Where</legend>
-          <div className="grid g2">
-            <label className="field">Environment
-              <select value={env} onChange={(e) => { setEnv(e.target.value ? Number(e.target.value) : ""); setAcc(""); }}>
-                <option value="">Any (each target's own)</option>
-                {opts.environments.map((e) => <option key={e.id} value={e.id} disabled={e.state !== "active"}>{e.name}{e.state !== "active" ? ` (${e.state})` : ""}</option>)}
-              </select></label>
-            <label className="field">Test account
-              <select value={acc} onChange={(e) => setAcc(e.target.value ? Number(e.target.value) : "")}>
-                <option value="">{needsLogin ? "Each target's saved login" : "None needed"}</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-              </select></label>
-          </div>
-          <div className="small muted">Targets{envName ? ` in ${envName}` : ""} · {targets.size} selected · checked one at a time</div>
+        <fieldset className="sect"><legend>1. What to check</legend>
           <div className="pick">{inEnv.length ? inEnv.map((t) => (
             <label key={t.id} className="check"><input type="checkbox" checked={targets.has(t.id)} onChange={() => flip(targets, t.id, setTargets)} />
-              <span className="mono">{t.id}</span><span className="muted small">{t.live ? "Live TV" : "VOD"}{t.login ? " · login" : ""}</span></label>
+              <span>{t.title ?? t.id}</span><span className="muted small">{t.live ? "Live TV" : "VOD"}{t.login ? " · login" : ""}</span></label>
           )) : <p className="small muted" style={{ margin: 0 }}>No target in this environment.</p>}</div>
-        </fieldset>
-
-        <fieldset className="sect"><legend>What</legend>
-          <div className="small muted">Test cases for the targets · {tests.size} of {opts.tests.length}
-            <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => setTests(allTests ? new Set() : new Set(opts.tests.map((t) => t.id)))}>{allTests ? "Clear" : "Select all"}</button></div>
-          <div className="pick">{cats.map((c) => (
-            <fieldset key={c}><legend>{c}</legend>{opts.tests.filter((t) => t.category === c).map((t) => (
-              <label key={t.id} className="check"><input type="checkbox" checked={tests.has(t.id)} onChange={() => flip(tests, t.id, setTests)} />{t.name}
-                {t.only && <span className="muted small">{t.only === "live" ? "Live TV only" : "VOD only"}</span>}</label>))}</fieldset>))}</div>
-          <div className="small muted">What to watch · found through the app's search, opened and played like a viewer, with the test cases above · searched again every round
-            {chosen.some((t) => t.only) && <> · Live-TV-only and VOD-only tests show "Not applicable" on the other kind</>}</div>
-          {opts.titles && <div style={{ marginBottom: 10 }}>
-            <div className="small" style={{ margin: "0 0 6px" }}><b>Pick from the catalogue</b> · movies, shows, episodes, trailers, live TV we already have · {picked.size} picked (at most {opts.titles.max})</div>
-            <ContentPicker project={project} picked={picked} setPicked={setPicked} max={opts.titles.max} />
-            <div className="small muted" style={{ margin: "8px 0 0" }}>Or type a name below: the monitor searches the app for it each round (for titles not in the list).</div>
+          {opts.titles && <div style={{ marginTop: 8 }}>
+            <button type="button" className="btn btn-sm" aria-expanded={pickOpen || picked.size > 0} onClick={() => setPickOpen(!pickOpen)}>
+              {pickOpen ? "▾" : "▸"} Add movies or shows{picked.size ? ` · ${picked.size} picked` : ""}</button>
+            {pickOpen && <div style={{ marginTop: 8 }}>
+              <ContentPicker project={project} picked={picked} setPicked={setPicked} max={opts.titles.max} /></div>}
           </div>}
-          {searchOn.length ? <>
-            {searchOn.length > 1 && <label className="field">Search in
-              <select value={site?.id} onChange={(e) => setWhere(e.target.value)}>{searchOn.map((t) => <option key={t.id} value={t.id}>{t.id}</option>)}</select></label>}
-            <SearchEntries entries={entries} setEntries={setEntries} languages={sx.languages} max={sx.max - picked.size} />
-          </> : <p className="small muted" style={{ margin: 0 }}>No platform target{envName ? ` in ${envName}` : ""}: searching needs the app's own pages.</p>}
           {picked.size > 0 && !opts.titles && <p className="small notice" style={{ margin: 0 }}>{picked.size} catalogue title{picked.size === 1 ? "" : "s"} {preset?.titles ? "picked on the Catalogue page: each is played every round, one at a time." : "picked before search monitors (D-75): kept and still checked every round."}
             <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => setPicked(new Set())}>Remove them</button></p>}
-          <div className="small muted">Test flows · published only · each on its own target, after the checks</div>
-          <div className="pick">{opts.flows.length ? opts.flows.map((f) => (
-            <label key={f.id} className="check"><input type="checkbox" checked={flows.has(f.id)} onChange={() => flip(flows, f.id, setFlows)} />{f.name}</label>
-          )) : <p className="small muted" style={{ margin: 0 }}>No published flows in this project.</p>}</div>
-          {opts.targets.some((t) => t.login) && <label className="field">Titles to check from the catalogue (0 = none)
-            <input type="number" min={0} max={200} value={batch} onChange={(e) => setBatch(Math.max(0, Math.min(200, Number(e.target.value) || 0)))} />
-            <span className="muted small">at most 200, then it stops for your review · only with Run once</span></label>}
         </fieldset>
 
-        <fieldset className="sect"><legend>How long and how often</legend>
-          <label className="field">Playback per target (seconds)
-            <input type="number" min={5} max={600} value={win} placeholder="each target's own" onChange={(e) => setWin(e.target.value ? Number(e.target.value) : "")} /></label>
+        <fieldset className="sect"><legend>2. Tests</legend>
+          <label className="check"><input type="checkbox" checked={allTests} onChange={() => setTests(allTests ? new Set() : new Set(opts.tests.map((t) => t.id)))} />
+            All tests ({opts.tests.length}){!allTests && <span className="muted small"> · {tests.size} chosen</span>}</label>
+          <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} aria-expanded={chooseTests} onClick={() => setChooseTests(!chooseTests)}>{chooseTests ? "▾ Hide tests" : "▸ Choose tests"}</button>
+          {chooseTests && <div className="pick">{cats.map((c) => (
+            <fieldset key={c}><legend>{c}</legend>{opts.tests.filter((t) => t.category === c).map((t) => (
+              <label key={t.id} className="check"><input type="checkbox" checked={tests.has(t.id)} onChange={() => flip(tests, t.id, setTests)} />{t.name}
+                {t.only && <span className="muted small">{t.only === "live" ? "Live TV only" : "VOD only"}</span>}</label>))}</fieldset>))}</div>}
+        </fieldset>
+
+        <fieldset className="sect"><legend>3. When</legend>
           <div className="row" role="radiogroup" style={{ justifyContent: "flex-start", gap: 14 }}>
             {([["once", "Run once (by hand)"], ["scheduled", "On a schedule"], ["continuous", "Continuous"]] as const).map(([v, l]) => (
               <label key={v} className="check"><input type="radio" name="mode" checked={mode === v} onChange={() => setMode(v)} />{l}</label>))}
@@ -197,8 +176,43 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
             : <p className="small" style={{ margin: 0 }} aria-live="polite">{next?.problem ? <span className="err">{next.problem}</span>
               : next?.next.length ? <>Next runs: {next.next.map((n) => dayTime(n)).join(" · ")} <span className="muted">(your local time)</span></> : <span className="muted">No run left in this schedule.</span>}</p>)}
           {mode !== "once" && <p className="small muted" style={{ margin: 0 }}>Never closer than this project's approved minimum of {opts.min_interval_min} min{mode === "continuous" ? ": runs back to back with that gap" : ""}. A missed slot is skipped, never run twice.</p>}
+          {mode !== "once" && <WhenRange win={span} setWin={setSpan} hours={[24, 168, 720]} stopWord="Never" />}
         </fieldset>
 
+        <button type="button" className="btn btn-sm" aria-expanded={more} onClick={() => setMore(!more)} style={{ margin: "4px 0 8px" }}>{more ? "▾ Fewer options" : "▸ More options"}
+          <span className="muted small"> · environment, login, playback length, search by name, flows, alerts</span></button>
+        {more && <>
+        <fieldset className="sect"><legend>Where and with which login</legend>
+          <div className="grid g2">
+            <label className="field">Environment
+              <select value={env} onChange={(e) => { setEnv(e.target.value ? Number(e.target.value) : ""); setAcc(""); }}>
+                <option value="">Any (each target's own)</option>
+                {opts.environments.map((e) => <option key={e.id} value={e.id} disabled={e.state !== "active"}>{e.name}{e.state !== "active" ? ` (${e.state})` : ""}</option>)}
+              </select></label>
+            <label className="field">Test account
+              <select value={acc} onChange={(e) => setAcc(e.target.value ? Number(e.target.value) : "")}>
+                <option value="">{needsLogin ? "Each target's saved login" : "None needed"}</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+              </select></label>
+          </div>
+        </fieldset>
+        <fieldset className="sect"><legend>More to check</legend>
+          <label className="field">Playback per target (seconds)
+            <input type="number" min={5} max={600} value={win} placeholder="each target's own" onChange={(e) => setWin(e.target.value ? Number(e.target.value) : "")} /></label>
+          <div className="small muted">Search by name · for titles not in the catalogue: found through the app's search each round</div>
+          {searchOn.length ? <>
+            {searchOn.length > 1 && <label className="field">Search in
+              <select value={site?.id} onChange={(e) => setWhere(e.target.value)}>{searchOn.map((t) => <option key={t.id} value={t.id}>{t.id}</option>)}</select></label>}
+            <SearchEntries entries={entries} setEntries={setEntries} languages={sx.languages} max={sx.max - picked.size} />
+          </> : <p className="small muted" style={{ margin: 0 }}>No platform target{envName ? ` in ${envName}` : ""}: searching needs the app's own pages.</p>}
+          <div className="small muted">Test flows · published only · each on its own target, after the checks</div>
+          <div className="pick">{opts.flows.length ? opts.flows.map((f) => (
+            <label key={f.id} className="check"><input type="checkbox" checked={flows.has(f.id)} onChange={() => flip(flows, f.id, setFlows)} />{f.name}</label>
+          )) : <p className="small muted" style={{ margin: 0 }}>No published flows in this project.</p>}</div>
+          {opts.targets.some((t) => t.login) && <label className="field">Titles to check from the catalogue (0 = none)
+            <input type="number" min={0} max={200} value={batch} onChange={(e) => setBatch(Math.max(0, Math.min(200, Number(e.target.value) || 0)))} />
+            <span className="muted small">at most 200, then it stops for your review · only with Run once</span></label>}
+        </fieldset>
         <fieldset className="sect"><legend>If something fails, and alerts</legend>
           <label className="field">If an item fails
             <select value={onFail} onChange={(e) => setOnFail(e.target.value as OnFail)}>
@@ -210,13 +224,13 @@ export function MonitorEditor({ project, opts, mon, preset, onClose, onSaved }: 
             <label className="check"><input type="checkbox" checked={recovery} onChange={(e) => setRecovery(e.target.checked)} />recovery message</label>
           </div>
         </fieldset>
-
         <div className="grid g4" aria-live="polite" style={{ margin: "6px 0" }}>
           {([["Selected content", picked.size + entries.length + inEnv.filter((t) => targets.has(t.id)).length], ["Selected tests", tests.size],
             ["Content × test (that apply)", pairs], ["One round takes about", roundS ? `${Math.max(1, Math.round(roundS / 60))} min` : "—"]] as [string, string | number][]).map(([l, v]) => (
             <div key={l} className="glass card"><div className="small muted">{l}</div><div className="kpi-v">{v}</div></div>))}
         </div>
         {roundS / 60 > gapMin && <p className="small notice" style={{ margin: 0 }}>A round (~{Math.round(roundS / 60)} min) is longer than the {gapMin} min gap: the next round starts only after this one ends, never two at once, and other monitors' runs waiting in the queue go first.</p>}
+        </>}
         {err && <p className="err" role="alert">{err}</p>}
         <div className="row">
           <button className="btn" onClick={onClose}>Cancel</button>

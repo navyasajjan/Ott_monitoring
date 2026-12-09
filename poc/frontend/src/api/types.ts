@@ -91,6 +91,7 @@ export interface Who { by: string | null; at: string }
 export type IncidentAction = "acknowledge" | "resolve" | "reopen" | "false_alarm" | "real" | "note";
 
 export interface Status {
+  watching?: number;  // Live Run items playing now (D-121)
   state: "running" | "idle" | "paused";
   paused_since: string | null;
   current: { id: string; target: string; source: Source; title: string; started_at: string; elapsed_s: number; log?: string[] } | null;
@@ -231,6 +232,7 @@ export interface Monitor {
   alerts: { slack: boolean; after: number; recovery: boolean }; mode: "once" | "scheduled" | "continuous";
   state: "running" | "paused" | "stopped"; next_live_at: string | null; next_vod_at: string | null; note: string;
   schedule: Schedule | null;
+  active_from?: string | null; active_until?: string | null;  // D-122: from / until (empty = no limit)
   legacy: string | null; archived: boolean;
   last: { id: number; state: string; created_at: string; started_at: string | null; ended_at: string | null } | null;
 }
@@ -239,7 +241,7 @@ export interface MonitorOptions {
   min_interval_min: number; paused: boolean;
   environments: { id: number; name: string; state: string }[];
   accounts: { id: number; label: string; environment_id: number | null }[];
-  targets: { id: string; live: boolean; source: string; window_s: number | null; env: string; login: boolean; title?: string }[];
+  targets: { id: string; live: boolean; source: string; window_s: number | null; env: string; login: boolean; title?: string; shows?: string | null }[];
   tests: { id: string; name: string; category: string; status: TestStatus; only: "" | "live" | "vod" }[];
   flows: { id: number; name: string }[];
   /** Catalogue titles (D-75): the per-monitor limit and seconds per title for the estimate; null = no catalogue. */

@@ -18,8 +18,10 @@ import { FlowDetailPage } from "./pages/FlowDetailPage";
 import { FlowRunPage } from "./pages/FlowRunPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { SchedulesPage } from "./pages/SchedulesPage";
+import { DevicesPage } from "./pages/DevicesPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { LivePage } from "./pages/LivePage";
+import { LiveTvPage } from "./pages/LiveTvPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MonitorRunPage } from "./pages/MonitorRunsPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
@@ -45,6 +47,9 @@ export default function App() {
   const { toastMsg, toast } = useToast();
   const [dialog, setDialog] = useState(false);
   const [runFilter, setRunFilter] = useState("");
+  // top-bar device (D-127): which devices the Devices page shows; remembered in this browser only
+  const [device, setDevice] = useState(() => { try { return localStorage.getItem("device") || "Web"; } catch { return "Web"; } });
+  const pickDevice = (d: string) => { setDevice(d); try { localStorage.setItem("device", d); } catch { /* private window */ } location.hash = "devices"; };
   const [project, chooseProject] = useProjectChoice();
   const [projTick, setProjTick] = useState(0);  // reload projects after a pause / setting change
   const projects = useProjects(`${hash === "projects"}-${projTick}`);
@@ -74,7 +79,7 @@ export default function App() {
   const journey = hash.match(/^journey\/(test|flow)\/(.+)$/);
   const view = hash.startsWith("run/") ? "run" : hash.startsWith("monitorrun/") ? "monitorrun" : journey ? "journey" : flowEdit ? "flow-edit"
     : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV_OF[hash] ? hash : "projects";
-  const navOn = view === "run" || view === "monitorrun" ? "runnow" : view === "journey" || view.startsWith("flow") ? "tests" : NAV_OF[view];
+  const navOn = view === "run" || view === "monitorrun" || view === "live" ? "runnow" : view === "journey" || view.startsWith("flow") ? "tests" : NAV_OF[view];
   const subs = NAV_MAIN.find(([id]) => id === navOn)?.[2] ?? [];
   const current = projects?.find((p) => p.id === project);
   // A run's project: its target's; catalogue sweep runs are aha's, lab runs the test streams'.
@@ -102,6 +107,7 @@ export default function App() {
           <div className="nav-group">
             <a href="#projects" aria-current={view === "projects" ? "page" : undefined}><Icon id="i-grid" /> All projects</a>
             <a href="#schedules" aria-current={view === "schedules" ? "page" : undefined}><Icon id="i-clock" /> Schedules</a>
+            <a href="#devices" aria-current={view === "devices" ? "page" : undefined}><Icon id="i-grid" /> Devices</a>
             <div className="nav-label">This project</div>
             {NAV_MAIN.map(([id, label]) => (
               <a key={id} href={`#${id}`} aria-current={navOn === id ? "page" : undefined}>
@@ -120,7 +126,8 @@ export default function App() {
               <span className="sep">›</span><b>{NAV_MAIN.find(([id]) => id === navOn)?.[1]}</b></>}
           </nav>
           <div className="spacer" />
-          <select className="ws" aria-label="Device" defaultValue="Web" title="Only web Chrome exists today">
+          <select className="ws" aria-label="Device" value={device} title="Which devices the Devices page shows: Web (Chrome), Android or iOS (D-127)"
+            onChange={(e) => pickDevice(e.target.value)}>
             {DEVICES.map(([n, on]) => <option key={n} value={n} disabled={!on}>{on ? n : `${n} (not supported yet)`}</option>)}
           </select>
           {current?.paused && <a className="badge b-warn" href="#settings" title="Nothing of this project runs until it is resumed"><Icon id="i-pause" /><span>Project paused</span></a>}
@@ -135,6 +142,8 @@ export default function App() {
           ) : (
             <span className="badge b-idle"><Icon id="i-clock" /><span>Idle</span></span>
           ))}
+          {!paused && (status?.watching ?? 0) > 0 && <a className="badge b-ok" href="#livetv" title="Live Run: items playing non-stop now">
+            <span className="live-dot" aria-hidden="true" /><span>Live: {status!.watching} watching</span></a>}
           {(fresh > 30 || error) && <span className="fresh stale" data-spec="shown only when stale (over 30 s) or the API is unreachable">
             <Icon id="i-refresh" />
             <span>{error ? "Can't reach the API" : `Not updated for ${fresh} s`}</span>
@@ -162,15 +171,17 @@ export default function App() {
               {view === "runnow" && <RunPage key={project} project={project} current={current} status={status} setStatus={setStatus} toast={toast} />}
               {view === "content" && <TitlesPage key={project} project={project} current={current} toast={toast} />}
               {view === "overview" && <OverviewPage project={project} status={status} toast={toast} />}
+              {view === "livetv" && <LiveTvPage key={project} project={project} toast={toast} />}
               {view === "live" && <LivePage ov={ov} status={status} toast={toast} setStatus={setStatus} project={current} />}
               {(view === "runs" || view === "monitorruns") && pov && <RunsPage ov={pov} project={project} filter={runFilter} setFilter={setRunFilter} />}
               {view === "run" && <RunDetailPage id={hash.slice(4)} ov={ov} toast={toast} reload={loadOverview} />}
-              {view === "incidents" && pov && <IncidentsPage ov={pov} toast={toast} reload={loadOverview} />}
+              {view === "incidents" && pov && <IncidentsPage ov={pov} toast={toast} reload={loadOverview} project={project} />}
               {view === "catalogue" && <CataloguePage />}
               {view === "discovery" && <AppDiscoveryPage project={project} />}
               {view === "logins" && <AccountsPage project={project} toast={toast} />}
               {view === "settings" && <SettingsPage project={current} targets={ov.targets} toast={toast} onChanged={() => setProjTick((n) => n + 1)} />}
               {view === "monitorrun" && <MonitorRunPage id={Number(hash.slice(11))} project={project} status={status} />}
+              {view === "devices" && <DevicesPage key={project} device={device} toast={toast} project={project} />}
               {view === "schedules" && <SchedulesPage project={project} current={current} status={status} toast={toast} />}
               {view === "reports" && <ReportsPage key={project} project={project} />}
               {view === "project" && <ProjectDetailPage key={project} project={project} toast={toast} />}

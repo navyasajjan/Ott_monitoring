@@ -255,6 +255,9 @@ def main() -> None:
     if "--health" in sys.argv:
         sys.exit(health())
     config.RUNS.mkdir(exist_ok=True)
+    from monitor import logfile
+
+    logfile.tee("worker")  # runs/logs/worker-YYYY-MM-DD.log (D-120)
     hold = only_worker()  # kept open: the lock lives as long as this connection
     if hold is None:
         sys.exit("another worker is already running: this one stops (one job at a time, Safety 4)")
@@ -266,12 +269,29 @@ def main() -> None:
     if os.getenv("SCHEDULER", "1") != "0":  # SCHEDULER=0: the scheduler runs as its own process (python -m monitor.scheduler)
         scheduler.start()
     print("worker ready: one job at a time", flush=True)
+    cleaned = 0.0
+    manager: subprocess.Popen[bytes] | None = None  # the Live Watcher's watch manager (D-121), restarted if it dies
+    manager_at = 0.0
     while True:
         try:
             hold = keep_only_worker(hold)
             jobqueue.beat()
             finish_unfinished()
             monitors.settle()  # no run stays Running or Waiting after its job ended (crash, stop, cancel)
+            if (os.getenv("LIVE_WATCH_MANAGER", "1") != "0" and (manager is None or manager.poll() is not None)
+                    and time.time() - manager_at > 60):  # at most once a minute (one already running elsewhere ends at once)
+                manager_at = time.time()
+                if manager is not None:
+                    print(f"watch manager ended ({manager.returncode}): starting it again", flush=True)
+                manager = subprocess.Popen([sys.executable, "-m", "monitor.cli.livewatch", "--plan"], cwd=config.ROOT,
+                                           env=child_env("livewatch"), start_new_session=os.name != "nt")
+            if time.time() - cleaned > 86400:  # auto-clean once a day (D-120): old videos, logs, per-minute numbers
+                cleaned = time.time()
+                try:
+                    from monitor import cleanup
+                    print(f"auto-clean: {cleanup.run()}", flush=True)
+                except Exception as e:  # noqa: BLE001  # cleaning must never stop the worker
+                    print(f"auto-clean failed: {type(e).__name__}: {e}", flush=True)
             if not run_next():
                 time.sleep(POLL_S)
         except DbError as e:  # Postgres down: wait for it, don't crash

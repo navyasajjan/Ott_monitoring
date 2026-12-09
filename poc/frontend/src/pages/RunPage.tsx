@@ -21,9 +21,18 @@ const TYPES: [string, string, string[]][] = [
 
 type Done = Record<string, { result: keyof typeof SWEEP_RES; at: string }>;
 
+/** Run step 1's "Select all" kinds -> the catalogue types a batch plays, and their words on the chip. */
+const KIND_TYPES: Record<string, string[]> = { movie: ["movie"], shows: ["tvEpisode"], trailer: ["trailer"], other: ["shortVideo", "microDrama", "story"] };
+const KIND_WORD: Record<string, string> = { movie: "movies", shows: "show episodes", trailer: "trailers", other: "shorts and other" };
+
+/** The ticked boxes in plain words, instead of "titles": "trailers", "movies and trailers"; four or more = "videos". */
+const NOUN: Record<string, string> = { movie: "movies", shows: "show episodes", trailer: "trailers", short: "short videos", other: "micro-dramas and stories" };
+const nounOf = (ids: string[]) => { const w = ids.map((id) => NOUN[id]).filter(Boolean);
+  return !w.length ? "videos" : w.length > 3 ? "videos" : w.length === 1 ? w[0] : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`; };
+
 /** The titles a catalogue batch would play, in the sweep's own order (monitor/sweep.py order + to_check): interleaved
  * by type; "not checked yet" = no result or ERROR; "all" = never checked first, then the oldest check. Collapsible. */
-function TitleQueue({ project, kinds, again, onCount }: { project: string; kinds: string[]; again: boolean; onCount: (n: number) => void }) {
+function TitleQueue({ project, kinds, again, onCount, noun }: { project: string; kinds: string[]; again: boolean; onCount: (n: number) => void; noun: string }) {
   const [cat, setCat] = useState<Content | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [open, setOpen] = useState(false);
@@ -37,13 +46,13 @@ function TitleQueue({ project, kinds, again, onCount }: { project: string; kinds
   const list = !done ? [] : again ? [...mixed].sort((a, b) => (done[a.id]?.at ?? "").localeCompare(done[b.id]?.at ?? ""))
     : mixed.filter((x) => !done[x.id] || done[x.id].result === "ERROR");
   useEffect(() => onCount(list.length), [list.length, onCount]);
-  if (!cat || !done) return <p className="small muted" style={{ margin: "8px 0 0" }}>Loading the titles…</p>;
+  if (!cat || !done) return <p className="small muted" style={{ margin: "8px 0 0" }}>Loading the {noun}…</p>;
   return (
     <div style={{ marginTop: 8 }}>
       <p className="small" style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button className="btn btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "▾ Hide list" : "▸ Show list"}</button>
-        <b>{list.length}</b> {again ? "titles will be checked again: first the ones never checked, then the ones checked longest ago" : "titles never checked yet (or our monitor could not check them last time)"}
-        {list.length > 200 && <span className="muted">· this run checks the first 200 (safety limit), press Run now again for the next ones</span>}
+        <b>{list.length}</b> {again ? `${noun} will be checked again: first the ones never checked, then the ones checked longest ago` : `${noun} never checked yet (or our monitor could not check them last time)`}
+        {list.length > 200 && <span className="muted">· this run checks the first 200 {noun} (safety limit), press Run now again for the next ones</span>}
         {list.length === 0 && <span className="muted">· nothing to check</span>}
       </p>
       {open && <ol className="small" style={{ maxHeight: 320, overflow: "auto", margin: "8px 0 0", paddingLeft: 28 }}>
@@ -62,20 +71,27 @@ export function RunPage({ project, status, toast }: {
 }) {
   const opts = useMonitorOptions(project);
   const { runs } = useMonitors(project);
-  const [types, setTypes] = useState(new Set(["live"]));
-  const [chans, setChans] = useState<Set<string> | null>(null);  // null: every shown channel
-  const [mode, setMode] = useState<"new" | "all" | "pick">("new");  // not checked yet / all, oldest check first (D-104) / ticked titles
-  const [titles, setTitles] = useState(new Set<string>());
+  const how = "full" as "quick" | "full";  // one kind of run on this screen (user 2026-12-09); the quick batch (D-125) is hidden, its code kept
+  const [types, setTypes] = useState(new Set(["movie"]));  // Does it play?: which kinds of titles
+  const [chans, setChans] = useState<Set<string> | null>(null);  // Full test: null = every channel / stream
+  const [mode, setMode] = useState<"new" | "all">("new");  // never checked yet / all, oldest check first (D-104)
+  const [titles, setTitles] = useState(new Set<string>());  // Full test: picked movies / shows
+  const [names, setNames] = useState<Record<string, string>>({});  // picked titles' names for their chips
+  const [seeded, setSeeded] = useState(false);  // live TV ticked once, when the list first loads
+  const [liveIds, setLiveIds] = useState<string[]>([]);  // the catalogue's live channels (ticked one by one)
+  const [allKinds, setAllKinds] = useState(new Set<string>());  // "Select all Movies" etc. bigger than 50: the whole kind, 200 per run
   const [count, setCount] = useState(0);  // titles the batch would play (TitleQueue)
   const cat = !!opts?.titles;  // only the project that owns the catalogue has movies, shows and so on
-  const shown = (opts?.targets ?? []).filter((t) => (t.live ? types.has("live") : types.has("movie")));
-  const pick = chans ?? new Set(shown.map((t) => t.id));
-  const chosen = shown.filter((t) => pick.has(t.id)).map((t) => t.id);
-  const kinds = cat ? TYPES.filter(([id]) => types.has(id)).flatMap(([, , k]) => k) : [];
-  const built = opts?.tests.filter((t) => t.status === "built").map((t) => t.id) ?? [];  // a picked title runs every built test that applies
-  const extra = !kinds.length ? [] : mode === "pick"
-    ? [...titles].map((id) => ({ kind: "title" as const, id, tests: built, on_fail: "continue" as const }))
-    : count ? [{ kind: "sweep" as const, limit: Math.min(200, count), types: kinds, again: mode === "all", on_fail: "continue" as const }] : [];  // Safety 5
+  const quick = how === "quick" && cat;
+  const shown = opts?.targets ?? [];
+  const pick = chans ?? new Set(shown.filter((t) => t.live).map((t) => t.id));  // by default the live channels
+  const chosen = quick || cat ? [] : shown.filter((t) => pick.has(t.id)).map((t) => t.id);  // aha: live TV is ticked in the list
+  const kinds = quick ? TYPES.filter(([id]) => id !== "live" && types.has(id)).flatMap(([, , k]) => k) : [];
+  const noun = nounOf(TYPES.filter(([id]) => id !== "live" && types.has(id)).map(([id]) => id));
+  const extra = quick && kinds.length && count
+    ? [{ kind: "sweep" as const, limit: Math.min(200, count), types: kinds, again: mode === "all", on_fail: "continue" as const }]
+    : !quick && allKinds.size ? [{ kind: "sweep" as const, limit: 200, on_fail: "continue" as const, again: true,  // Safety 5: 200 per run; never-checked first, then the oldest
+        types: [...allKinds].flatMap((k) => KIND_TYPES[k] ?? []) as ("movie" | "tvEpisode" | "trailer" | "shortVideo" | "microDrama" | "story")[] }] : [];
 
   const last = runs[0];
   const rows = last?.results.items ?? [];
@@ -85,49 +101,47 @@ export function RunPage({ project, status, toast }: {
     <section className="view on" aria-labelledby="h-run">
       <div className="page-head">
         <div><h1 id="h-run">Run</h1>
-          <p>Tick what to check, pick test cases, press Run now. Test streams play up to 4 at once, each in its own Chrome; aha plays one at a time. A failed or slow item is logged and the run goes on.</p></div>
+          <p>Choose what to play and what to test, then press Run now. Each item plays in turn; a problem is noted and the run carries on.</p></div>
       </div>
 
-      {/* highlighted: the main choice on this screen */}
+      {/* 1. what to play: channels and / or picked titles (one kind of run, user 2026-12-09) */}
       <div className="glass card" style={{ marginBottom: 14, border: "2px solid var(--cornflower)", background: "rgba(106,166,218,.10)", boxShadow: "0 0 0 4px rgba(106,166,218,.15)" }}>
-        <h2>1. What to check<span className="sub">only the ticked types run</span></h2>
-        {!opts ? <p className="small muted">Loading…</p> : <>
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            {TYPES.map(([id, label]) => {
-              const off = id !== "live" && id !== "movie" && !cat;
-              return (
-                <label key={id} className="check" title={off ? "This project has no catalogue" : undefined} style={off ? { opacity: 0.5 } : undefined}>
-                  <input type="checkbox" disabled={off} checked={types.has(id) && !off} onChange={() => { setTypes(flip(types, id)); setChans(null); }} />{label}
-                </label>);
-            })}
-          </div>
-          {kinds.length > 0 && (<div style={{ margin: "10px 0 0" }}>
-            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }} role="radiogroup" aria-label="Which titles">
-              {([["new", "Only titles not checked yet"], ["all", "All titles (check again)"], ["pick", "Pick titles"]] as const).map(([v, l]) => (
-                <label key={v} className="check"><input type="radio" name="which" checked={mode === v} onChange={() => setMode(v)} />{l}</label>))}
-            </div>
-            {mode === "pick" ? <div style={{ marginTop: 8 }}>
-              <p className="small muted" style={{ margin: "0 0 6px" }}>{titles.size} picked (at most {opts.titles?.max ?? 50}). Search or use the type tabs; for a show, add its episodes. Each picked title runs once.</p>
-              <ContentPicker key={[...types].sort().join()} project={project} picked={titles} setPicked={setTitles} max={opts.titles?.max ?? 50}
-                tab0={(() => { const on = TYPES.filter(([id]) => id !== "live" && types.has(id)).map(([id]) => id); return on.length === 1 ? { movie: "movie", shows: "series", trailer: "trailer", short: "short", other: "other" }[on[0]] : undefined; })()} />
-            </div> : <TitleQueue key={`${mode}-${kinds.join()}`} project={project} kinds={kinds} again={mode === "all"} onCount={setCount} />}</div>)}
-          {shown.length > 0 && <>
-          <h3 className="small" style={{ margin: "14px 0 6px" }}>Channels and streams<span className="muted"> · {chosen.length} of {shown.length} chosen</span>
-            {shown.length > 0 && <><button className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => setChans(null)}>All</button>
-              <button className="btn btn-sm" style={{ marginLeft: 4 }} onClick={() => setChans(new Set())}>None</button></>}</h3>
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-            {shown.map((t) => (
-              <label key={t.id} className="check">
-                <input type="checkbox" checked={pick.has(t.id)} onChange={() => setChans(flip(pick, t.id))} />
-                {t.title ?? t.id} <span className="small muted">({t.live ? "live" : "video"})</span>
-              </label>))}
-          </div>
-          </>}
-          {shown.length > 0 && kinds.length > 0 && <p className="small muted" style={{ margin: "8px 0 0" }}>Channels run the test cases picked below; the titles use the catalogue checks.</p>}
-        </>}
+        <h2>1. What to play<span className="sub">{cat ? "tick channels, movies, shows, trailers ... from the tabs" : "tick the channels or streams"}</span></h2>
+        {!opts ? <p className="small muted">Loading…</p> : cat ? <>
+            {(titles.size > 0 || allKinds.size > 0) && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+              {[...allKinds].map((k) => (
+                <span key={`all-${k}`} className="badge b-ok" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>All {KIND_WORD[k]}
+                  <button type="button" aria-label={`Remove all ${KIND_WORD[k]}`} onClick={() => setAllKinds(flip(allKinds, k))}
+                    style={{ border: 0, background: "none", cursor: "pointer", padding: 0, marginLeft: 2 }}>✕</button></span>))}
+              {[...titles].map((id) => (
+                <span key={id} className="badge b-info" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{names[id] ?? `title ${id}`}
+                  <button type="button" aria-label={`Remove ${names[id] ?? id}`} onClick={() => setTitles(flip(titles, id))}
+                    style={{ border: 0, background: "none", cursor: "pointer", padding: 0, marginLeft: 2 }}>✕</button></span>))}
+            </div>}
+            {(() => {  // one button for everything: live TV ticked, every other kind as a whole (200 per run)
+              const every = Object.keys(KIND_TYPES).every((k) => allKinds.has(k)) && liveIds.every((id) => titles.has(id));
+              return <div style={{ marginBottom: 8 }}>{every
+                ? <button type="button" className="btn btn-sm btn-primary" onClick={() => { setAllKinds(new Set()); setTitles(new Set([...titles].filter((id) => !liveIds.includes(id)))); }}>✓ Everything · undo</button>
+                : <button type="button" className="btn btn-sm" onClick={() => { setAllKinds(new Set(Object.keys(KIND_TYPES))); setTitles(new Set([...titles, ...liveIds])); }}>Select everything (live TV, movies, shows, trailers, other)</button>}</div>;
+            })()}
+            {allKinds.size > 0 && <p className="small muted" style={{ margin: "0 0 8px" }}>"All …" plays up to 200 per Run now, never-checked first, with the built-in playback checks (starts, buffering, frozen, black, sound); press Run now again for the next 200. Step 2's tests apply to the ones you tick one by one.</p>}
+            <ContentPicker project={project} picked={titles} setPicked={setTitles} max={opts.titles?.max ?? 50} simple allKinds={allKinds} setAllKinds={setAllKinds}
+              onLoad={(c) => {
+                setNames(Object.fromEntries(c.items.map((x) => [x.id, x.title])));
+                setLiveIds(c.items.filter((x) => x.type === "live").map((x) => x.id));
+                if (!seeded) { setSeeded(true); setTitles(new Set(c.items.filter((x) => x.type === "live").map((x) => x.id))); }  // live TV ticked by default
+              }} />
+          </> : <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {shown.map((t) => (
+                <label key={t.id} className="check" style={{ fontSize: 16 }}>
+                  <input type="checkbox" checked={pick.has(t.id)} onChange={() => setChans(flip(pick, t.id))} />
+                  <b>{t.shows ?? t.title ?? t.id}</b> <span className="small muted">· {t.live ? "live channel" : "test video"}</span>
+                </label>))}
+              {!shown.length && <span className="small muted">No channels in this project.</span>}
+            </div>}
       </div>
 
-      <Monitors key={project} project={project} status={status} toast={toast} targets={chosen} extra={extra} part="run" />
+      <Monitors key={project} project={project} status={status} toast={toast} targets={chosen} extra={extra} part="run" quick={quick} titleIds={quick ? [] : [...titles]} />
 
       <div className="glass card" style={{ marginBottom: 14 }} aria-live="polite">
         <h2>Latest run, channel by channel{last && <span className="sub">run #{last.id} · {last.name} · {dayTime(last.created_at)}</span>}</h2>
@@ -139,6 +153,7 @@ export function RunPage({ project, status, toast }: {
             {n("RUNNING") > 0 && <b>{` · ${n("RUNNING")} Chrome${n("RUNNING") === 1 ? "" : "s"} playing now`}</b>}
             <JobControl job={last.job_id} state={last.state} aborting={last.job_cancel} toast={toast} />
             <a href={`#monitorrun/${last.id}`}>Full details</a>
+            {(last.state === "running" || last.state === "queued") && <a href="#live"><span className="live-dot" aria-hidden="true" />Watch it live (log, screenshot, Stop)</a>}
           </p>
           <table className="tbl">
             <thead><tr><th>#</th><th>Channel / title / flow</th><th>Result</th><th>Started</th><th>First frame</th><th>Took</th><th>Why</th></tr></thead>

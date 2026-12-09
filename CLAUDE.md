@@ -13,10 +13,12 @@ What it checks, how to run it, the layout and the status are in [README.md](READ
 | What to check (targets, URLs, logins) | [poc/backend/config/targets.yaml](poc/backend/config/targets.yaml); public test streams added from the dashboard: Postgres table `test_streams` (D-93) |
 | Platform catalogue (every aha title, new / removed) | Postgres `catalogue_items` + `catalogue_refreshes` (D-103), first loaded from `poc/backend/runs/catalog-myplex.json`; "Get latest" (D-117) refreshes both the tables and that file, which the title picker and title checks read; how it reads aha: `catalogue_api` in app_map.yaml |
 | aha selectors, menu texts, player facts | [poc/backend/config/app_map.yaml](poc/backend/config/app_map.yaml) |
+| Android apps: package, how to open the player, button ids | [poc/backend/config/app_map.android.yaml](poc/backend/config/app_map.android.yaml) (D-127) |
 | aha as a viewer sees it (pages, screenshots, error texts) | [docs/APP_DISCOVERY_GUIDE.md](docs/APP_DISCOVERY_GUIDE.md) |
 | Full design, requirements (BR-xxx), POC success criteria | [docs/PRD.md](docs/PRD.md) (+ [.html](docs/PRD.html)), [docs/architecture.md](docs/architecture.md) |
 | Remaining validations, build phases, load budget | [docs/PRD-15-validations.md](docs/PRD-15-validations.md) |
 | Scaling limits and plan | [docs/scale.md](docs/scale.md) |
+| Live Watcher (24/7 live channel) and auto-clean keep times | `monitor/livewatch.py`, `monitor/cleanup.py` (top of each file); alert threshold `LIVE_ALERT_S` in rules.py |
 | Mobile app monitoring plan (Android, iOS) | [docs/mobile-app-plan.md](docs/mobile-app-plan.md) |
 | Dashboard purpose and build brief | [docs/dashboard-purpose.md](docs/dashboard-purpose.md), [docs/dashboard-build-prompt.md](docs/dashboard-build-prompt.md) |
 | Why things are the way they are | [decisions.md](decisions.md) (append only) |
@@ -30,7 +32,8 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 1. **Ask before installing** any software, package, plugin or tool.
 2. **Ask before deleting** any file the user or a teammate made (my own temporary run output is fine).
 3. **New platforms need a written OK.** No platform URL goes in targets.yaml and nothing runs against a platform until the user confirms the platform team's OK in writing (a message counts) and a non-personal account exists.
-   - **aha staging** (`myplex-stag`): cleared (D-23). Up to 4 playbacks at once from the monitor's account, each in its own Chrome (platform team's written OK 2026-12-08, D-109), no retries.
+   - **aha staging** (`myplex-stag`): cleared (D-23). Up to 4 playbacks at once from the monitor's account, each in its own Chrome (platform team's written OK 2026-12-08, D-109), no retries. Non-stop 24/7 playback of watched items with automatic reconnect allowed (written OK 2026-12-09, D-121), one screen always kept free for scheduled runs.
+   - **aha production + aha Android app** (staging and production): OK confirmed 2026-12-09 (D-126). Production: 1 stream at a time until a higher number is agreed, and no run until a non-personal production account exists. Never fault tests on production.
    - **Manorama:** approved but blocked by Akamai ("Access Denied" again on 2026-11-30, D-46) until Kondal confirms the allowlist works. No runs against it until then (disabled in targets.yaml).
 4. **Platform load:** one stream at a time unless the platform team agreed in writing to more (the project's "Streams at once" setting, D-109; aha: 4), never an automatic retry on a platform target (BR-001), no load tests.
 5. **Catalogue sweep** (D-30, D-47, D-102): the four types (movies, episodes, trailers, shorts) by default, or only the types ticked on the Run screen (Other = micro-dramas and stories), one batch of at most 200, then stop for the user's review before the next batch. The dashboard's Start button enforces the 200 cap (D-48).
@@ -42,7 +45,7 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 
 9. **Plan first** for any change touching more than one file: show a short plan and wait for OK. Single-file fixes go ahead.
 10. **Keep it small:** standard library first, no new dependency or abstraction unless a success criterion needs it. Python via `python-pro`, held back by `ponytail`.
-11. **Selectors and texts** come from app_map.yaml, never hard-coded. **Thresholds** change only together with `tests/test_decide.py`.
+11. **Selectors and texts** come from app_map.yaml (Android: app_map.android.yaml), never hard-coded. **Thresholds** change only together with `tests/test_decide.py`.
 12. **New rule or feature = new test** in `poc/backend/tests/`.
 13. **Detector changes** (`monitor/cli/check.py`, `monitor/cli/inject.py`, `monitor/detection/` or a threshold): run `python -m monitor.cli.inject` and show the table. Every row must say CAUGHT, and the clean and hard-negative rows must PASS.
 

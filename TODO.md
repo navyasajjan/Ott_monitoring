@@ -39,7 +39,15 @@
 - [ ] D-76: alerts for a search entry that is Not found / Several results match: same 2-in-a-row rule as playback; decide if these should alert at all
 - [ ] D-75 title monitors: first real run on aha (one movie, one episode, Tv9) once you OK resuming the project; check "not released yet" titles and micro dramas play as expected
 - [x] aha login: restored (D-116) and confirmed working by Get latest at 19:31 (home page logged in). If "Login expired" comes back: Logins & Test Accounts > Log in, type the OTP, wait for the home page before closing
-- [ ] Mobile app ([docs/mobile-app-plan.md](docs/mobile-app-plan.md)), **User:** ask the aha team for a written OK to test the app on staging + a staging APK (ideally with player logs) + that our account works in the app; get one real Android phone. Then a 1-day test (can DRM video be read on the phone?) before any build; adb / Appium only after asking
+- [x] D-119/D-121 aha OK for 24/7 playback and reconnect (2026-12-09); Tv9 Telugu watched non-stop
+- [ ] D-121: watch Tv9 for 24 h, then review: buffering count, false events, PC load, memory over a day
+- [ ] Live Run: 'behind live' equals 'buffered' on aha's player (seekable end = buffered end), so it is not the true delay from broadcast; find a real live-edge reading (program date-time) if needed
+- [ ] D-119: a short lab test of the watcher (local live stream, stop it midway: buffering / stopped / reconnect events), on your go
+- [ ] D-119 later: video clips around problems (ring buffer), sound level (not only 'no audio decoded'), Slack (needs the webhook)
+- [x] Mobile app M1-M4 (2026-12-09, D-127, D-128): Android checks on the emulator with the same rules, DRM readable, Android fault table 9/9, Appium taps, Devices page, staging / production limits
+- [ ] Mobile app M5 ([docs/mobile-app-plan.md](docs/mobile-app-plan.md)), **User:** get the aha **staging APK** that (1) runs on an emulator, (2) allows L3 / software DRM for the monitor account, (3) allows screen recording (emulator only, no real phone: user's choice 2026-12-09); then: install, log in once (OTP by hand), fill app_map.android.yaml for aha, one live channel first
+- [ ] Production: a **non-personal production account** (D-126); production stays at 1 stream until aha agrees to more
+- [ ] Android sound check: record the emulator's sound on this PC (today Android sound is not checked, D-127)
 - [ ] D-109: aha set to 4 (done 18:37, logged); first 4-at-once aha run on your go: watch for "too many devices" / account screen-limit errors and PC load
 - [ ] D-108/D-109 speed: 4 lanes share one Python process (proof: little time saved); give each lane its own process if 4 at once should really be faster
 - [x] D-108 proof run (2026-12-08, runs #77 / #78): 8/8 passed both ways, each once; 4 at once 211 s vs ~234 s one at a time, first frames slower, CPU 73-88 %. Fault test (rule 13 for D-105) still owed, on your go

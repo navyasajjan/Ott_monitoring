@@ -54,6 +54,7 @@ services:
     environment:
       <<: *db_url
       HEADLESS: "0" # Chrome on the virtual screen, so clips and black / freeze detection see real frames
+      LIVE_WATCH_MANAGER: "0" # the live-watcher service runs the watch list (own screen and sound)
     init: true # PID 1 passes docker stop's SIGTERM on (a bare python as PID 1 ignores it)
     shm_size: 1gb # Chrome crashes with Docker's default 64 MB /dev/shm
     volumes: *data
@@ -67,6 +68,28 @@ services:
       interval: 30s
       timeout: 10s
       start_period: 60s
+      retries: 3
+
+  live-watcher: # D-119: one live channel played non-stop; own container = own virtual screen and sound card
+    profiles: [watch] # never started by surprise: docker compose --profile deploy --profile watch up -d
+    image: ott-monitor-poc
+    command: [python, -m, monitor.cli.livewatch, --plan] # the dashboard's watch list (Run > Live TV); each item its own Chrome
+    env_file: .env # a platform target also needs live_watch_ok in targets.yaml
+    environment:
+      <<: *db_url
+      HEADLESS: "0"
+    init: true
+    shm_size: 1gb
+    volumes: *data
+    depends_on:
+      db: { condition: service_healthy }
+      dashboard: { condition: service_started }
+    restart: unless-stopped # a crash restarts it (each restart is a new watch session; reconnect rules still apply)
+    healthcheck:
+      test: [CMD, python, -m, monitor.cli.livewatch, --health]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
       retries: 3
 
 volumes:

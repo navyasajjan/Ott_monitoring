@@ -42,6 +42,36 @@ targets:
     url: https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd
     license_url: https://cwip-shaka-proxy.appspot.com/no_auth
 
+  # --- Android (D-127): the same public test videos played in Google's Media3 demo player on the emulator.
+  #     device: android + app: <app_map.android.yaml key>. Run only when named (a plain check.py stays web only).
+  - name: android-demo-clear
+    title: Demo player, clear (Android)
+    source: test
+    device: android
+    app: media3_demo
+    kind: dash
+    expect_audio: false     # sound is not measured on Android yet
+    url: https://storage.googleapis.com/wvmedia/clear/h264/tears/tears.mpd
+
+  - name: android-demo-widevine
+    title: Demo player, Widevine (Android)
+    source: test
+    device: android
+    app: media3_demo
+    kind: dash
+    expect_audio: false
+    url: https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd    # as shaka-angel-one-widevine
+    license_url: https://cwip-shaka-proxy.appspot.com/no_auth
+
+  - name: android-demo-browse      # reached by taps through Appium (app_map.android.yaml open_steps), not opened directly
+    title: Demo player, opened by taps (Android)
+    source: test
+    device: android
+    app: media3_demo_browse
+    kind: dash
+    expect_audio: false
+    url: https://storage.googleapis.com/wvmedia/cenc/h264/tears/tears.mpd    # what the taps open (for the record)
+
   # --- Platform channels (platform team OK given 2026-11-23, D-23). Login: python check.py --login <name>
   #     (rules in CLAUDE.md, Safety). url = the channel player page printed at the end of --login.
   # play_selector: a key from app_map.yaml (selectors live only there) or a raw selector.
@@ -57,6 +87,8 @@ targets:
     play_selector: play_button  # app_map.yaml
     state: secrets/state-myplex.json
     catalog: runs/catalog-myplex.json  # titles a monitor can pick (D-75); listed 2026-11-23 from the carousel API
+    live_watch_ok: true         # D-121: aha team's written OK (confirmed by the user 2026-12-09): non-stop 24/7 playback from the monitor's account
+    live_watch_reconnect_ok: true  # D-121: same OK: the Live Watcher may reconnect by itself after a drop (30 s, 1 min, 5 min)
 
   # Disabled again 2026-11-30 (D-46): Akamai still shows "Access Denied" at login. No runs until
   # the allowlist is confirmed working (via Kondal).

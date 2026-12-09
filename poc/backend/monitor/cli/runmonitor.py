@@ -317,7 +317,7 @@ async def run_item(it: dict[str, Any], d: dict[str, Any], job_id: int | None, pr
             return {"state": "ERROR", "note": f"catalogue sweep: {why}"}
         bad = await sweep.main(limit, tuple(it.get("types") or sweep.TYPES), bool(it.get("again")),  # chosen on the Run screen (D-102)
                                **({"progress": progress} if progress else {}))
-        return {"state": "PASSED" if not bad else "FAILED", "note": "each title's result: Run > Title results"}
+        return {"state": "PASSED" if not bad else "FAILED", "note": "each title's result: Catalogue page, Last check column"}
     return {"state": "ERROR", "note": f"unknown item kind {it['kind']!r}"}
 
 
@@ -355,6 +355,16 @@ def final_state(items: list[dict[str, Any]]) -> str:
 PARALLEL = 4  # most items playing at once, each in its own Chrome (D-108); PARALLEL=1 in .env plays one at a time
 
 
+def streams_allowed(project: dict[str, Any], d: dict[str, Any]) -> int:
+    """Items of this run that may play at once on the platform: the run's environment's own limit if it has one
+    (D-128), else 1 for production (D-126: one stream until the platform team agrees to more), else the project's
+    streams_at_once (D-109)."""
+    env = d.get("environment") or {}
+    if env.get("streams_at_once"):
+        return int(env["streams_at_once"])
+    return 1 if env.get("name") == "production" else int(project.get("streams_at_once") or 1)
+
+
 def lanes(items: list[dict[str, Any]], targets: list[dict[str, Any]], allowed: int = 1) -> int:
     """How many items of a run play at once. A run of nothing but checks of our own test or lab streams: up to PARALLEL
     (D-108). Any other run (a platform target, title, search, flow or catalogue batch): up to `allowed`, the project's
@@ -365,6 +375,9 @@ def lanes(items: list[dict[str, Any]], targets: list[dict[str, Any]], allowed: i
     if linux_capture():  # shortcut: Docker records one shared screen and sound card, so parallel clips would mix; give each lane its own Xvfb display + sound sink to lift this
         return 1
     src = {t["name"]: t.get("source") for t in targets}
+    phone = {t["name"] for t in targets if t.get("device") == "android"}
+    if any(it.get("target") in phone for it in items):  # shortcut: one emulator plays one stream; the devices pool (M4) lifts this
+        return 1
     ours = all(it["kind"] == "check" and src.get(it.get("target")) in ("test", "lab") for it in items)
     try:
         most = int(os.getenv("PARALLEL") or PARALLEL)
@@ -392,7 +405,10 @@ async def run(rid: int) -> bool:
     d = {**r["definition"], "project": r["project"], "monitor": r["monitor_id"]}
     targets = config.load_targets()
     out: list[dict[str, Any]] = [{"n": n, "kind": it["kind"], "item": it, "state": "QUEUED", **name_of(it, targets)} for n, it in enumerate(d["items"], 1)]
-    many = lanes(d["items"], targets, int(project.get("streams_at_once") or 1))
+    from monitor import livewatch
+
+    free = max(1, streams_allowed(project, d) - livewatch.active(r["project"]))  # a Live Watcher plays one (D-119)
+    many = lanes(d["items"], targets, free)
     monitors.update_run(rid, state="running", started_at=monitors._now(), results={"items": out})
     print(f"monitor run {rid}: {r['name']} ({len(out)} items, group {d.get('group')}, {many} at a time)", flush=True)
     seen: dict[str, Any] = {"stopped_by": None, "expired": False}
@@ -432,6 +448,7 @@ async def run(rid: int) -> bool:
               f"{row['state']}{took}{first}{why}", flush=True)
 
     async def lane(k: int) -> None:
+        browser.LANE.set(k)  # this task's Chrome number: the Devices page shows its picture
         async with browser.reuse():  # this lane's own Chrome, shared by its items, fresh context each (D-78)
             for row in todo:
                 await play(row, k)

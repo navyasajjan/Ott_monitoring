@@ -517,3 +517,13 @@ def test_without_frame_counts_the_clock_still_marks_the_start() -> None:
     """A browser that reports no frames at all (frames 0 throughout): fall back to currentTime > 0 (before D-105)."""
     v = decide(play(frames=0, pf=None), 0, 0)
     assert v.stats["start_s"] == 2
+
+
+def test_live_watcher_alert_threshold_is_30_s() -> None:
+    """D-119: a Live Watcher problem (stopped, error, frozen, buffering) alerts once it lasts LIVE_ALERT_S."""
+    from monitor.detection import rules as r
+    from monitor.livewatch import Tracker
+    assert r.LIVE_ALERT_S == 30
+    tr = Tracker()
+    recs = [x for k in range(40) for x in tr.feed(k, None if k else {"t": 0, "pf": 0})]
+    assert [x["seconds"] for x in recs if x["type"] == "alert"] == [30.0]

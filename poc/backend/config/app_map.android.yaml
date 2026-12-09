@@ -1,0 +1,26 @@
+# Android apps (D-127): how to open each app and where its player is. The Android counterpart of app_map.yaml:
+# package names, intents and (from M5) button ids live only here, never in code (CLAUDE.md 11).
+# A target picks an app with `app: <key>` and `device: android` (targets.yaml).
+
+# Google's open-source Media3 demo player (androidx/media, demos/main), built from source on this PC.
+# Plays our public test streams, clear and Widevine, so the Android reader and its fault tests run with no load on aha.
+media3_demo:
+  package: androidx.media3.demo.main
+  # opened straight into the player with the stream address: no taps needed
+  play_intent:
+    action: androidx.media3.demo.main.action.VIEW
+    component: androidx.media3.demo.main/.PlayerActivity
+    drm_scheme_extra: drm_scheme          # set to "widevine" when the target has a license_url
+    drm_license_extra: drm_license_uri
+
+# The same demo player reached like a viewer, through Appium taps (the path the aha app will use): its start screen,
+# a group, then a video. Proves open_steps on the emulator with no load on aha.
+media3_demo_browse:
+  package: androidx.media3.demo.main
+  activity: .SampleChooserActivity
+  open_steps:                              # text:<visible words> | id:<resource id> | desc:<accessibility label>
+    - tap: "text:Widevine DASH (MP4, H264)"
+      unless: "text:Secure -> Clear -> Secure (cenc)"   # only in this group: it is already open (the app remembers)
+    - tap: "text:HD (cenc)"
+
+# aha: filled in M5, when the aha team's APK arrives (package, how to reach a title, the play button, logged-out sign).

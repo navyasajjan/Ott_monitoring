@@ -77,7 +77,7 @@ Internal access is a realistic later ask: player telemetry (PRD-08 Phase 2), int
 | Content | Synthetic fault lab + public test streams (incl. 1 Widevine DRM stream), then 3–5 approved channels; a monitor can also take typed channel, movie, series and episode names, find each through the app's search like a viewer (never a direct URL, never just the first result) and play it, at most 50 per monitor, each searched and checked again every round (D-76; the catalogue picker of D-75 is kept for saved monitors) | All live channels, live sports, movie catalog, app pages |
 | Account | None at first; then the Tech Ops monitoring account | Same account, automatic login (PRD-11) |
 | Checks | Start, buffering, frozen, black, silence, live stuck | + audio language, subtitles, wrong content, login/paywall, catalog, app health |
-| Schedule | saved monitors (D-62/D-63/D-72): every N minutes (Live TV and VOD each have their own interval, 15 min today), one time, daily, weekly or custom days and times in a timezone; never under the project's approved minimum, a missed slot runs once (no bursts); any run can be cancelled or aborted on its own; **one playback at a time (aha staging: up to 4 at once, each in its own browser, with the platform team's written OK of 2026-12-08, D-109), no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
+| Schedule | saved monitors (D-62/D-63/D-72): every N minutes (Live TV and VOD each have their own interval, 15 min today), one time, daily, weekly or custom days and times in a timezone; never under the project's approved minimum, a missed slot runs once (no bursts); any run can be cancelled or aborted on its own; A live channel can also be watched non-stop by the Live Watcher (D-119, D-121: every second measured, events with start / end / length and the reason; a platform needs its written OK: aha 2026-12-09, up to 3 non-stop with 1 screen kept free). **one playback at a time (aha staging: up to 4 at once, each in its own browser, with the platform team's written OK of 2026-12-08, D-109), no retries on production** | Cheap probe every 2 min + priority full checks (PRD-10) |
 | Alerts | Slack after 2 consecutive failed runs, with clip | Incident states, grouping, P0–P3, AI summaries, runbooks |
 | Dashboards | None | Grafana via OpenQoE |
 | Proof | Fault lab: each fault 20–30×, plus 48 h clean run | Golden set + gates + monthly drills (PRD-07/09) |
@@ -115,7 +115,7 @@ The direction is right, but the order isn't. Fix these four things before writin
 
 ### Assumptions (change these if wrong)
 - The first target is **one named YuppTV OTT client** (to be confirmed by the manager).
-- The web player is the target; the mobile and TV apps are out of scope for v1 (PRD-14 keeps them pluggable).
+- The web player is the first target. The **Android app** was added on 2026-12-09 (D-126, D-127): same rules, read through Appium/adb on an emulator or phone; iOS and TV apps stay out of scope for v1 (PRD-14 keeps them pluggable).
 - Content is Widevine DRM over HLS or DASH.
 - The plan allows ≥ 2 concurrent screens; the monitor uses at most `screens − 1`.
 - One VM in an Indian cloud region; around 30 priority channels + a full movie catalog.
@@ -153,7 +153,7 @@ Nobody knows a channel is black, silent, stuck or showing the wrong match until 
 
 ### Non-goals (v1)
 - Root-cause analysis (no access to the encoder, CDN or DRM server)
-- Mobile and TV apps
+- iOS and TV apps (Android app added 2026-12-09, D-127)
 - Testing from multiple regions or ISPs
 - Load testing
 - Replacing real-user telemetry (see PRD-08 §"Phase 2 proposal")

@@ -229,4 +229,7 @@ def pick_target(targets: list[dict[str, Any]], name: str | None) -> dict[str, An
     if not allowed(target):
         raise SystemExit(f"Refused: {target['name']} is not a lab/test stream (source: lab or test). "
                          "inject.py never runs on platform targets (BR-1502).")
+    if target.get("device", "web") != "web":
+        raise SystemExit(f"Refused: {target['name']} plays on {target['device']}; these faults are for Chrome "
+                         "(Android faults: python -m monitor.cli.inject_android).")
     return target

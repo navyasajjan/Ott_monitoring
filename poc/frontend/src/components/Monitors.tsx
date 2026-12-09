@@ -33,7 +33,10 @@ const MON_STATE: Record<Monitor["state"], [string, string, string]> = {
 };
 const dayList = (d: number[] = []) => d.length === 7 ? "every day" : d.join() === "0,1,2,3,4" ? "Mon–Fri" : d.map((i) => DAYS[i]).join(", ");
 /** How often, in words (D-72): every N minutes keeps separate Live TV and VOD frequencies. */
-const how = (m: Monitor) => {
+/** D-122: " · from 9 Dec, 18:00 · until 10 Dec, 06:00" when the schedule has a time window. */
+const window_ = (m: Monitor) => `${m.active_from ? ` · from ${dayTime(m.active_from)}` : ""}${m.active_until ? ` · until ${dayTime(m.active_until)}` : ""}`;
+const how = (m: Monitor) => how0(m) + (m.mode === "once" ? "" : window_(m));
+const how0 = (m: Monitor) => {
   if (m.mode === "once") return "Run by hand";
   if (m.mode === "continuous") return "Continuous";
   const s = m.schedule;
@@ -51,8 +54,10 @@ const testsOf = (m: Monitor, opts: MonitorOptions) => {
 /** Overview (D-64, D-71, D-72): pick test cases and flows with checkboxes, then Run now or Schedule; the run in
  * progress with Abort; the schedules with Run now / Pause / Resume / Edit / Duplicate / Delete; the latest runs with
  * Cancel / Abort. The API checks every rule again (pauses, minimum interval, environment, one run at a time). */
-export function Monitors({ project, status, toast, targets, extra = [], part }: {
+export function Monitors({ project, status, toast, targets, extra = [], part, quick = false, titleIds = [] }: {
   project: string; status: Status | null; toast: (m: string) => void; targets?: string[]; extra?: MonitorItem[];
+  quick?: boolean;  // Run "Does it play?": a catalogue batch with the built-in playback checks; no test cases to pick
+  titleIds?: string[];  // Run "Full test": picked movies / shows, run with the test cases picked here
   part?: "run" | "schedules";  // Run screen: picking and running only; Schedules screen: the saved monitors only; Overview: both
 }) {
   const { monitors, runs, reload } = useMonitors(project);
@@ -60,9 +65,13 @@ export function Monitors({ project, status, toast, targets, extra = [], part }: 
   const [edit, setEdit] = useState<Monitor | "new" | null>(null);
   const [preset, setPreset] = useState<Preset | undefined>();
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [chooseOpen, setChooseOpen] = useState(false);  // Run: the test list stays folded; all tests by default
+  const [started, setStarted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [archived, setArchived] = useState(false);
   if (!opts) return <div className="glass card">Loading…</div>;
+  const tests0 = opts.tests.map((t) => t.id);  // "All tests" on Run = every test case (flows stay a choice)
+  if (part === "run" && !started) { setStarted(true); setPicked(new Set(tests0)); }  // all tests by default
   const act = (method: "POST" | "DELETE", url: string, body: unknown, ok: string) =>
     sendJSON(method, url, method === "DELETE" ? undefined : body)
       .then(() => { toast(ok); reload(); }).catch((e: Error) => toast(e.message));
@@ -79,19 +88,55 @@ export function Monitors({ project, status, toast, targets, extra = [], part }: 
   const flipPick = (id: string) => { const n = new Set(picked); if (n.has(id)) n.delete(id); else n.add(id); setPicked(n); };
   const runNow = () => {
     setBusy(true);
-    runSelected(project, [...picked], targets, extra).then((rid) => toast(`Queued as monitor run #${rid}: it starts when the stream is free`))
+    const tests = [...picked].filter((k) => !k.startsWith("flow:"));
+    const titleItems: MonitorItem[] = quick ? [] : titleIds.map((id) => ({ kind: "title" as const, id, tests, on_fail: "continue" as const }));
+    runSelected(project, quick ? [] : [...picked], quick ? [] : targets, [...extra, ...titleItems]).then((rid) => toast(`Queued as monitor run #${rid}: it starts when the stream is free`))
       .catch((e: Error) => toast(e.message)).finally(() => { setBusy(false); reload(); });
   };
   const schedule = () => {
-    setPreset({ tests: [...picked].filter((k) => !k.startsWith("flow:")), flows: [...picked].filter((k) => k.startsWith("flow:")).map((k) => Number(k.slice(5))) });
+    setPreset({ tests: [...picked].filter((k) => !k.startsWith("flow:")), flows: [...picked].filter((k) => k.startsWith("flow:")).map((k) => Number(k.slice(5))),
+      ...(titleIds.length ? { titles: titleIds } : {}) });
     setEdit("new");
   };
 
   const see = part === "run" ? " · see Schedules" : "";
   return (
     <>
-      {part !== "schedules" && <div className="glass card" style={{ marginBottom: 14 }}>
-        <h2>Test cases and flows<span className="sub">{picked.size} of {choices.length} selected · {targets ? `on ${targets.length} chosen channel${targets.length === 1 ? "" : "s"}` : "on every target of the project"}</span>
+      {part !== "schedules" && quick && <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>2. What it checks<span className="sub">the same for every title · no test cases to pick</span></h2>
+        <ul className="small" style={{ margin: "0 0 8px", paddingLeft: 18, columns: 2 }}>
+          <li>Starts playing within 15 s</li><li>No buffering while it plays</li><li>Picture keeps moving (not frozen)</li>
+          <li>Not a black screen</li><li>Has sound</li><li>No player error, stream not refused</li>
+          <li>"Not released yet" from aha = Not available, not a fault</li><li>Each title played 20 s, one after another</li>
+        </ul>
+        {blocked && <p className="notice">{blocked}: nothing starts until it is resumed.</p>}
+        <div className="run-bar">
+          <button className="btn btn-primary" disabled={busy || !!blocked || !extra.length} onClick={runNow}><Icon id="i-play" />Run now</button>
+          <button className="btn" disabled title="A quick check runs by hand only: at most 200 titles, then you look at the results (safety rule)"><Icon id="i-clock" />Schedule…</button>
+          <span className="muted small">by hand only · at most 200 per run · results: Catalogue page (Last check) and History</span>
+        </div>
+      </div>}
+      {part === "run" && !quick && <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>2. What to test</h2>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <label className="check"><input type="checkbox" checked={tests0.every((id) => picked.has(id))} onChange={() => setPicked(tests0.every((id) => picked.has(id)) ? new Set() : new Set(tests0))} />
+            <b>All tests ({tests0.length})</b>{!tests0.every((id) => picked.has(id)) && <span className="small muted"> · {picked.size} chosen</span>}</label>
+          <button type="button" className="btn btn-sm" aria-expanded={chooseOpen} onClick={() => setChooseOpen(!chooseOpen)}>{chooseOpen ? "▾ Hide tests" : "▸ Choose tests"}</button>
+        </div>
+        {chooseOpen && <div className="pick" style={{ marginTop: 10 }}>{groups.map((g) => (
+          <fieldset key={g}><legend>{g}</legend>{choices.filter((c) => c.group === g).map((c) => (
+            <label key={c.id} className="check"><input type="checkbox" checked={picked.has(c.id)} onChange={() => flipPick(c.id)} />{c.name}</label>))}</fieldset>))}</div>}
+        {blocked && <p className="notice">{blocked}: nothing starts until it is resumed.</p>}
+        <div className="run-bar">
+          <button className="btn btn-primary" disabled={busy || !!blocked || !(targets?.length || titleIds.length || extra.length) || (!picked.size && !extra.length)} onClick={runNow}><Icon id="i-play" />Run now</button>
+          <button className="btn" disabled={busy || !picked.size || extra.length > 0} onClick={schedule}
+            title={extra.length ? "\"All …\" plays 200 per run by hand only (safety rule): remove it to schedule" : "Choose when and how often, then save"}><Icon id="i-clock" />Schedule…</button>
+          <span className="muted small">{!(targets?.length || titleIds.length || extra.length) ? "pick something to play first"
+            : `${(targets?.length ?? 0) + titleIds.length ? `${(targets?.length ?? 0) + titleIds.length} picked · ${picked.size} test${picked.size === 1 ? "" : "s"}` : ""}${extra.length ? `${(targets?.length ?? 0) + titleIds.length ? " · " : ""}+ up to 200 from \"All …\"` : ""}`}</span>
+        </div>
+      </div>}
+      {part !== "schedules" && part !== "run" && !quick && <div className="glass card" style={{ marginBottom: 14 }}>
+        <h2>Test cases and flows<span className="sub">{picked.size} of {choices.length} selected · {targets ? `on ${targets.length} channel${targets.length === 1 ? "" : "s"}${titleIds.length ? ` and ${titleIds.length} title${titleIds.length === 1 ? "" : "s"}` : ""}` : "on every target of the project"}</span>
           <span style={{ flex: 1 }} />
           <label className="check small"><input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(choices.map((c) => c.id)))} />Select all</label></h2>
         <div className="pick">{groups.map((g) => (
@@ -100,7 +145,7 @@ export function Monitors({ project, status, toast, targets, extra = [], part }: 
           {!opts.flows.length && <p className="small muted" style={{ margin: 0 }}>No published test flows yet.</p>}</div>
         {blocked && <p className="notice">{blocked}: nothing starts until it is resumed.</p>}
         <div className="run-bar">
-          <button className="btn btn-primary" disabled={busy || !!blocked || (!picked.size && !extra.length)} onClick={runNow}><Icon id="i-play" />Run now</button>
+          <button className="btn btn-primary" disabled={busy || !!blocked || (!picked.size && !extra.length) || (part === "run" && !(targets?.length || titleIds.length))} onClick={runNow}><Icon id="i-play" />Run now</button>
           <button className="btn" disabled={busy || !picked.size} onClick={schedule} title="Choose when, where and how often, then save"><Icon id="i-clock" />Schedule…</button>
           <span className="muted small">no retries on a platform · streams at once: Project Settings</span>
         </div>

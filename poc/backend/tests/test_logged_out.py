@@ -56,3 +56,11 @@ def test_run_rows_and_title_checks_say_log_in_again(tmp_path) -> None:
     r = runmonitor.check_result([], {"out": str(tmp_path), "ok": False, "reasons": v.reasons})
     assert r["state"] == "ERROR" and r["note"] == browser.LOGGED_OUT and r["login_expired"] is True  # later items blocked
     assert sweep.classify(v, False) == ("ERROR", "login expired: log in again")
+
+
+def test_the_run_log_line_is_plain_words() -> None:
+    """Active Runs 2026-12-09: the log showed a raw dump of every number (ad requests, steps ...). Now one plain line."""
+    from monitor.runner import result_line
+    assert result_line(Verdict(True, [], {"start_s": 9.01, "stall_total_s": 0.0})) == "PASS · first picture 9.0 s · no stalls"
+    assert result_line(Verdict(False, ["MONITOR_ERROR:TimeoutError"], {})) == "COULD NOT RUN: TimeoutError · no picture"
+    assert result_line(Verdict(False, ["BUFFERING"], {"start_s": 4.0, "stall_total_s": 6.2, "stall_max_s": 6.2})).startswith("FAIL: ")

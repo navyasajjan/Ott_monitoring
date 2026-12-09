@@ -66,7 +66,7 @@ def test_run_keeps_a_snapshot_of_environment_and_account(setup) -> None:
     c, ids, _ = setup
     mid = c.post("/api/projects/aha/monitors", json=body(environment_id=ids["stag"], account_id=ids["acc"])).json()["id"]
     d = monitors.run(monitors.run_now(mid, "me"))["definition"]
-    assert d["environment"] == {"name": "staging", "state": "active"}
+    assert d["environment"] == {"name": "staging", "state": "active", "streams_at_once": None}  # its own limit (D-128): none
     assert d["account"] == {"label": "qa-1", "session_file": "secrets/qa-1.json"}
 
 

@@ -60,7 +60,8 @@ LAB_VARIANTS = {
     "static_scene": VIDEO + AUDIO + V_ENC + ["-vf", "loop=loop=-1:size=1:start=50,realtime",  # scoreboard: frame 50 repeats, at real-time speed
                                              "-c:a", "aac"],
     "silence_gap": VIDEO + AUDIO + V_ENC + ["-af", "volume=enable='between(t,8,16)':volume=0",  # pause in a film
-                                            "-c:a", "aac"],
+                                            "-c:a", "aac"],    # Android (D-127): a dead black picture while sound plays (web paints black over its own page instead)
+    "black_video": ["-f", "lavfi", "-i", "color=black:size=640x360:rate=25"] + AUDIO + V_ENC + ["-c:a", "aac"],
 }
 
 

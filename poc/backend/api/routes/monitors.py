@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Request
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from monitor import config, db, flowstore, jobqueue, monitors, registry, search, sweep, titles
 from api.services.readers import audit, status
@@ -108,6 +108,14 @@ class Monitor(BaseModel):
     mode: Literal["once", "scheduled", "continuous"] = "once"
     schedule: Schedule = Field(default_factory=Schedule)
     note: str = Field("", max_length=500)
+    active_from: datetime | None = None  # D-122: nothing is queued before, the schedule stops itself at active_until
+    active_until: datetime | None = None
+
+    @model_validator(mode="after")
+    def _window(self) -> "Monitor":
+        if self.active_from and self.active_until and self.active_until <= self.active_from:
+            raise ValueError("Until must be after From")
+        return self
 
     @field_validator("name")
     @classmethod
@@ -289,7 +297,8 @@ def api_monitor_options(project: str) -> dict[str, Any]:
         "environments": con.execute("SELECT id, name, state FROM environments WHERE project=%s ORDER BY id", (project,)).fetchall(),
         "accounts": con.execute("SELECT id, label, environment_id FROM test_accounts WHERE project=%s ORDER BY id", (project,)).fetchall(),
         "targets": [{"id": t["name"], "live": bool(t.get("live")), "source": t.get("source", "test"), "window_s": t.get("window_s"),
-                     "env": config.env_of(t), "login": config.needs_login(t), "title": t.get("title") or t["name"]}
+                     "env": config.env_of(t), "login": config.needs_login(t), "title": t.get("title") or t["name"],
+                     "shows": (t.get("expected") or {}).get("title")}  # what it plays: Tv9 Telugu
                     for t in config.load_targets() if config.project_of(t) == project],
         "tests": [{k: t[k] for k in ("id", "name", "category", "status", "only")} for t in registry.TESTS if t["status"] in registry.RUNNABLE],
         "flows": [{"id": f["id"], "name": f["name"]} for f in flowstore.all_flows()
@@ -381,9 +390,9 @@ def api_monitor_create(project: str, body: Monitor, request: Request) -> dict[st
     now = monitors._now()
     mid = db.connect().execute(
         "INSERT INTO monitors (project, name, environment_id, account_id, items, live_every_min, vod_every_min, window_s, "
-        "alerts, mode, schedule, note, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        "alerts, mode, schedule, note, active_from, active_until, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
         (project, body.name, body.environment_id, body.account_id, Jsonb(items), body.live_every_min, body.vod_every_min,
-         body.window_s, Jsonb(body.alerts), body.mode, Jsonb(sched_of(body)), body.note, now, now)).fetchone()["id"]
+         body.window_s, Jsonb(body.alerts), body.mode, Jsonb(sched_of(body)), body.note, body.active_from, body.active_until, now, now)).fetchone()["id"]
     audit("monitor-create", request, monitor=mid, name=body.name)
     return _view(_get(mid), None)
 
@@ -431,9 +440,9 @@ def api_monitor_edit(mid: int, body: Monitor, request: Request) -> dict[str, Any
     items = check(m["project"], body)
     db.connect().execute(
         "UPDATE monitors SET name=%s, environment_id=%s, account_id=%s, items=%s, live_every_min=%s, vod_every_min=%s, "
-        "window_s=%s, alerts=%s, mode=%s, schedule=%s, note=%s, updated_at=%s WHERE id=%s",
+        "window_s=%s, alerts=%s, mode=%s, schedule=%s, note=%s, active_from=%s, active_until=%s, updated_at=%s WHERE id=%s",
         (body.name, body.environment_id, body.account_id, Jsonb(items), body.live_every_min, body.vod_every_min,
-         body.window_s, Jsonb(body.alerts), body.mode, Jsonb(sched_of(body)), body.note, monitors._now(), mid))
+         body.window_s, Jsonb(body.alerts), body.mode, Jsonb(sched_of(body)), body.note, body.active_from, body.active_until, monitors._now(), mid))
     if m["state"] == "running":  # new times or frequency take effect now; past runs are untouched (they keep a snapshot)
         if body.mode == "once":
             monitors.set_state(mid, "stopped")

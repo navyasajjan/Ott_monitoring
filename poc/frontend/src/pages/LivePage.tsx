@@ -30,8 +30,9 @@ export function LivePage({ ov, status, toast, setStatus, project }: { ov: Overvi
   return (
     <section className="view on" aria-labelledby="h-live">
       <div className="page-head">
-        <div><h1 id="h-live">Live now</h1>
-          <p>{cur ? `What the browser is doing this second (${SOURCE[cur.source][2].toLowerCase()}).` : status?.state === "paused" ? "Paused: no new runs start until you resume." : `Idle. Showing the most recent run${last ? ` (${ago(last.started_at)})` : ""}.`}</p></div>
+        <div><h1 id="h-live">Playing now</h1>
+          <p>{cur ? `What the browser is doing this second (${SOURCE[cur.source][2].toLowerCase()}).` : status?.state === "paused" ? "Paused: no new runs start until you resume." : `Nothing from the run queue is playing now. Below is the last run${last ? ` (${ago(last.started_at)})` : ""}.`}</p>
+          {(status?.watching ?? 0) > 0 && <p className="small" style={{ margin: "4px 0 0" }}><span className="live-dot" aria-hidden="true" />Live Run: {status!.watching} playing non-stop · <a href="#livetv">open Live Run</a></p>}</div>
         <div className="actions">
           <span className="badge b-info"><Icon id="i-clock" /><span className="num">{cur ? `${cur.elapsed_s} s` : data?.duration_s != null ? `${data.duration_s} s` : "—"}</span>&nbsp;/ {win} s</span>
         </div>

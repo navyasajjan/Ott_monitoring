@@ -1,49 +1,46 @@
-# Mobile app monitoring plan (Android first, iOS later)
+# Mobile app monitoring (Android first, iOS later)
 
-Status: **suggestion only, 2026-12-08.** Nothing is built or installed. It waits for the aha team's written OK, a staging APK and one Android phone.
+Status, **2026-12-09:** Android works on one emulator with Google's demo player (M1, M2, M3, M4 done). Waiting for the aha APK (M5). Decisions: D-126 (aha's OK), D-127 (Android checks), D-128 (staging / production), D-129 (Live Run sound).
 
-## The idea in one line
+## How it works
 
-Use **Appium**, a free tool that drives Android and iOS apps from one codebase, the way Playwright drives Chrome. Android comes first; iOS later reuses the same code with a different driver.
+A target with `device: android` and `app: <key>` plays on an emulator or phone instead of Chrome. Everything after the reading is the web check's own: the same `decide()`, thresholds, results, incidents, Slack, History and Devices page.
 
-## How it works from the web dashboard
+| Step | Web | Android |
+|---|---|---|
+| Open | Chrome opens the site | adb opens the app on the stream, or Appium taps like a viewer (`open_steps`) |
+| Read every second | video clock, frames shown, ready state | media session (position, playing / buffering / error) and frames shown (SurfaceFlinger, the video's BLAST layer) |
+| Black / frozen | ffmpeg on the clip, video area only | ffmpeg on `adb screenrecord`, video layer's area only |
+| Sound | decoded audio (Docker: ffmpeg silence) | not checked yet (the recorder has no audio) |
+| Judge | `decide()` | the same `decide()` |
 
-| Part | What changes |
+Code: `poc/backend/monitor/devices/` (android.py, readings.py, adb.py, appium.py). Screen names: `poc/backend/config/app_map.android.yaml`. Fault table: `python -m monitor.cli.inject_android`. Commands: README → Commands → Android.
+
+## What was proven on the emulator (Pixel_9a AVD, Android 17, Widevine L3)
+
+- Clear and Widevine (DRM) test videos play and PASS; **DRM video is not black** in the emulator's screen recording.
+- Android fault table: block_playlist, delay_segments, live_stalled, video_gap, black_video and audio_only CAUGHT; live_none, dark_scene and static_scene PASS.
+- Appium opens the demo player's list and taps through to a video, the path the aha app will use.
+
+## Limits and what to do about them
+
+| Limit | What to do |
 |---|---|
-| Dashboard | The device dropdown in the top bar already lists Web, Android and iOS ([labels.ts](../poc/frontend/src/constants/labels.ts) `DEVICES`); only Web is on today. Picking Android sends checks to the phone. |
-| Jobs | Each job gets a device field: `web`, `android` or `ios`. |
-| Workers | The Chrome worker keeps taking web jobs. A new **phone worker** runs on the PC the phone is plugged into (USB) and takes only Android jobs. Later, a Mac with an iPhone does the same for iOS. |
-| Screen names | One screen list per device: `app_map.yaml` stays for web; new `app_map.android.yaml` and `app_map.ios.yaml` hold the app's own button names. |
-| Detection rules | Unchanged: won't start, buffering, freeze, black, silent. Only the way we collect video and sound changes. |
-| New "Devices" page | Lists the connected phones, their battery, the app version and a live screenshot. |
+| Emulator DRM is the basic level (L3) | Ask aha to allow L3 (software DRM, usually SD) for the monitor's staging account |
+| The aha app may block emulators | Ask aha for a staging build without the emulator / root block |
+| The app may block screen recording | Ask aha for a staging build that allows it; frames and player state work either way |
+| Sound not checked on Android | Next: record the emulator's sound on this PC |
+| One emulator = one stream at a time | More emulators (about 4 on this PC) or a Linux server; then a device table |
+| iOS Simulator cannot play DRM | A Mac, an iPhone and a signed test build |
 
-## The big risk: check it first
+**Emulator only (user's choice, 2026-12-09): no real phone.** Everything above is solved on aha's side, so the request to
+aha is: (1) the **staging** APK, (2) runs on an emulator, (3) L3 / software DRM allowed for the monitor account,
+(4) screen recording allowed.
 
-On a phone, DRM-protected video usually shows as **black** in screenshots and screen recordings. If that happens, we can't use the picture to spot freeze or black screen. Three ways around it:
+## Next (M5): the aha app
 
-1. **Player events from the phone's log** (buffering, error, playing). Needs a staging app build that writes them.
-2. **A test build that allows screen capture**, asked from the aha team.
-3. **An HDMI capture card** that records the real picture the way a TV receives it.
-
-So the first step is a **1-day test with one real Android phone**: open the app, play one channel, and see whether the video can be read at all.
-
-## Order of work
-
-1. **Ask the aha platform team** (CLAUDE.md Safety 3, as with web):
-   - written OK for testing the app on staging;
-   - a staging APK, ideally one that writes player logs;
-   - confirmation that our monitor account works in the app.
-2. **Prepare the phone.** Use a real Android phone, not an emulator: emulators usually fail DRM, and many apps block them. Install the Android tools (`adb`) and Appium on this PC, only after asking (Safety 1).
-3. **1-day test.** Log in (the user types the OTP on the phone, Safety 7), play one channel, and check whether the video is readable.
-4. **Connect it.** Add the phone worker and the device field on jobs, then switch Android on in the dashboard.
-5. **iOS later.** Needs a Mac, an iPhone and a signed test build of the app. The Appium code, the dashboard and the rules carry over.
-
-## Limits to keep
-
-- One phone plays one stream at a time.
-- No automatic retries on aha (BR-001).
-- With more phones, the project's **Streams at once** limit (aha: 4, D-109) counts all devices together, not each one.
-
-## Next step
-
-Ask the aha team for the written OK for app testing on staging and a staging APK, and get one Android phone. Then plan the 1-day test.
+1. The aha team sends the **staging APK** (the 4 points above); the user puts the file on this PC and gives its path; Claude installs it on the emulator and checks: does it start, does Tv9 play.
+2. Log in once on the emulator (the user types the OTP, Safety 7).
+3. Fill in `app_map.android.yaml` for aha: package, the steps to a title, the play button, the logged-out sign.
+4. One live channel, then movies, shows, trailers and shorts, staging first.
+5. Production only after a non-personal production account exists, at 1 stream (D-126, D-128).

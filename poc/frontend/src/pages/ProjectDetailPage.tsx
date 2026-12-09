@@ -8,7 +8,7 @@ import { ago, dayTime } from "../utils/format";
 
 interface LastRun { id: string; started_at: string; result: Result; summary: string }
 interface Account { id: number; label: string; email: string | null; target: string | null; logged_in: boolean; saved_at: string | null; expired_at?: string | null; can_log_in: boolean }
-interface Env { id: number; name: string; base_url: string | null; state: string; accounts: Account[]; last_run: LastRun | null }
+interface Env { id: number; name: string; base_url: string | null; state: string; accounts: Account[]; last_run: LastRun | null; streams_at_once: number | null }
 interface Target { name: string; title: string; env: string; kind: string; last_run: LastRun | null; runs: number }
 interface Details { project: { id: string; name: string; state: string; note: string }; environments: Env[]; targets: Target[] }
 
@@ -31,6 +31,10 @@ export function ProjectDetailPage({ project, toast }: { project: string; toast: 
   const login = (t: string) => sendJSON("POST", `/api/projects/${project}/accounts/${t}/login`)
     .then(() => toast("A browser window opens on this computer: type the OTP there, then close the window"))
     .catch((e: Error) => toast(e.message));
+  // D-128: an environment's own limit; empty = the project's (production: 1 until the platform team agrees to more)
+  const setStreams = (e: Env, v: string) => sendJSON<Details>("PUT", `/api/projects/${project}/environments/${e.name}/streams`,
+    { streams_at_once: v ? Number(v) : null }).then((x) => { setD(x); toast(`${e.name}: streams at once ${v || "as the project"}`); })
+    .catch((err: Error) => toast(err.message));
   if (!d) return <section className="view on"><div className="glass card">Loading…</div></section>;
   const envNames = d.environments.map((e) => e.name);
 
@@ -48,6 +52,14 @@ export function ProjectDetailPage({ project, toast }: { project: string; toast: 
               {e.state === "active" ? <Badge c="b-ok" i="i-check">Active</Badge> : <Badge c="b-idle" i="i-lock">Blocked: no platform OK yet</Badge>}
             </div>
             <div className="small muted" style={{ margin: "6px 0 10px" }}>{e.base_url ?? "no site address"} · last run <Last r={e.last_run} /></div>
+            <label className="small" style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}
+              title="Change only with the platform team's written OK; every change is logged">
+              Streams at once
+              <select value={e.streams_at_once ?? ""} onChange={(ev) => setStreams(e, ev.target.value)}>
+                <option value="">{e.name === "production" ? "1 (production default)" : "Same as the project"}</option>
+                {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
             {e.accounts.length ? (
               <div className="table-wrap"><table>
                 <thead><tr><th>Test account</th><th>Email</th><th>Login</th><th /></tr></thead>

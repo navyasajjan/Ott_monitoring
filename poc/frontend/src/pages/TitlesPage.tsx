@@ -4,7 +4,7 @@ import type { Project } from "../api/types";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
 import { MonitorEditor } from "../components/MonitorEditor";
-import { TYPE_NAME } from "../constants/labels";
+import { SWEEP_RES, TYPE_NAME } from "../constants/labels";
 import { useMonitorOptions } from "../hooks/useMonitors";
 import { ago, dayTime } from "../utils/format";
 
@@ -43,6 +43,12 @@ export function TitlesPage({ project, current, toast }: { project: string; curre
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Catalogue | null>(null);
   const [err, setErr] = useState("");
+  // each title's latest title-check result (runs/sweep results): the "Last check" column and the summary line
+  const [checks, setChecks] = useState<{ total: number; checked: number; counts: Record<string, number>; byId: Record<string, { result: keyof typeof SWEEP_RES; at: string; run: string | null; reason: string }> } | null>(null);
+  useEffect(() => {
+    getJSON<{ total: number; checked: number; counts: Record<string, number>; items: { id: string; result: keyof typeof SWEEP_RES; at: string; run: string | null; reason: string }[] }>("/api/sweep")
+      .then((r) => setChecks({ total: r.total, checked: r.checked, counts: Object.values(r.counts as unknown as Record<string, Record<string, number>>).reduce<Record<string, number>>((a, byRes) => { for (const [k, n] of Object.entries(byRes)) a[k] = (a[k] ?? 0) + n; return a; }, {}), byId: Object.fromEntries(r.items.map((x) => [String(x.id), x])) })).catch(() => setChecks(null));
+  }, [project]);
   const parent = path[path.length - 1]?.id;
   const max = opts?.titles?.max ?? 50;
   /** Play these titles once now, one at a time, every built test that applies (the project's "Run now" monitor). */
@@ -74,7 +80,7 @@ export function TitlesPage({ project, current, toast }: { project: string; curre
   }, [project]);
   const getLatest = () => {
     sendJSON<{ job: number }>("POST", `/api/projects/${project}/catalogue/refresh`)
-      .then((r) => { setGetting(r.job); toast("Get latest queued: it reads the lists one request at a time (a few minutes); see Run > Active Runs"); })
+      .then((r) => { setGetting(r.job); toast("Get latest queued: it reads the lists one request at a time (a few minutes); see Run > History"); })
       .catch((e: Error) => toast(`Not started: ${e.message}`));
   };
   useEffect(() => {  // while getting: follow the job every 5 s; when it ends, reload and say how it went
@@ -85,7 +91,7 @@ export function TitlesPage({ project, current, toast }: { project: string; curre
         if (!j || j.state === "queued" || j.state === "running") return;
         setGetting(null); setReload((n) => n + 1);
         toast(j.state === "done" && j.exit_code === 0 ? "Get latest finished: the list is up to date"
-          : `Get latest did not load anything${j.note ? ` (${j.note})` : ""}: the reason is in its log (Run > Active Runs)`);
+          : `Get latest did not load anything${j.note ? ` (${j.note})` : ""}: the reason is in its log (Run > History)`);
       }).catch(() => undefined);
     }, 5000);
     return () => clearInterval(t);
@@ -110,6 +116,8 @@ export function TitlesPage({ project, current, toast }: { project: string; curre
         </div>
       </div>
 
+      {checks && <p className="small" style={{ margin: "0 0 10px" }}><b>{checks.checked}</b> of {checks.total} titles checked · {(["PASS", "FAIL", "NOT_AVAILABLE", "ERROR"] as const).map((k) => `${checks.counts[k] ?? 0} ${SWEEP_RES[k][2].toLowerCase()}`).join(" · ")}
+        <span className="muted"> · each title's latest result is in the Last check column (click it for that check)</span></p>}
       <div className="glass card">
         {!path.length && <div className="tabs" role="tablist" aria-label="Type" style={{ marginBottom: 10 }}>
           {TABS.map(([id, label]) => (
@@ -136,7 +144,7 @@ export function TitlesPage({ project, current, toast }: { project: string; curre
         </div>
         {err && <p className="notice" role="alert">{err}</p>}
         <div className="table-wrap"><table>
-          <thead><tr><th aria-label="Pick"></th><th>Title</th><th>Type</th><th>Access</th><th>Section</th><th>Seen</th><th aria-label="Run"></th></tr></thead>
+          <thead><tr><th aria-label="Pick"></th><th>Title</th><th>Type</th><th>Access</th><th>Last check</th><th>Seen</th><th aria-label="Run"></th></tr></thead>
           <tbody>
             {c?.items.map((t) => (
               <tr key={t.id}>
@@ -144,7 +152,9 @@ export function TitlesPage({ project, current, toast }: { project: string; curre
                 <td>{t.children > 0 ? <a href="#content" onClick={(e) => { e.preventDefault(); setPath([...path, { id: t.id, title: t.title }]); }}>{t.title} <span className="small muted">· {t.children} inside</span></a> : t.title}</td>
                 <td className="small">{TYPE_NAME[t.type] ?? t.type}</td>
                 <td className="small">{t.access ?? "Free"}</td>
-                <td className="small muted">{t.section ?? "—"}</td>
+                <td className="small">{(() => { const k = checks?.byId[t.id]; if (!k) return PLAYABLE.includes(t.type) ? <span className="muted">never checked</span> : <span className="muted">—</span>;
+                  const [c, i, w] = SWEEP_RES[k.result] ?? ["b-idle", "i-minus", k.result];
+                  return <span title={k.reason}>{k.run ? <a href={`#run/${k.run}`}><Badge c={c} i={i}>{w}</Badge></a> : <Badge c={c} i={i}>{w}</Badge>} <span className="muted">{dayTime(k.at)}</span></span>; })()}</td>
                 <td className="small">{t.removed_at ? <Badge c="b-warn" i="i-x">Removed {dayTime(t.removed_at)}</Badge>
                   : t.new ? <Badge c="b-info" i="i-check">New</Badge> : <span className="muted">{dayTime(t.last_seen)}</span>}</td>
                 <td>{PLAYABLE.includes(t.type) && !t.removed_at

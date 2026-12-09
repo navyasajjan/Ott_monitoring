@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -21,6 +22,15 @@ def _save(state: dict) -> None:
     os.replace(tmp, config.STATE_FILE)
 
 
+PROD_TAG = "[PROD]"
+
+
+def is_production(key: str) -> bool:
+    """A failure count of the production environment: keys are <kind>:<project>/<environment>/... (D-89), so its alerts
+    carry [PROD] and can never be taken for staging (D-128)."""
+    return bool(re.match(r"^[\w-]+:[^/]+/production(/|$)", key))
+
+
 def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, recovery: bool = True, *,
                  label: str | None = None, legacy: str | None = None) -> None:
     """Fail `after` times in a row (a monitor's "alert after N", default 2, BR-001) -> DOWN alert. First PASS after
@@ -34,7 +44,7 @@ def update_state(name: str, v: Verdict, out: Path, alert: bool, after: int = 2, 
     state = json.loads(config.STATE_FILE.read_text()) if config.STATE_FILE.exists() else {}
     if legacy and name not in state and legacy in state:
         state[name] = state.pop(legacy)
-    label = label or name
+    label = f"{PROD_TAG} {label or name}" if is_production(name) else label or name
     mon = state.setdefault(MONITOR_KEY, {"fails": 0, "down": False})
     msg = None
     if any(str(r).startswith("MONITOR_ERROR") for r in v.reasons):

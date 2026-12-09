@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import zipfile
 from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -21,6 +22,7 @@ from api.services.readers import COUNTED, all_runs, incidents, project_of_run
 
 router = APIRouter()
 NOT_JUDGED = ("NOT_AVAILABLE", "BLOCKED", "MONITOR_ERROR")  # neither a pass nor a fail (D-29, BR-003, BR-004)
+NL = chr(10)  # line break in the zip's text files
 MAX_DAYS = 92
 
 
@@ -73,7 +75,13 @@ def api_report(project: str, period: Literal["day", "week"] = "day", end: date |
     closed = [i for i in incs if _inside(i["ended_at"], start, stop)]
     recover = [(datetime.fromisoformat(i["ended_at"]) - datetime.fromisoformat(i["started_at"])).total_seconds() / 60 for i in closed]
     mruns = _monitor_runs(project, start, stop)
+    try:
+        from monitor import livewatch
+        live = livewatch.period(project, start.astimezone(), stop.astimezone())  # D-124: the Live Run part of the report
+    except Exception:  # noqa: BLE001  # before migration 013
+        live = None
     return {
+        "live_run": live,
         "project": project, "period": period, "from": start.date().isoformat(), "to": (stop - timedelta(days=1)).date().isoformat(),
         "checks": len(judged), "passed": len(judged) - len(failed), "failed": len(failed),
         "pass_pct": round(100 * (len(judged) - len(failed)) / len(judged), 1) if judged else None,
@@ -143,3 +151,47 @@ def api_export_monitor_runs(project: str, start: date, end: date) -> Response:
     return _csv(f"{project}-monitor-runs-{start}-{end}.csv",
                 ["monitor_run", "monitor", "state", "planned_at", "queued_at", "started_at", "ended_at", "items", "passed",
                  "failed", "could_not_run", "not_run", "retry_of"], rows)
+
+
+@router.get("/api/projects/{project}/export/logs.zip")
+def api_export_logs(project: str, start: date, end: date) -> Response:
+    """Every log of the project in the range, in one zip (Reports > Download logs): each check's step log, each monitor
+    run's log, the Live Run log per watched item, and the worker / Live Run daily files of those days. Logs never hold
+    tokens or passwords (D-31); nothing else (videos, cookies, settings) goes in."""
+    lo, hi = _range(start, end)
+    runs = sorted((r for r in _project_runs(project) if _inside(r["started_at"], lo, hi)), key=lambda r: r["started_at"])
+    buf, n = io.BytesIO(), Counter()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for r in runs:  # one check = one folder name; its log.txt
+            f = config.RUNS / r["id"] / "log.txt"
+            if f.is_file():
+                z.write(f, f"checks/{r['id']}.log")
+                n["checks"] += 1
+        for m in _monitor_runs(project, lo, hi):  # the worker's output for each monitor run
+            f = config.RUNS / "jobs" / f"{m['job_id']}.log"
+            if m.get("job_id") and f.is_file():
+                z.write(f, f"monitor-runs/run-{m['id']}-{(m['name'] or '').replace('/', '-')[:40]}.log")
+                n["monitor_runs"] += 1
+        try:
+            rows = db.connect().execute(
+                "SELECT l.target, l.at, l.line FROM live_watch_log l JOIN live_watch w ON w.id = l.watch_id WHERE w.project=%s "
+                "AND l.at >= %s AND l.at < %s ORDER BY l.id", (project, lo.astimezone(), hi.astimezone())).fetchall()
+        except Exception:  # noqa: BLE001  # before migration 016
+            rows = []
+        by_item: dict[str, list[str]] = {}
+        for r in rows:
+            by_item.setdefault(r["target"], []).append(f"{r['at'].astimezone():%Y-%m-%d %H:%M:%S}  {r['line']}")
+        for key, lines in by_item.items():
+            z.writestr(f"live-run/{key}.log", NL.join(lines) + NL)
+            n["live_run_items"] += 1
+        day = lo.date()
+        while day < hi.date():  # the long-running programs' daily files (all projects: they are one file per day)
+            for f in sorted((config.RUNS / "logs").glob(f"*-{day:%Y-%m-%d}.log")) if (config.RUNS / "logs").is_dir() else []:
+                z.write(f, f"daily/{f.name}")
+                n["daily_files"] += 1
+            day += timedelta(days=1)
+        z.writestr("README.txt", f"Logs of project {project}, {start} to {end} (local time)." + NL
+                   + "".join(f"{k}: {v}" + NL for k, v in sorted(n.items())) + "checks/ = each check's step log; monitor-runs/ = each "
+                   "run's worker output; live-run/ = Live Run lines per watched item; daily/ = worker and Live Run day files." + NL)
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{project}-logs-{start}-{end}.zip"'})

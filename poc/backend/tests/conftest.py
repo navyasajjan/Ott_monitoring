@@ -78,7 +78,8 @@ def _fresh_streams(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _empty_tables() -> None:
     if URL:
-        db.connect().execute("TRUNCATE incident_events, test_streams, catalogue_items, catalogue_refreshes, packages, executions, runs, jobs, worker, flows, flow_versions, flow_runs, step_results, exec_logs, pipelines, pipeline_runs, monitor_runs, monitors, test_accounts, environments RESTART IDENTITY CASCADE")
+        db.connect().execute("TRUNCATE incident_events, test_streams, live_watch_log, live_watch_plan, live_watch_minutes, live_watch_events, live_watch, catalogue_items, catalogue_refreshes, packages, executions, runs, jobs, worker, flows, flow_versions, flow_runs, step_results, exec_logs, pipelines, pipeline_runs, monitor_runs, monitors, test_accounts, environments RESTART IDENTITY CASCADE")
+        db.connect().execute("UPDATE projects SET streams_at_once=1")  # a project setting a test changed (D-109)
 
 
 @pytest.fixture()

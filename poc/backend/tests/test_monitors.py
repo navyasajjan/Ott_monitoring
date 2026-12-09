@@ -237,3 +237,23 @@ def test_a_sweep_item_can_check_titles_again(monkeypatch) -> None:
     assert seen == [True, False]
     from api.routes.monitors import Item
     assert Item(kind="sweep", limit=5, again=True).clean()["again"] is True
+
+
+def test_a_schedule_runs_only_inside_its_from_until_window(pg) -> None:
+    """D-122: nothing is queued before From; at Until the schedule stops itself; the preview shows only window slots."""
+    mid = mk(vod=None)
+    db.connect().execute("UPDATE monitors SET active_from=%s, active_until=%s WHERE id=%s",
+                         (NOW + timedelta(hours=1), NOW + timedelta(hours=3), mid))
+    assert monitors.tick(NOW) == []  # before From
+    assert len(monitors.tick(NOW + timedelta(hours=1))) == 1  # From reached: the first run
+    ups = monitors.upcoming(monitors.get(mid), 20, NOW + timedelta(hours=1, minutes=1))
+    assert ups and all(u < NOW + timedelta(hours=3) for u in ups)
+    assert monitors.tick(NOW + timedelta(hours=3)) == [] and monitors.get(mid)["state"] == "stopped"  # Until: stops itself
+
+
+def test_until_must_be_after_from() -> None:
+    import pydantic
+    from api.routes.monitors import Monitor
+    with pytest.raises(pydantic.ValidationError, match="Until must be after From"):
+        Monitor(name="x", items=[{"kind": "check", "target": "live1", "tests": []}], mode="scheduled",
+                active_from=NOW, active_until=NOW - timedelta(minutes=1))

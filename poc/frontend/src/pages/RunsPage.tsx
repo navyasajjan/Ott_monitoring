@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { getJSON } from "../api/client";
+import { LiveSessions } from "../components/LiveSessions";
 import type { MonitorRun, Overview, Run, Source } from "../api/types";
 import { Badge, ResultBadge, SourceBadge } from "../components/Badge";
 import { Icon } from "../components/Icon";
@@ -65,7 +66,7 @@ export function RunsPage({ ov, project, filter, setFilter }: { ov: Overview; pro
 
   const CheckRow = ({ r, inner }: { r: Run; inner?: boolean }) => (
     <tr className={`click${inner ? " sub-row" : ""}`} tabIndex={0} onClick={() => (location.hash = `run/${r.id}`)} onKeyDown={(e) => e.key === "Enter" && (location.hash = `run/${r.id}`)}>
-      <td className="num" title={r.started_at} style={inner ? { paddingLeft: 34 } : undefined}>{dayTime(r.started_at)}</td>
+      <td className="num" title={r.started_at}>{inner && <span className="sub-mark" aria-hidden="true">↳ </span>}{dayTime(r.started_at)}</td>
       <td><SourceBadge s={r.source} /></td>
       <td><b>{r.title}</b>{r.title !== r.target && <div className="small muted mono">{r.target}</div>}</td>
       <td><ResultBadge r={r.result} /></td>
@@ -77,10 +78,14 @@ export function RunsPage({ ov, project, filter, setFilter }: { ov: Overview; pro
 
   return (
     <section className="view on" aria-labelledby="h-runs">
-      <div className="page-head"><div><h1 id="h-runs">History</h1><p>Every run and every check, newest first. A run you started (Run now, a schedule) opens to its checks; checks started on their own stand alone. Only Platform and Title check results count toward failures and incidents.</p></div></div>
+      <div className="page-head"><div><h1 id="h-runs">History</h1><p>Everything that already ran, newest first. <b>Run #</b> = a run you started (Run now or a schedule): press "Show checks" to see each channel or title it played. <b>Check</b> = one channel or title played on aha; <b>Title check</b> = one title played by a title check (the Movies / Shows / Trailers batch). Only checks on aha count toward failures and incidents; test streams and fault tests do not.</p></div></div>
+      <LiveSessions project={project} />
       <div className="glass card" data-spec="History · GET /api/overview → runs + GET /api/projects/{p}/monitor-runs">
         <div className="filters">
           <label className="check"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} />Group by run</label>
+            {grouped && nGroups > 0 && <span style={{ display: "inline-flex", gap: 4 }}>
+              <button type="button" className="btn btn-sm" onClick={() => setOpen(new Set(entries.flatMap((e) => ("group" in e ? [e.group.id] : []))))}>▾ Expand all</button>
+              <button type="button" className="btn btn-sm" onClick={() => setOpen(new Set())}>▸ Collapse all</button></span>}
           <label className="sr-only" htmlFor="fSource">Source</label>
           <select id="fSource" value={src} onChange={(e) => setSrc(e.target.value)}>
             <option value="">All sources</option>
@@ -115,7 +120,9 @@ export function RunsPage({ ov, project, filter, setFilter }: { ov: Overview; pro
                 return (
                   <Fragment key={`m${m.id}`}>
                     <tr className="click group-row" tabIndex={0} aria-expanded={on} onClick={() => flip(m.id)} onKeyDown={(k) => k.key === "Enter" && flip(m.id)}>
-                      <td className="num"><span style={{ display: "inline-flex", transform: on ? "rotate(-90deg)" : "rotate(180deg)", marginRight: 6, verticalAlign: "middle" }}><Icon id="i-left" /></span>{dayTime(m.started_at ?? m.created_at)}</td>
+                      <td className="num"><button type="button" className="btn btn-sm toggle" aria-label={`${on ? "Hide" : "Show"} the checks of run ${m.id}`}
+                        disabled={!e.checks.length && !(m.results.items?.length)} onClick={(k) => { k.stopPropagation(); flip(m.id); }}>{!e.checks.length ? "No checks" : `${on ? "▾ Hide" : "▸ Show"} ${e.checks.length} check${e.checks.length === 1 ? "" : "s"}`}</button>
+                        <div className="small" style={{ marginTop: 4 }}>{dayTime(m.started_at ?? m.created_at)}</div></td>
                       <td><Badge c="b-info" i="i-list">Run #{m.id}</Badge></td>
                       <td><b>{m.name}</b><div className="small muted">{counts(m)}</div></td>
                       <td><Badge c={w[0]} i={w[1]}>{w[2]}</Badge></td>
@@ -124,7 +131,7 @@ export function RunsPage({ ov, project, filter, setFilter }: { ov: Overview; pro
                       <td onClick={(k) => k.stopPropagation()}><JobControl job={m.job_id} state={m.state} aborting={m.job_cancel} /></td>
                     </tr>
                     {on && (e.checks.length ? e.checks.map((c) => <CheckRow key={c.id} r={c} inner />)
-                      : <tr className="sub-row"><td colSpan={7} className="small muted" style={{ paddingLeft: 34 }}>No playback checks in this run (queued, cancelled, or flows only): <a href={`#monitorrun/${m.id}`}>open the run</a> for its items.</td></tr>)}
+                      : <tr className="sub-row"><td colSpan={7} className="small muted">↳ No playback checks in this run (queued, cancelled, or flows only): <a href={`#monitorrun/${m.id}`}>open the run</a> for its items.</td></tr>)}
                   </Fragment>
                 );
               })}

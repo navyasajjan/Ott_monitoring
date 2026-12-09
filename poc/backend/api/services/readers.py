@@ -274,7 +274,17 @@ def status() -> dict[str, Any]:
     since = datetime.fromtimestamp((config.RUNS / "PAUSE").stat().st_mtime).isoformat() if paused else None
     health = services()  # one database try: when it is down, job_info would only wait for the same timeout again
     return {"state": "paused" if paused else "running" if running else "idle", "paused_since": since, "current": current,
-            "now": datetime.now().isoformat(), "job": job_info() if health["db"] else None, "health": health}
+            "now": datetime.now().isoformat(), "job": job_info() if health["db"] else None, "health": health,
+            "watching": _watching() if health["db"] else 0}  # Live Run (D-121): items playing non-stop now
+
+
+def _watching() -> int:
+    """Live Run items playing now on any project (heartbeat within a minute)."""
+    try:
+        from monitor import db
+        return db.connect().execute("SELECT count(*) AS n FROM live_watch WHERE ended_at IS NULL AND last_beat > now() - interval '60 seconds'").fetchone()["n"]
+    except Exception:  # noqa: BLE001  # before migration 013, or the table is busy: none shown
+        return 0
 
 
 def health(runs: list[dict[str, Any]]) -> dict[str, Any]:

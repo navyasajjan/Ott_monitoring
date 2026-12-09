@@ -7,7 +7,7 @@ import { clock } from "../utils/format";
 
 const name = (kind: Job["kind"], limit: number, done?: number | null) =>
   kind === "catalogue" ? "Catalogue: get latest" : kind === "monitor" ? "Monitor run" : kind === "login" ? "Login window" : kind === "flow" ? "Test flow run" : kind === "live" ? "Live TV check"
-    : done == null ? `Catalogue sweep · ${limit} titles` : `Catalogue sweep · ${done} of ${limit} titles`;
+    : done == null ? `Title check · ${limit} titles` : `Title check · ${done} of ${limit} titles`;
 
 const ENDED: Record<string, string> = {
   cancelled: "cancelled before it started", aborted: "aborted", failed: "could not run", queued: "waiting",
@@ -34,7 +34,7 @@ export function RunPanel({ status, toast, setStatus, project }: { status: Status
   const outcome = job ? ENDED[job.state] ?? (job.exit === 0 ? "finished, no failures" : "finished, some failures or errors (see Runs / Catalogue)") : "";
   return (
     <div className="glass card" style={{ marginBottom: 14 }} data-spec="RunPanel · POST /api/run/stop, /api/jobs/{id}/cancel">
-      <h2>Running now<span className="sub">start runs on the Run tab · this shows the one playing and stops it</span></h2>
+      <h2>{running ? "Running now" : "Run queue"}<span className="sub">{running ? "the run playing now; Stop ends it" : "nothing playing now · start runs on the Run tab"}</span></h2>
       <div className="row" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button className="btn" disabled={!running || busy || job!.stopping} onClick={() => send("/api/run/stop", undefined, "Stopping the run · logged to audit")}>
           <Icon id="i-x" /><span>{job?.stopping ? "Stopping…" : "Stop this run"}</span>
