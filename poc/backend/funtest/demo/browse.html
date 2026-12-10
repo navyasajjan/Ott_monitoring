@@ -1,0 +1,30 @@
+<!doctype html><html><head><title>Demo OTT · Browse</title></head><body>
+<!--NAV-->
+<h1>Browse</h1>
+<!-- D-138 proof page: tabs, a filter, content cards, a dialog, a menu that leads to a deep section, a control that hangs -->
+<div role="tablist">
+  <button role="tab" aria-selected="true" onclick="show('movies', this)">Movies tab</button>
+  <button role="tab" aria-selected="false" onclick="show('shows', this)">Shows tab</button>
+</div>
+<label>Genre <select aria-label="Genre" onchange="filter(this.value)"><option value="all">All</option><option value="drama">Drama</option><option value="comedy">Comedy</option></select></label>
+<ul id="movies">
+  <li data-g="drama"><a href="/movie.html?id=1"><img alt="Aadi Shambhala poster" width="40" height="24" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">Aadi Shambhala</a></li>
+  <li data-g="comedy"><a href="/movie.html?id=2"><img alt="Driver Jamuna poster" width="40" height="24" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">Driver Jamuna</a></li>
+  <li data-g="drama"><a href="/movie.html?id=3"><img alt="Kalki poster" width="40" height="24" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">Kalki</a></li>
+</ul>
+<ul id="shows" hidden>
+  <li data-g="drama"><a href="/show.html?id=1">Unstoppable</a></li>
+  <li data-g="comedy"><a href="/show.html?id=2">Chef Mantra</a></li>
+  <li data-g="drama"><a href="/show.html?id=3">Sarkaar</a></li>
+</ul>
+<button aria-expanded="false" onclick="const m = document.getElementById('menu'); m.hidden = !m.hidden; this.setAttribute('aria-expanded', String(!m.hidden))">More</button>
+<div id="menu" role="menu" hidden><button role="menuitem" onclick="location.href='/deep/level1.html'">Deep section</button></div>
+<button onclick="document.getElementById('info').hidden = false">Info</button>
+<div id="info" role="dialog" aria-label="About this page" hidden><p>Browse lists every movie and show.</p><button onclick="document.getElementById('info').hidden = true">Close dialog</button></div>
+<button onclick="const t = Date.now(); while (Date.now() - t < 12000) {}">Freeze</button>
+<script>
+function show(id, tab) { for (const x of ['movies', 'shows']) document.getElementById(x).hidden = x !== id;
+  for (const t of document.querySelectorAll('[role=tab]')) t.setAttribute('aria-selected', String(t === tab)); }
+function filter(g) { for (const li of document.querySelectorAll('li[data-g]')) li.hidden = g !== 'all' && li.dataset.g !== g; }
+</script>
+</body></html>

@@ -1,0 +1,10 @@
+<!doctype html><html><head><title>Demo OTT · Home</title></head><body>
+<!--NAV-->
+<h1>Welcome to Demo OTT</h1>
+<p>Watch the best Telugu movies, shows and live TV. This demo site exists so the functional test engine can be proven: some parts work, some are broken on purpose.</p>
+<button id="like" onclick="this.textContent = this.textContent === 'Like' ? 'Liked' : 'Like'">Like</button>
+<button onclick="document.getElementById('more').hidden = !document.getElementById('more').hidden" aria-expanded="false">Show details</button>
+<div id="more" hidden><p>Details: 2 movies, 1 live channel.</p></div>
+<button>Dead button</button>
+<button onclick="location.href='/logout'">Log out</button>
+</body></html>

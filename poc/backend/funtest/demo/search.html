@@ -1,0 +1,17 @@
+<!doctype html><html><head><title>Demo OTT · Search</title></head><body>
+<!--NAV-->
+<h1>Search</h1>
+<form role="search" onsubmit="event.preventDefault(); find()"><input type="search" aria-label="Search titles" placeholder="Search titles" id="q"></form>
+<ul id="results"></ul>
+<script>
+// planted fault (D-138): "Kalki" is on Browse but missing from the search index
+const ALL = [["Aadi Shambhala", "/movie.html?id=1"], ["Driver Jamuna", "/movie.html?id=2"], ["Unstoppable", "/show.html?id=1"],
+             ["Chef Mantra", "/show.html?id=2"], ["Sarkaar", "/show.html?id=3"]];
+function find() {
+  const q = document.getElementById('q').value.toLowerCase();
+  const hits = ALL.filter(([t]) => t.toLowerCase().includes(q));
+  document.getElementById('results').innerHTML = hits.length ? hits.map(([t, h]) => `<li><a href="${h}">${t}</a></li>`).join('') : '<li>No results</li>';
+}
+</script>
+<p>Type a title and press Enter to search the demo catalogue.</p>
+</body></html>

@@ -45,6 +45,16 @@
 - [ ] D-119: a short lab test of the watcher (local live stream, stop it midway: buffering / stopped / reconnect events), on your go
 - [ ] D-119 later: video clips around problems (ring buffer), sound level (not only 'no audio decoded'), Slack (needs the webhook)
 - [x] Mobile app M1-M4 (2026-12-09, D-127, D-128): Android checks on the emulator with the same rules, DRM readable, Android fault table 9/9, Appium taps, Devices page, staging / production limits
+- [ ] Live Run: the watch manager ended (exit 1) at 13:12 on 2026-12-09 with nothing in its log; restarted by the worker in 10 s. Make it log the reason (traceback to the log file) and watch for a repeat
+- [ ] Simplify the scheduler wording ("Only when I press Run now / Repeat every ... / At set times", drop Continuous): proposed, waiting for the user's yes
+- [ ] Other session: its tests write to the real runs/audit.jsonl (environment-add production, test-account-add at 13:44 on 2026-12-09): point them at a temp file
+- [ ] D-138: first recursive Discover on aha (4 browsers, budget 300 controls / 30 min) on the user's go; check the Blocked list and the screen map for surprises, then Run all tests, then Fill gaps
+- [ ] D-138 later: AI help (plain names for controls and flows, journey ideas; never pass / fail) when the user asks; Android / TV drivers on the driver.py seam (M5)
+- [ ] D-137: run Discover again on aha (old test cases are from before page types / generic checks), then Run all tests; check the a11y and health findings for noise before trusting them
+- [ ] D-137 later: schedule a nightly functional regression run per platform (Schedules page) and Slack the new failures
+- [ ] D-134 Functional Tests on aha: written OK done (D-135, unlocked); next: restart the worker, then the first Discover on aha while watching (on the user's go)
+- [ ] D-134 later: aha user journeys (search -> title -> details) in aha.yaml once Discover shows the real page names; logged-in pages need the saved login (session_target)
+- [ ] Commit 2026-12-08 / 12-09 work on feat/parallel-chrome in separate commits (secret scan each), ask before push
 - [ ] Mobile app M5 ([docs/mobile-app-plan.md](docs/mobile-app-plan.md)), **User:** get the aha **staging APK** that (1) runs on an emulator, (2) allows L3 / software DRM for the monitor account, (3) allows screen recording (emulator only, no real phone: user's choice 2026-12-09); then: install, log in once (OTP by hand), fill app_map.android.yaml for aha, one live channel first
 - [ ] Production: a **non-personal production account** (D-126); production stays at 1 stream until aha agrees to more
 - [ ] Android sound check: record the emulator's sound on this PC (today Android sound is not checked, D-127)

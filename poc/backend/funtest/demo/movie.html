@@ -1,0 +1,17 @@
+<!doctype html><html><head><title>Demo OTT · Movie</title></head><body>
+<!--NAV-->
+<h1 id="t">Movie</h1>
+<video id="v" width="320" height="180"></video>
+<div><button onclick="start()">Play</button> <button onclick="v.paused ? v.play() : v.pause()">Pause / Resume</button> <button onclick="v.muted = !v.muted">Mute</button></div>
+<script>
+const names = {1: "Aadi Shambhala", 2: "Driver Jamuna", 3: "Kalki"};
+document.getElementById('t').textContent = names[new URLSearchParams(location.search).get('id')] || 'Unknown movie';
+const v = document.getElementById('v');
+function start() {  // a generated live picture: no media file needed, the clock really runs
+  const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d'); let n = 0;
+  setInterval(() => { g.fillStyle = `hsl(${(n += 7) % 360},70%,50%)`; g.fillRect(0, 0, 320, 180); g.fillStyle = '#fff'; g.fillText(String(n), 10, 20); }, 40);
+  v.srcObject = c.captureStream(25); v.muted = true; v.play();
+}
+</script>
+<p>Press Play to start the demo picture. Pause, resume and mute work on it.</p>
+</body></html>

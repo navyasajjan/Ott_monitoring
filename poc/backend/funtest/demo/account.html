@@ -1,0 +1,10 @@
+<!doctype html><html><head><title>Demo OTT · Account</title></head><body>
+<!--NAV-->
+<h1>Account</h1>
+<form id="f" novalidate onsubmit="event.preventDefault(); const e = document.getElementById('email'); document.getElementById('err').textContent = e.value ? 'Saved' : 'Please fill in your email';">
+  <label>Email <input id="email" name="email" type="email" required></label>
+  <button type="submit">Save</button>
+</form>
+<p id="err" role="alert"></p>
+<p>Change your account settings here. The form checks that required fields are filled in.</p>
+</body></html>

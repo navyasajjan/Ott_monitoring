@@ -1,0 +1,32 @@
+# Functional testing (D-134): aha staging. Locked until the aha team agrees in writing to functional testing (it opens
+# every page and presses buttons): then set approved: true (CLAUDE.md Safety 3). Never presses Play / Watch / Subscribe /
+# Rent / Buy / Upgrade / Logout, never submits a form, one page at a time, the saved login is only read.
+name: aha
+title: aha (staging)
+project: aha
+base_url: https://falcon-stagweb.myplex.com
+start: ["/", "/movies", "/shows"]
+session_target: myplex-stag   # its saved login (targets.yaml state:), read only
+approved: true   # aha team written OK for functional testing, confirmed by the user 2026-12-09 (D-135)
+parallel: 4               # 4 browsers at once (user 2026-12-09, D-138); they only browse, no playback
+max_pages: 150
+max_depth: 3
+per_template: 5          # at most 5 pages of one type (/movie/*), so every page type of the site is covered
+forms: false
+allow_playback: true      # player tests only (D-138): at most 1 playing at once; the explorer itself never presses Play / Watch
+player:
+  page_type: "/movie/*"     # movie pages Discover found
+  pages: 2
+  app_map_key: play_button  # the monitor's play button (app_map.yaml, rule 11)
+  start_s: 30               # DRM start can take a while (LIVE_START / PLAY_WAIT in the monitor)
+  max_at_once: 1
+error_text: "404|page not found|something went wrong|Create your aha experience"
+block_click: "play|watch|start watching|continue watching|resume|subscribe|rent|buy|upgrade|renew|pay|log ?out|sign ?out|delete|remove"
+block_url: "logout|signout|payment|checkout|subscribe|my-aha/account"
+search:
+  url: "/search"
+  input: "input[type=search], input[placeholder*='earch' i]"
+  from_catalogue: 5             # search for 5 titles of the catalogue and expect each in the results
+  from_pages: 5                 # and 5 titles Discover saw on the site
+redirects: []
+flows: []

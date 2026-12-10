@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Demo OTT · Show</title></head><body>
+<!--NAV-->
+<h1 id="t">Show</h1>
+<p>Episodes of this show. <button onclick="document.getElementById('eps').hidden = !document.getElementById('eps').hidden">Episodes</button></p>
+<ol id="eps" hidden><li>Episode 1</li><li>Episode 2</li></ol>
+<script>document.getElementById('t').textContent = { 1: 'Unstoppable', 2: 'Chef Mantra', 3: 'Sarkaar' }[new URLSearchParams(location.search).get('id')] || 'Show';</script>
+</body></html>

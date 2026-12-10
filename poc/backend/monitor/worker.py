@@ -49,6 +49,8 @@ def command(kind: str, args: dict[str, Any]) -> list[list[str]]:
         return [[sys.executable, "-m", "monitor.cli.check", "--login", name]]
     if kind == "monitor":
         return [[sys.executable, "-m", "monitor.cli.runmonitor", "--run", str(int(args["monitor_run"]))]]
+    if kind == "funtest":  # functional testing (D-134): one Discover or test run
+        return [[sys.executable, "-m", "funtest.cli", "--run", str(int(args["run"]))]]
     if kind == "catalogue":  # Get latest (D-117): reads the platform's title lists, never plays
         project = str(args["project"])
         if not re.fullmatch(r"[a-z0-9-]{1,40}", project):
@@ -75,7 +77,7 @@ def job_project(job: dict[str, Any]) -> str | None:
         fr = flowstore.run(int((a.get("flow_runs") or [0])[0]))
         f = flowstore.get(fr["flow_id"]) if fr else None
         return f["project"] if f else None
-    if job["kind"] == "catalogue":
+    if job["kind"] in ("catalogue", "funtest"):
         return str(a["project"])
     name = a.get("target") if job["kind"] == "login" else sweep.TARGET  # live and sweep check aha
     t = next((t for t in config.load_targets() if t["name"] == name), None)

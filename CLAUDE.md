@@ -14,6 +14,7 @@ What it checks, how to run it, the layout and the status are in [README.md](READ
 | Platform catalogue (every aha title, new / removed) | Postgres `catalogue_items` + `catalogue_refreshes` (D-103), first loaded from `poc/backend/runs/catalog-myplex.json`; "Get latest" (D-117) refreshes both the tables and that file, which the title picker and title checks read; how it reads aha: `catalogue_api` in app_map.yaml |
 | aha selectors, menu texts, player facts | [poc/backend/config/app_map.yaml](poc/backend/config/app_map.yaml) |
 | Android apps: package, how to open the player, button ids | [poc/backend/config/app_map.android.yaml](poc/backend/config/app_map.android.yaml) (D-127) |
+| Functional Tests: each platform's adapter (URLs, approval, browsers, budgets, never-click words, forms, player, searches, journeys) | `poc/backend/config/platforms/<name>.yaml` (D-134, D-138); runs, screen map, tests, results with steps and failure videos, user journeys (`ft_journeys`) in Postgres `ft_*` |
 | aha as a viewer sees it (pages, screenshots, error texts) | [docs/APP_DISCOVERY_GUIDE.md](docs/APP_DISCOVERY_GUIDE.md) |
 | Full design, requirements (BR-xxx), POC success criteria | [docs/PRD.md](docs/PRD.md) (+ [.html](docs/PRD.html)), [docs/architecture.md](docs/architecture.md) |
 | Remaining validations, build phases, load budget | [docs/PRD-15-validations.md](docs/PRD-15-validations.md) |
@@ -33,6 +34,7 @@ When a fact changes, change it in its home and link to it elsewhere. Never copy 
 2. **Ask before deleting** any file the user or a teammate made (my own temporary run output is fine).
 3. **New platforms need a written OK.** No platform URL goes in targets.yaml and nothing runs against a platform until the user confirms the platform team's OK in writing (a message counts) and a non-personal account exists.
    - **aha staging** (`myplex-stag`): cleared (D-23). Up to 4 playbacks at once from the monitor's account, each in its own Chrome (platform team's written OK 2026-12-08, D-109), no retries. Non-stop 24/7 playback of watched items with automatic reconnect allowed (written OK 2026-12-09, D-121), one screen always kept free for scheduled runs.
+   - **aha staging Functional Tests** (D-135, D-138): written OK confirmed 2026-12-09. 4 browsers (user 12-09), no forms, never-click words in `config/platforms/aha.yaml` (the explorer never presses Play / Watch); player tests at most 1 playing at once; only when the user presses Discover / Run / Fill gaps.
    - **aha production + aha Android app** (staging and production): OK confirmed 2026-12-09 (D-126). Production: 1 stream at a time until a higher number is agreed, and no run until a non-personal production account exists. Never fault tests on production.
    - **Manorama:** approved but blocked by Akamai ("Access Denied" again on 2026-11-30, D-46) until Kondal confirms the allowlist works. No runs against it until then (disabled in targets.yaml).
 4. **Platform load:** one stream at a time unless the platform team agreed in writing to more (the project's "Streams at once" setting, D-109; aha: 4), never an automatic retry on a platform target (BR-001), no load tests.

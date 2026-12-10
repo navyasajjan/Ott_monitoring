@@ -16,6 +16,7 @@ import { CataloguePage } from "./pages/CataloguePage";
 import { FlowBuilderPage } from "./pages/FlowBuilderPage";
 import { FlowDetailPage } from "./pages/FlowDetailPage";
 import { FlowRunPage } from "./pages/FlowRunPage";
+import { FunTestPage } from "./pages/FunTestPage";
 import { IncidentsPage } from "./pages/IncidentsPage";
 import { SchedulesPage } from "./pages/SchedulesPage";
 import { DevicesPage } from "./pages/DevicesPage";
@@ -36,7 +37,7 @@ import { CardsPage } from "./pages/CardsPage";
 import { JourneyPage } from "./pages/JourneyPage";
 import { clock } from "./utils/format";
 
-const NAV_ICON: Record<string, string> = { runnow: "i-play", content: "i-book", overview: "i-pulse", tests: "i-list", flows: "i-live", incidents: "i-alert", reports: "i-download", discovery: "i-eye", logins: "i-lock", settings: "i-target" };
+const NAV_ICON: Record<string, string> = { runnow: "i-play", content: "i-book", overview: "i-pulse", tests: "i-list", funtest: "i-flask", flows: "i-live", incidents: "i-alert", reports: "i-download", discovery: "i-eye", logins: "i-lock", settings: "i-target" };
 
 /** Pages shown under another page's tab: old #flows → Tests (D-107), old #monitorruns → History (D-111). */
 const TAB_OF: Record<string, string> = { flows: "tests", monitorruns: "runs" };
@@ -77,9 +78,10 @@ export default function App() {
 
   const flowEdit = hash.match(/^flow\/(new|\d+\/edit)$/);
   const journey = hash.match(/^journey\/(test|flow)\/(.+)$/);
-  const view = hash.startsWith("run/") ? "run" : hash.startsWith("monitorrun/") ? "monitorrun" : journey ? "journey" : flowEdit ? "flow-edit"
+  const ftTest = hash.match(/^fttest\/([^/]+)\/(.+)$/);  // one functional test's own page (D-143)
+  const view = hash.startsWith("run/") ? "run" : hash.startsWith("monitorrun/") ? "monitorrun" : journey ? "journey" : ftTest ? "fttest" : flowEdit ? "flow-edit"
     : hash.startsWith("flowrun/") ? "flowrun" : hash.startsWith("flow/") ? "flow" : NAV_OF[hash] ? hash : "projects";
-  const navOn = view === "run" || view === "monitorrun" || view === "live" ? "runnow" : view === "journey" || view.startsWith("flow") ? "tests" : NAV_OF[view];
+  const navOn = view === "fttest" ? "funtest" : view === "run" || view === "monitorrun" || view === "live" ? "runnow" : view === "journey" || view.startsWith("flow") ? "tests" : NAV_OF[view];
   const subs = NAV_MAIN.find(([id]) => id === navOn)?.[2] ?? [];
   const current = projects?.find((p) => p.id === project);
   // A run's project: its target's; catalogue sweep runs are aha's, lab runs the test streams'.
@@ -190,6 +192,8 @@ export default function App() {
               {view === "rules" && <TestCasesPage rules />}
               {view === "journey" && <JourneyPage key={hash} project={project} kind={journey![1] as "test" | "flow"} id={journey![2]} status={status} toast={toast} />}
               {view === "actions" && <ActionsPage />}
+              {["funtest", "ftcases", "ftjourneys", "ftcoverage", "fthistory", "fttest"].includes(view) && <FunTestPage key={project} project={project} toast={toast} view={view}
+                testRef={ftTest ? [ftTest[1], decodeURIComponent(ftTest[2])] : undefined} />}
               {view === "flow-edit" && <FlowBuilderPage key={hash} id={flowEdit![1] === "new" ? null : Number(flowEdit![1].split("/")[0])} project={project} projects={projects} toast={toast} />}
               {view === "flow" && <FlowDetailPage id={Number(hash.slice(5))} toast={toast} />}
               {view === "flowrun" && <FlowRunPage id={Number(hash.slice(8))} />}

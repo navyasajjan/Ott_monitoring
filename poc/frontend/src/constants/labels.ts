@@ -27,6 +27,7 @@ export const NAV_MAIN: [string, string, [string, string][]][] = [
   ["content", "Catalogue", []],
   // ["overview", "Overview", []],  // hidden on the user's request (D-112); OverviewPage kept. Active Runs moved to Run (D-110)
   ["tests", "Tests", [["tests", "Tests"], /* ["rules", "Detection rules"], hidden 2026-12-08 (user); page #rules still works */ ["actions", "Action Library"]]],  // test cases + flows on one screen (D-107)
+  ["funtest", "Functional Tests", [["funtest", "Run tests"], ["ftcases", "Test cases"], ["ftjourneys", "User journeys"], ["ftcoverage", "Coverage"], ["fthistory", "History"]]],  // D-134, D-140
   ["reports", "Reports", [["reports", "Reports"], ["incidents", "Incidents"]]],  // Issues & Logs is a tab of Reports (D-113)
   // ["discovery", "App Discovery", []],  // hidden on the user's request; AppDiscoveryPage kept, still opens at #discovery
   ["logins", "Logins & Test Accounts", []],

@@ -1,0 +1,38 @@
+# Functional testing (D-134): the built-in demo site. Served by the engine itself (no network), so the whole engine can
+# be proven and regression-tested anywhere. It has working and broken parts on purpose (a dead button, a broken link, a missing poster image).
+name: demo
+title: Demo OTT site (built in)
+project: test-streams
+base_url: https://demo.funtest.local
+start: ["/"]
+approved: true            # our own site: no platform approval needed
+parallel: 4               # pages tested at once, each in its own browser context
+max_pages: 40
+max_depth: 6             # the Secret page is 5 steps from home, behind the More menu on Browse
+forms: validate           # submit forms empty and expect a validation message (never real data)
+allow_playback: true      # player tests press play on the demo's own video
+error_text: "404|not found|something went wrong"
+block_click: "log ?out|sign ?out|delete|remove account|pay|purchase|buy|rent|subscribe|upgrade|renew"
+block_url: "logout|signout|payment|checkout"
+search:
+  url: "/search.html"
+  input: "input[type=search]"
+  queries:
+    - {q: "Aadi", expect: "Aadi Shambhala"}
+    - {q: "zzzz-no-such-title", expect_none: true}
+redirects:
+  - {from: "/old-movies", to: "/movies.html"}
+player:
+  page: "/movie.html?id=1"
+  play_button: "button:has-text('Play')"
+flows:
+  - name: Search a movie and open it
+    steps:
+      - {goto: "/"}
+      - {click: "Search"}
+      - {fill: "Search titles", value: "Aadi"}
+      - {press: "Enter"}
+      - {expect_text: "Aadi Shambhala"}
+      - {click: "Aadi Shambhala"}
+      - {expect_url: "/movie.html"}
+      - {expect_text: "Play"}
