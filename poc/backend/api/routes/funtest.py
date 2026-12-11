@@ -6,6 +6,7 @@ their last result, coverage, and history."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from pathlib import Path
 from typing import Any, Literal
@@ -58,8 +59,9 @@ def api_funtest(project: str) -> dict[str, Any]:
         runs = con.execute("SELECT * FROM ft_runs WHERE platform=%s ORDER BY id DESC LIMIT 1", (p["name"],)).fetchall()
         out.append({"name": p["name"], "title": p.get("title") or p["name"], "base_url": p["base_url"], "why_not": platforms.why_not(p),
                     "parallel": p["parallel"], "max_pages": p["max_pages"], "tests": kinds, "test_count": sum(kinds.values()),
-                    "last_run": _view(runs[0]) if runs else None,
-                    "safety": {"never_click": p["block_click"], "forms": p["forms"], "playback": p["allow_playback"]}})
+                    "last_run": _view(runs[0]) if runs else None, "device": p["device"],
+                    "safety": {"never_click": p["block_click"], "forms": p["forms"], "playback": p["allow_playback"]},
+                    **(_android(p) if p["device"] == "android" else {})})
     return {"platforms": out}
 
 
@@ -110,8 +112,8 @@ def api_funtest_run_detail(project: str, rid: int) -> dict[str, Any]:
     if not r or r["project"] != project:
         raise HTTPException(404, "no such run")
     con = db.connect()
-    results = con.execute("SELECT id, test_key, kind, name, state, reason, expected, actual, shot IS NOT NULL AS has_shot, video IS NOT NULL AS has_video, log, seconds, at, steps "
-                          "FROM ft_results WHERE run_id=%s ORDER BY id", (rid,)).fetchall()
+    results = con.execute("SELECT id, test_key, kind, name, state, reason, expected, actual, shot IS NOT NULL AS has_shot, video IS NOT NULL AS has_video, log, seconds, at, steps, "
+                          "device, device_log IS NOT NULL AS has_log FROM ft_results WHERE run_id=%s ORDER BY id", (rid,)).fetchall()
     pages = con.execute("SELECT id, url, final_url, status, title, depth, error, facts, shot IS NOT NULL AS has_shot FROM ft_pages "
                         "WHERE run_id=%s ORDER BY id", (rid,)).fetchall() if r["kind"] == "discover" else []
     for x in results:
@@ -194,7 +196,7 @@ def _shot(path: str | None) -> FileResponse:
     f = Path(path).resolve() if path else None
     if not f or base not in f.parents or not f.is_file():
         raise HTTPException(404, "no screenshot")
-    return FileResponse(f, media_type="image/png")
+    return FileResponse(f, media_type="image/jpeg" if f.suffix == ".jpg" else "image/png")
 
 
 @router.get(f"{BASE}/results/{{res_id}}/shot")
@@ -266,7 +268,7 @@ def api_funtest_test(project: str, key: str, platform: str) -> dict[str, Any]:
     if not t:
         raise HTTPException(404, "no such test case")
     hist = con.execute("SELECT x.id, x.run_id, x.state, x.reason, x.expected, x.actual, x.seconds, x.at, x.log, x.steps, x.shot IS NOT NULL AS has_shot, "
-                       "x.video IS NOT NULL AS has_video "
+                       "x.video IS NOT NULL AS has_video, x.device, x.device_log IS NOT NULL AS has_log "
                        "FROM ft_results x JOIN ft_runs r ON r.id = x.run_id WHERE r.platform=%s AND x.test_key=%s ORDER BY x.id DESC LIMIT 10",
                        (platform, key)).fetchall()
     for h in hist:
@@ -384,7 +386,7 @@ def api_funtest_result_video(project: str, res_id: int) -> FileResponse:
     f = Path(row["video"]).resolve() if row and row["video"] else None
     if not f or (config.RUNS / "funtest").resolve() not in f.parents or not f.is_file():
         raise HTTPException(404, "no video")
-    return FileResponse(f, media_type="video/webm")
+    return FileResponse(f, media_type="video/mp4" if f.suffix == ".mp4" else "video/webm")
 
 
 STEP_KINDS = {"goto", "click", "click_card", "do", "fill", "press", "expect_text", "expect_url", "expect_page"}
@@ -469,3 +471,188 @@ def api_funtest_suggest(project: str, platform: str) -> dict[str, Any]:
     names = sorted({ln.get("name") for x in pages for ln in (x["facts"] or {}).get("links") or [] if ln.get("name")}
                    | {a["action"].get("name") for a in acts if a["action"].get("name")} - {None})
     return {"paths": paths[:300], "types": sorted({(x["facts"] or {}).get("template") or platforms.template(x["url"]) for x in pages}), "names": names[:500]}
+
+
+# ---- Android apps (D-144) --------------------------------------------------------------------------------------------
+def _android(p: dict[str, Any]) -> dict[str, Any]:
+    """An app platform's devices (what adb sees, which this platform may use, the app version on each) and its last
+    registered APK."""
+    from funtest import apk
+    from monitor.devices.adb import devices
+    try:
+        seen = devices()
+    except Exception:  # noqa: BLE001  # no adb on this computer: no devices
+        seen = []
+    devs = []
+    for s in seen:
+        ver = None
+        with contextlib.suppress(Exception):
+            ver = apk.installed_version(s, p["package"])
+        emu = s.startswith("emulator-")
+        devs.append({"serial": s, "emulator": emu, "allowed": emu or bool(p["real_devices"]), "installed": ver})
+    app = db.connect().execute("SELECT id, version_name, version_code, facts, added_at FROM ft_apps WHERE platform=%s ORDER BY id DESC LIMIT 1",
+                               (p["name"],)).fetchone()
+    return {"package": p["package"], "devices": devs, "app": app, "staging_only": bool(p["staging_only"])}
+
+
+class AppIn(BaseModel):
+    platform: str = Field(min_length=1, max_length=40)
+    path: str = Field(min_length=5, max_length=400)   # the APK file on this computer
+
+
+@router.post(f"{BASE}/apps")
+def api_funtest_app_add(project: str, body: AppIn, request: Request) -> dict[str, Any]:
+    """Register an APK: read what it is (aapt2); it must be the platform's own app. Nothing is installed or opened."""
+    p = _platform(project, body.platform)
+    if p["device"] != "android":
+        raise HTTPException(409, f"{p['title']} is a web platform: it has no APK")
+    f = Path(body.path.strip().strip('"')).expanduser()
+    return _register(project, p, f if f.is_absolute() else config.ROOT / f, request)
+
+
+APK_MAX_MB = 300   # an OTT app is 50-150 MB; anything bigger is not what we expect
+
+
+@router.post(f"{BASE}/apps/upload")
+async def api_funtest_app_upload(project: str, platform: str, name: str, request: Request) -> dict[str, Any]:
+    """Upload an APK from the browser as the request body (plain bytes: no multipart package needed), keep it under
+    runs/apks/ and register it like a path. Nothing is installed or opened."""
+    from funtest import apk
+    p = _platform(project, platform)
+    if p["device"] != "android":
+        raise HTTPException(409, f"{p['title']} is a web platform: it has no APK")
+    if not name.lower().endswith(".apk"):
+        raise HTTPException(422, "pick an .apk file")
+    folder = config.RUNS / "apks"
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f"upload-{time.time_ns()}.apk"  # analyse() reads .apk files only
+    size = 0
+    try:
+        with tmp.open("wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > APK_MAX_MB * 1024 * 1024:
+                    raise HTTPException(413, f"the file is bigger than {APK_MAX_MB} MB")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(422, "the file is empty")
+        try:
+            facts = apk.analyse(tmp)
+        except Exception:  # noqa: BLE001
+            raise HTTPException(422, "this is not an Android app (APK) file") from None
+        if facts["package"] != p["package"]:
+            raise HTTPException(409, f"this APK is {facts['package']}; {p['title']} tests {p['package']}")
+        f = folder / f"{facts['package']}-{facts['version_code']}-{facts['sha256'][:8]}.apk"
+        tmp.replace(f)  # the same file uploaded twice lands on the same name
+    finally:
+        tmp.unlink(missing_ok=True)
+    return _register(project, p, f, request)
+
+
+def _register(project: str, p: dict[str, Any], f: Path, request: Request) -> dict[str, Any]:
+    """Read an APK (aapt2); it must be the platform's own app; store it once per file (sha256)."""
+    from funtest import apk
+    try:
+        facts = apk.analyse(f)
+    except Exception as e:  # noqa: BLE001  # not a file, not an APK, aapt2 missing: say which
+        raise HTTPException(422, str(e)[:300]) from None
+    if facts["package"] != p["package"]:
+        raise HTTPException(409, f"this APK is {facts['package']}; {p['title']} tests {p['package']}")
+    row = db.connect().execute(
+        "INSERT INTO ft_apps (platform, package, version_name, version_code, sha256, path, facts, by_who) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) "
+        "ON CONFLICT (platform, sha256) DO UPDATE SET path=EXCLUDED.path RETURNING id, platform, package, version_name, version_code, facts, added_at",
+        (p["name"], facts["package"], facts["version_name"], facts["version_code"], facts["sha256"], str(f), Jsonb(facts),
+         request.client.host if request.client else "?")).fetchone()
+    audit("funtest-app-add", request, project=project, platform=p["name"], app=row["id"], version=facts["version_name"])
+    return row
+
+
+@router.get(f"{BASE}/apps")
+def api_funtest_apps(project: str, platform: str) -> list[dict[str, Any]]:
+    _platform(project, platform)
+    return db.connect().execute("SELECT id, version_name, version_code, facts, added_at FROM ft_apps WHERE platform=%s ORDER BY id DESC LIMIT 20",
+                                (platform,)).fetchall()
+
+
+@router.post(f"{BASE}/apps/{{aid}}/staging")
+def api_funtest_app_staging(project: str, aid: int, request: Request) -> dict[str, Any]:
+    """A person confirms this APK is the staging build (D-145): staging_only platforms install nothing else."""
+    row = db.connect().execute("SELECT platform FROM ft_apps WHERE id=%s", (aid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "no such APK")
+    _platform(project, row["platform"])
+    db.connect().execute("""UPDATE ft_apps SET facts = facts || '{"staging": true}'::jsonb WHERE id=%s""", (aid,))
+    audit("funtest-app-staging", request, project=project, platform=row["platform"], app=aid)
+    return {"id": aid, "staging": True}
+
+
+class InstallIn(BaseModel):
+    serial: str = Field(pattern=r"^[\w.:-]{3,60}$")
+
+
+@router.post(f"{BASE}/apps/{{aid}}/install")
+def api_funtest_app_install(project: str, aid: int, body: InstallIn, request: Request) -> dict[str, Any]:
+    """Install (or update, keeping the app's data) a registered APK on one device: only for an approved platform,
+    only on an emulator unless the platform allows real phones."""
+    from funtest import apk
+    from monitor.devices.adb import devices
+    row = db.connect().execute("SELECT * FROM ft_apps WHERE id=%s", (aid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "no such APK")
+    p = _platform(project, row["platform"])
+    if why := platforms.why_not(p):
+        raise HTTPException(409, why)
+    if p["staging_only"] and not (row["facts"] or {}).get("staging"):
+        raise HTTPException(409, f"{p['title']} tests the staging build only: tick \"This is the staging build\" first")
+    if body.serial not in devices():
+        raise HTTPException(409, f"{body.serial} is not connected")
+    if not (apk.is_emulator(body.serial) or p["real_devices"]):
+        raise HTTPException(409, f"{body.serial} is a real phone: {p['title']} installs on emulators only (real_devices: false)")
+    f = Path(row["path"])
+    if not f.is_file():
+        raise HTTPException(410, f"the APK file is gone: {f.name}")
+    try:
+        ver = apk.install(body.serial, f)
+    except Exception as e:  # noqa: BLE001
+        if "UPDATE_INCOMPATIBLE" in str(e):
+            raise HTTPException(409, "the app on this device was signed with another key (another build of it): press Uninstall, then Install") from None
+        raise HTTPException(502, f"install failed: {str(e)[:250]}") from None
+    audit("funtest-app-install", request, project=project, platform=p["name"], app=aid, serial=body.serial, version=ver)
+    return {"serial": body.serial, "installed": ver}
+
+
+class UninstallIn(BaseModel):
+    platform: str = Field(min_length=1, max_length=40)
+    serial: str = Field(pattern=r"^[\w.:-]{3,60}$")
+
+
+@router.post(f"{BASE}/apps/uninstall")
+def api_funtest_app_uninstall(project: str, body: UninstallIn, request: Request) -> dict[str, Any]:
+    """Remove the platform's app (and its data) from one device, e.g. before installing a build signed with another key.
+    Only the platform's own package, only on a device the platform may use."""
+    from funtest import apk
+    from monitor.devices.adb import devices
+    p = _platform(project, body.platform)
+    if p["device"] != "android":
+        raise HTTPException(409, f"{p['title']} is a web platform: it has no app")
+    if body.serial not in devices():
+        raise HTTPException(409, f"{body.serial} is not connected")
+    if not (apk.is_emulator(body.serial) or p["real_devices"]):
+        raise HTTPException(409, f"{body.serial} is a real phone: {p['title']} uses emulators only (real_devices: false)")
+    try:
+        apk.uninstall(body.serial, p["package"])
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"uninstall failed: {str(e)[:250]}") from None
+    audit("funtest-app-uninstall", request, project=project, platform=p["name"], serial=body.serial)
+    return {"serial": body.serial, "installed": None}
+
+
+@router.get(f"{BASE}/results/{{res_id}}/devicelog")
+def api_funtest_device_log(project: str, res_id: int) -> FileResponse:
+    """The app's own log lines during a failed Android test (secrets hidden when it was written)."""
+    row = db.connect().execute("SELECT x.device_log FROM ft_results x JOIN ft_runs r ON r.id = x.run_id WHERE x.id=%s AND r.project=%s",
+                               (res_id, project)).fetchone()
+    f = Path(row["device_log"]).resolve() if row and row["device_log"] else None
+    if not f or (config.RUNS / "funtest").resolve() not in f.parents or not f.is_file():
+        raise HTTPException(404, "no app log")
+    return FileResponse(f, media_type="text/plain; charset=utf-8")

@@ -180,7 +180,8 @@ def outcome(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 
 
 WORDS = {"navigates": "opens a {to} page", "dialog": "opens a dialog", "closes": "closes the dialog", "expands": "opens / closes a section",
-         "content": "changes what is shown", "video": "changes the video", "none": "does nothing visible"}
+         "content": "changes what is shown", "video": "changes the video", "none": "does nothing visible",
+         "leaves": "opens another app ({to})", "crash": "closes the app"}  # Android only (D-144)
 
 
 def says(o: dict[str, Any]) -> str:

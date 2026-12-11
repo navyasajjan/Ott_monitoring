@@ -49,6 +49,9 @@ async def run(rid: int) -> str:
     shots = config.RUNS / "funtest" / str(rid)
     shots.mkdir(parents=True, exist_ok=True)
     LOG[:] = [shots / "run.log"]
+    if p["device"] == "android":  # an app on devices (D-144): no browser
+        from funtest import droid_tests
+        return await droid_tests.run(rid, r, p, shots, say)
     session.LIVE.clear()
     stop = asyncio.Event()
     async with async_playwright() as pw:

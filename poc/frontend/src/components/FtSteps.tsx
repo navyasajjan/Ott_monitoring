@@ -48,7 +48,7 @@ export function StepsTable({ base, resultId, steps }: { base: string; resultId: 
 }
 
 interface Detail { key: string; kind: string; name: string; spec: Record<string, unknown>; first_seen: string;
-  last: { id: number; run_id: number; state: string; reason: string; expected: string; actual: string; seconds: number; at: string; log: string[]; steps: Step[]; has_shot: boolean; has_video?: boolean } | null;
+  last: { id: number; run_id: number; state: string; reason: string; expected: string; actual: string; seconds: number; at: string; log: string[]; steps: Step[]; has_shot: boolean; has_video?: boolean; device?: string | null; has_log?: boolean } | null;
   history: { id: number; run_id: number; state: string; reason: string; at: string; seconds: number }[] }
 
 /** One test case: its flow and steps from the last run, expected vs actual, log, failure picture and recent history. */
@@ -67,6 +67,7 @@ export function TestDetail({ base, platform, testKey, onClose }: { base: string;
           {d.last.steps?.length ? <StepsTable base={base} resultId={d.last.id} steps={d.last.steps} /> : (
             <div className="grid g2"><div><div className="small muted">Expected</div>{d.last.expected || "—"}</div><div><div className="small muted">Actual</div>{d.last.actual || "—"}</div></div>)}
           {d.last.has_video && <FailureVideo src={`${base}/results/${d.last.id}/video`} />}
+          {d.last.has_log && <p className="small" style={{ marginTop: 10 }}><a href={`${base}/results/${d.last.id}/devicelog`} target="_blank" rel="noreferrer">App log from {d.last.device ?? "the device"}</a> (crashes and errors, secrets hidden)</p>}
           {d.last.has_shot && <><div className="small muted" style={{ marginTop: 10 }}>Screen at the failure</div>
             <a href={`${base}/results/${d.last.id}/shot`} target="_blank" rel="noreferrer"><img src={`${base}/results/${d.last.id}/shot`} alt="Screen at the failure" style={{ maxWidth: 480, borderRadius: 8 }} /></a></>}
           <details style={{ marginTop: 10 }}><summary className="small">Log ({d.last.log?.length ?? 0} lines)</summary>

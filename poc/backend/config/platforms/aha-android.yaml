@@ -1,0 +1,31 @@
+# Functional testing on the aha Android app (D-144). Approved for the **staging** build only (user's written OK
+# 2026-12-10, D-145; CLAUDE.md Safety 3): Install refuses any APK not marked "staging build" in the dashboard
+# (staging_only), so the production app is never tested. Same never-press rules as the aha web platform.
+name: aha-android
+title: aha app (Android, staging)
+project: aha
+device: android
+package: ahaflix.tv            # read from the aha APK with aapt2 (Aha 5.1.2); the staging build may differ: check on arrival
+activity: ""                   # empty: the start screen the device itself resolves (aha starts through an alias)
+apk: ""                        # uploaded from the dashboard (runs/apks/)
+devices: []                    # every emulator adb sees
+real_devices: false
+approved: true                 # staging only (D-145)
+staging_only: true             # Install only an APK a person marked "staging build"
+parallel: 1                    # one device until more is agreed
+max_pages: 60
+max_depth: 3
+max_actions: 200
+max_screen_actions: 25
+max_minutes: 30
+forms: false
+allow_playback: true           # at most 1 playing at once (the explorer itself never presses Play / Watch)
+player:
+  pages: 1
+  start_s: 30
+  max_at_once: 1
+error_text: "404|page not found|something went wrong|Create your aha experience|device is not allowed"
+block_click: "play|watch|start watching|continue watching|resume|subscribe|rent|buy|upgrade|renew|pay|download|log ?out|sign ?out|delete|remove"
+launch_s: 8
+slow_s: 15
+min_touch_dp: 48

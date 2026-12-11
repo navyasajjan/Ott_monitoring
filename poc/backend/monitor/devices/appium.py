@@ -44,11 +44,13 @@ def locator(selector: str) -> tuple[str, str]:
 class Session:
     """One Appium session on one device; use as a context manager so the session always ends."""
 
-    def __init__(self, serial: str, package: str, activity: str | None = None, url: str = APPIUM_URL) -> None:
+    def __init__(self, serial: str, package: str, activity: str | None = None, url: str = APPIUM_URL,
+                 extra: dict[str, Any] | None = None) -> None:
+        """extra: more capabilities, e.g. appium:systemPort so several devices run at once (Functional Tests, D-144)."""
         self.url, self.sid = url.rstrip("/"), ""
         self.caps = {"platformName": "Android", "appium:automationName": "UiAutomator2", "appium:udid": serial,
                      "appium:appPackage": package, "appium:noReset": True, "appium:newCommandTimeout": 120,
-                     **({"appium:appActivity": activity} if activity else {})}
+                     **({"appium:appActivity": activity} if activity else {}), **(extra or {})}
 
     def _call(self, method: str, path: str, body: dict[str, Any] | None = None, timeout: float = 60) -> Any:
         req = urllib.request.Request(f"{self.url}{path}", method=method, headers={"Content-Type": "application/json"},
@@ -92,6 +94,16 @@ class Session:
 
     def type(self, selector: str, text: str, wait_s: float = FIND_WAIT_S) -> None:
         self._call("POST", f"/session/{self.sid}/element/{self.find(selector, wait_s)}/value", {"text": text})
+
+    def source(self) -> str:
+        """The screen's layout as XML (every element with its text, label, id, bounds and flags)."""
+        return self._call("GET", f"/session/{self.sid}/source")
+
+    def activity(self) -> str:
+        return self._call("GET", f"/session/{self.sid}/appium/device/current_activity") or ""
+
+    def settings(self, values: dict[str, Any]) -> None:
+        self._call("POST", f"/session/{self.sid}/appium/settings", {"settings": values})
 
     def visible(self, selector: str) -> bool:
         try:

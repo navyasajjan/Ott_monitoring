@@ -9,7 +9,8 @@ from psycopg.types.json import Jsonb
 from monitor import db
 
 FACT_KEYS = ("links", "buttons", "inputs", "forms", "search", "video", "open_error", "h1", "menu", "broken_images", "no_alt", "unnamed",
-             "unlabeled", "js_errors", "bad_requests", "load_s", "template")
+             "unlabeled", "js_errors", "bad_requests", "load_s", "template",
+             "activity", "path", "small_targets", "crashes")  # Android screens (D-144); web pages leave them empty
 
 
 def new_run(project: str, platform: str, kind: str, by: str, test_keys: list[str] | None = None, parent: int | None = None) -> int:
@@ -58,10 +59,10 @@ def tests(platform: str, keys: list[str] | None = None) -> list[dict[str, Any]]:
 
 def add_result(rid: int, t: dict[str, Any], r: dict[str, Any]) -> None:
     con = db.connect()
-    con.execute("INSERT INTO ft_results (run_id, test_key, kind, name, state, reason, expected, actual, shot, log, seconds, steps, video) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (rid, t["key"], t["kind"], t["name"], r["state"], r["reason"][:500],
-                                                                  r["expected"][:500], r["actual"][:500], r["shot"], Jsonb(r["log"][-60:]), r["seconds"],
-                                                                  Jsonb(r.get("steps") or []), r.get("video")))
+    con.execute("INSERT INTO ft_results (run_id, test_key, kind, name, state, reason, expected, actual, shot, log, seconds, steps, video, device, device_log) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (rid, t["key"], t["kind"], t["name"], r["state"], r["reason"][:500],
+                                                                        r["expected"][:500], r["actual"][:500], r["shot"], Jsonb(r["log"][-60:]), r["seconds"],
+                                                                        Jsonb(r.get("steps") or []), r.get("video"), r.get("device"), r.get("device_log")))
     col = {"passed": "passed", "failed": "failed", "error": "errors", "skipped": "skipped"}[r["state"]]
     con.execute(f"UPDATE ft_runs SET done = done + 1, {col} = {col} + 1 WHERE id=%s", (rid,))
 

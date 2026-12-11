@@ -49,6 +49,11 @@
 - [ ] Simplify the scheduler wording ("Only when I press Run now / Repeat every ... / At set times", drop Continuous): proposed, waiting for the user's yes
 - [ ] Other session: its tests write to the real runs/audit.jsonl (environment-add production, test-account-add at 13:44 on 2026-12-09): point them at a temp file
 - [ ] D-138: first recursive Discover on aha (4 browsers, budget 300 controls / 30 min) on the user's go; check the Blocked list and the screen map for surprises, then Run all tests, then Fill gaps
+- [x] D-144 Functional Tests for Android apps (2026-12-10): APK register / install, Discover, test kinds, multi-device runner, dashboard (demo-android on the emulator)
+- [x] D-144 aha app Functional Tests unlocked for staging (D-145: tick "This is the staging build" before Install)
+- [ ] aha app: user uploads the staging APK, installs, logs in on the emulator, runs Discover + tests; review the results together
+- [ ] D-144 two emulators at once (scale proof): needs a second virtual phone (ask first; it is new software setup)
+- [ ] D-144 Android search test: set `search.path` in an app's platform file once an app with search is tested
 - [ ] D-138 later: AI help (plain names for controls and flows, journey ideas; never pass / fail) when the user asks; Android / TV drivers on the driver.py seam (M5)
 - [ ] D-137: run Discover again on aha (old test cases are from before page types / generic checks), then Run all tests; check the a11y and health findings for noise before trusting them
 - [ ] D-137 later: schedule a nightly functional regression run per platform (Schedules page) and Slack the new failures

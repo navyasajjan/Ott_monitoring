@@ -29,7 +29,14 @@ DEFAULTS: dict[str, Any] = {
     "block_click": "pay|purchase|buy|rent|subscribe|upgrade|renew|log ?out|sign ?out|delete|remove",
     "block_url": "logout|signout|payment|checkout",
     "player": {}, "session_target": None,
+    # Android apps (D-144): device: android, package (+ activity), the devices to use (serials; empty = every emulator
+    # adb sees), the Appium server, the APK, and the app-only checks' limits
+    "device": "web", "package": "", "activity": "", "devices": [], "appium_url": "", "apk": "",
+    "real_devices": False,   # only emulators unless a person allows real phones for this platform
+    "staging_only": False,   # Install only an APK a person marked "staging build" in the dashboard (production: never tests)
+    "launch_s": 5, "min_touch_dp": 48,
 }
+ANDROID_CHECKS = {"launch": True, "rotation": True, "back": True, "a11y": True, "health": True}
 MAX_PARALLEL = 8  # whatever a file says: at most this many browser contexts on one computer
 
 
@@ -41,8 +48,13 @@ def load(name: str) -> dict[str, Any] | None:
         return None
     raw = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
     p = {**DEFAULTS, **raw, "name": name}
-    p["base_url"] = str(p.get("base_url") or "").rstrip("/")
     p["parallel"] = max(1, min(int(p.get("parallel") or 1), MAX_PARALLEL))
+    if p["device"] == "android":  # an app has no address: its screens are app://<package>/<screen>/<id> (D-144)
+        p["base_url"] = f"app://{p['package']}"
+        p["checks"] = {**ANDROID_CHECKS, **(raw.get("checks") or {})}
+        p["demo"] = False
+        return p
+    p["base_url"] = str(p.get("base_url") or "").rstrip("/")
     p["checks"] = {**DEFAULTS["checks"], **(raw.get("checks") or {})}
     p["demo"] = p["base_url"].endswith(".funtest.local")  # served by the engine itself, no network
     return p
@@ -65,6 +77,15 @@ def why_not(p: dict[str, Any] | None) -> str | None:
     """Why this platform may not be explored or tested now (Safety 3); None if it may."""
     if not p:
         return "no such platform (config/platforms/<name>.yaml)"
+    if p["device"] == "android":
+        if not re.fullmatch(r"[A-Za-z][\w]*(\.[A-Za-z][\w]*)+", p["package"] or ""):
+            return "package must be the app's Android package name (e.g. com.example.app)"
+        if not p.get("approved"):
+            return (f"{p.get('title') or p['name']} is not approved for functional testing: it opens every screen of the app and "
+                    "presses buttons, so it needs the platform team's written OK first (then approved: true in its settings file)")
+        return None
+    if p["device"] != "web":
+        return f"device {p['device']!r} is not supported yet (web, android)"
     if not p["base_url"].startswith("https://"):
         return "base_url must be an https address"
     if not p.get("approved"):

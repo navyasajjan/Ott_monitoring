@@ -2,6 +2,8 @@
 
 Status, **2026-12-09:** Android works on one emulator with Google's demo player (M1, M2, M3, M4 done). Waiting for the aha APK (M5). Decisions: D-126 (aha's OK), D-127 (Android checks), D-128 (staging / production), D-129 (Live Run sound).
 
+**2026-12-10, Functional Tests for apps (D-144):** besides playback checks, an app can now be explored and tested like the web site (Functional Tests, `device: android` in `config/platforms/`): every screen, button, tab, card, Back, rotation, start time, player, accessibility, user journeys, on one or more emulators. Proven on the Media3 demo app; aha's app waits for its staging APK and the user's OK (aha-android.yaml is locked).
+
 ## How it works
 
 A target with `device: android` and `app: <key>` plays on an emulator or phone instead of Chrome. Everything after the reading is the web check's own: the same `decide()`, thresholds, results, incidents, Slack, History and Devices page.

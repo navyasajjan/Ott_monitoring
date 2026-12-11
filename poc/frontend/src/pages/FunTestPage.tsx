@@ -14,7 +14,10 @@ interface Run { id: number; platform: string; kind: "discover" | "test" | "gaps"
   errors: number; skipped: number; lanes: number | null; note: string | null; parent_run: number | null; created_at: string; started_at: string | null;
   ended_at: string | null; pct: number; by_who: string | null }
 interface Platform { name: string; title: string; base_url: string; why_not: string | null; parallel: number; max_pages: number;
-  tests: Record<string, number>; test_count: number; last_run: Run | null; safety: { never_click: string; forms: string | boolean; playback: boolean } }
+  tests: Record<string, number>; test_count: number; last_run: Run | null; safety: { never_click: string; forms: string | boolean; playback: boolean };
+  device: "web" | "android"; package?: string; devices?: Dev[]; app?: App | null; staging_only?: boolean }
+interface Dev { serial: string; emulator: boolean; allowed: boolean; installed: string | null }
+interface App { id: number; version_name: string; version_code: string; facts: { size_mb?: number; launcher?: string; staging?: boolean }; added_at: string }
 interface Result { id: number; test_key: string; kind: string; name: string; state: string; reason: string; expected: string; actual: string;
   has_shot: boolean; has_video?: boolean; log: string[]; seconds: number; change?: Change; steps?: Step[] }
 type Change = "" | "new_failure" | "still_failing" | "fixed" | "new_test";
@@ -24,7 +27,9 @@ interface Detail extends Run { results: Result[]; pages: Page[]; compared_with: 
 const BADGE: Record<string, string> = { passed: "b-ok", failed: "b-bad", error: "b-warn", skipped: "b-idle", queued: "b-info", running: "b-info", aborted: "b-idle", cancelled: "b-idle" };
 const WORD: Record<string, string> = { passed: "Passed", failed: "Failed", error: "Error", skipped: "Skipped", queued: "Waiting", running: "Running", aborted: "Aborted", cancelled: "Cancelled" };
 const CHANGE: Record<string, [string, string]> = { new_failure: ["b-bad", "New failure"], still_failing: ["b-warn", "Still failing"], fixed: ["b-ok", "Fixed"], new_test: ["b-info", "New test"] };
-const KIND: Record<string, string> = { tab: "Tab", menu_item: "Menu item", filter: "Filter", card: "Content card", health: "Page health", template: "Same as its type", menu: "Site menu", mobile: "Phone screen", a11y: "Accessibility", page: "Page opens", link: "Link", button: "Button", form: "Form", search: "Search", redirect: "Redirect", player: "Player", flow: "User journey" };
+const KIND: Record<string, string> = { tab: "Tab", menu_item: "Menu item", filter: "Filter", card: "Content card", health: "Page health", screen: "Screen opens", launch: "App start", rotation: "Rotate", back: "Back button", template: "Same as its type", menu: "Site menu", mobile: "Phone screen", a11y: "Accessibility", page: "Page opens", link: "Link", button: "Button", form: "Form", search: "Search", redirect: "Redirect", player: "Player", flow: "User journey" };
+/** What one lane of a run is: a Chrome browser on web, a phone or emulator on Android. */
+const laneWord = (p: Platform | null) => p?.device === "android" ? "device" : "browser";
 const live = (r: Run | null) => !!r && (r.state === "queued" || r.state === "running");
 const pill = (s: string | null) => s ? <span className={`badge ${BADGE[s] ?? "b-idle"}`}>{WORD[s] ?? s}</span> : <span className="muted small">not run</span>;
 
@@ -86,9 +91,10 @@ export function FunTestPage({ project, toast, view = "funtest", testRef }: { pro
         </div>
         {view === "funtest" && p && <div className="glass card" style={{ marginBottom: 14 }}>
           <h2>1. Find what to test<span className="sub">{p.base_url}</span></h2>
-          <p className="small muted" style={{ marginTop: 0 }}>Discover opens {p.title} like a viewer with up to {p.parallel} browsers, tries every safe button, tab, menu,
+          <p className="small muted" style={{ marginTop: 0 }}>Discover opens {p.title} like a viewer with up to {p.parallel} {laneWord(p)}s, tries every safe button, tab, menu,
             filter and card, follows where they lead, and writes a test for each thing it finds. Never pressed: <span className="mono">{p.safety.never_click}</span>.</p>
           {p.why_not && <p className="notice small"><Icon id="i-lock" /> {p.why_not}</p>}
+          {p.device === "android" && <AppCard base={base} p={p} locked={!!p.why_not || live(run)} toast={toast} reload={loadPlats} />}
           <div className="run-bar" style={{ flexWrap: "wrap", borderTop: 0, paddingTop: 0 }}>
             <button className="btn btn-sm" disabled={busy || !!p.why_not || live(run)} onClick={() => start("discover")}><Icon id="i-eye" /> Discover</button>
             <span className="small muted">{p.test_count ? `${p.test_count} tests found so far` : "Nothing found yet"}</span>
@@ -108,7 +114,7 @@ export function FunTestPage({ project, toast, view = "funtest", testRef }: { pro
         </div>}
         {view === "funtest" && <h2 style={{ margin: "6px 0 10px" }}>3. Results</h2>}
         {(view === "funtest" || ((view === "ftjourneys" || view === "ftcases" || view === "fttest") && live(run))) && run &&
-          <div key={`run-${run.id}`}><RunCard run={run} /><LiveView base={base} run={run} /></div>}
+          <div key={`run-${run.id}`}><RunCard run={run} lane={laneWord(p)} /><LiveView base={base} run={run} lane={laneWord(p)} /></div>}
         {view === "funtest" && <Results key={`results-${run?.id ?? 0}`} base={base} run={run} />}
         {(view === "ftjourneys" || view === "ftcases") && p && <FtJourneys key={view} base={base} platform={p.name} tick={run?.state} busy={busy || live(run) || !!p.why_not}
           onRun={(keys) => start("test", { keys })} all={view === "ftcases"} />}
@@ -126,7 +132,7 @@ export function FunTestPage({ project, toast, view = "funtest", testRef }: { pro
 
 /** What the run is doing now: each browser's screen (a picture every second, red dot = the mouse) and the run log,
  * both updated every second while it plays; after it ends, the last pictures and the whole log stay. */
-function LiveView({ base, run }: { base: string; run: Run }) {
+function LiveView({ base, run, lane }: { base: string; run: Run; lane: string }) {
   const [lines, setLines] = useState<string[]>([]);
   const [shots, setShots] = useState<{ browser: number; age_s: number }[]>([]);
   const [tick, setTick] = useState(0);
@@ -153,16 +159,16 @@ function LiveView({ base, run }: { base: string; run: Run }) {
   return (
     <div className="glass card" style={{ marginBottom: 14 }}>
       <h2>{on && <span className="live-dot" aria-hidden="true" />}{on ? "Live now" : "Last screens and log"}
-        <span className="sub">{on ? "live video of each browser · red dot = the mouse · the log updates every second" : "the run has ended"}</span></h2>
+        <span className="sub">{on ? `live video of each ${lane}${lane === "browser" ? " · red dot = the mouse" : ""} · the log updates every second` : "the run has ended"}</span></h2>
       {shots.length ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 10, marginBottom: 12 }}>
           {shots.map((x) => (
             <figure key={x.browser} style={{ margin: 0 }}>
               <a href={on ? `${base}/runs/${run.id}/live/${x.browser}/stream` : `${base}/runs/${run.id}/live/${x.browser}?t=${tick}`} target="_blank" rel="noreferrer">
                 {/* live: Chrome's own screencast as video (D-140); ended: the last screen */}
-                <img src={on ? `${base}/runs/${run.id}/live/${x.browser}/stream` : `${base}/runs/${run.id}/live/${x.browser}?t=${tick}`} alt={`Browser ${x.browser} screen`}
+                <img src={on ? `${base}/runs/${run.id}/live/${x.browser}/stream` : `${base}/runs/${run.id}/live/${x.browser}?t=${tick}`} alt={`${lane} ${x.browser} screen`}
                   style={{ width: "100%", aspectRatio: "16 / 10", objectFit: "cover", borderRadius: 8, background: "#111", display: "block" }} /></a>
-              <figcaption className="small muted">Browser {x.browser}{on ? ` · ${x.age_s < 3 ? "live" : `${Math.round(x.age_s)} s ago`}` : ""}</figcaption>
+              <figcaption className="small muted" style={{ textTransform: "capitalize" }}>{lane} {x.browser}{on ? ` · ${x.age_s < 3 ? "live" : `${Math.round(x.age_s)} s ago`}` : ""}</figcaption>
             </figure>))}
         </div>) : <p className="small muted">{on ? "Waiting for the first picture…" : "No pictures for this run."}</p>}
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
@@ -177,11 +183,11 @@ function LiveView({ base, run }: { base: string; run: Run }) {
   );
 }
 
-function RunCard({ run }: { run: Run }) {
+function RunCard({ run, lane }: { run: Run; lane: string }) {
   return (
     <div className="glass card" style={{ marginBottom: 14 }}>
       <h2>{live(run) && <span className="live-dot" aria-hidden="true" />}{{ discover: "Discover", test: "Test run", gaps: "Fill gaps" }[run.kind]} #{run.id} {pill(run.state)}
-        <span className="sub">{dayTime(run.created_at)}{run.parent_run ? ` · rerun of the failed tests of #${run.parent_run}` : ""}{run.lanes ? ` · ${run.lanes} browser${run.lanes > 1 ? "s" : ""} at once` : ""}</span></h2>
+        <span className="sub">{dayTime(run.created_at)}{run.parent_run ? ` · rerun of the failed tests of #${run.parent_run}` : ""}{run.lanes ? ` · ${run.lanes} ${lane}${run.lanes > 1 ? "s" : ""} at once` : ""}</span></h2>
       {run.kind !== "discover" && <>
         <div className="progress" role="progressbar" aria-valuenow={run.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${run.pct}%` }} /></div>
         <div className="kpis" style={{ gridTemplateColumns: "repeat(5,1fr)", marginTop: 10 }}>
@@ -195,9 +201,12 @@ function RunCard({ run }: { run: Run }) {
 
 function Results({ base, run }: { base: string; run: Detail | null }) {
   const [only, setOnly] = useState(run?.changes?.new_failure ? "new_failure" : "problems");
+  const [kind, setKind] = useState("");
   if (!run) return <div className="glass card muted">No run yet: press Discover, then Run all tests.</div>;
   if (run.kind === "discover") return <div className="glass card muted">This was a Discover run: what it found is in step 2 (Choose what to test) and in Coverage.</div>;
-  const rows = run.results.filter((r) => only === "all" || (only === "problems" ? r.state === "failed" || r.state === "error"
+  const cats = Object.entries(run.results.reduce<Record<string, [number, number]>>((m, r) => {
+    const c = m[r.kind] ?? (m[r.kind] = [0, 0]); c[r.state === "failed" || r.state === "error" ? 1 : 0] += 1; return m; }, {}));
+  const rows = run.results.filter((r) => !kind || r.kind === kind).filter((r) => only === "all" || (only === "problems" ? r.state === "failed" || r.state === "error"
     : only === "new_failure" || only === "fixed" ? r.change === only : r.state === only));
   const ch = run.changes ?? {};
   return (
@@ -205,6 +214,11 @@ function Results({ base, run }: { base: string; run: Detail | null }) {
       <p className="small muted" style={{ marginTop: 0 }}>{run.compared_with
         ? <>Regression against run #{run.compared_with}: <b>{ch.new_failure ?? 0} new failures</b> · {ch.still_failing ?? 0} still failing · {ch.fixed ?? 0} fixed · {ch.new_test ?? 0} new tests</>
         : "First full run of this platform: the next run will be compared with this one."}</p>
+      {cats.length > 1 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 8, marginBottom: 12 }}>
+        {cats.map(([k, [ok, bad]]) => <button key={k} type="button" aria-pressed={kind === k} className={`kpi glass-strong${kind === k ? " on" : ""}`}
+          style={{ textAlign: "left", cursor: "pointer", outline: kind === k ? "2px solid currentColor" : undefined }} onClick={() => setKind(kind === k ? "" : k)}>
+          <div className="v">{ok + bad}</div><div className="l">{KIND[k] ?? k}</div><div className="small">{bad ? <span className="badge b-bad">{bad} failed</span> : <span className="muted">all ok</span>}</div></button>)}
+      </div>}
       <div className="tabs" role="tablist" aria-label="Show">
         {[["new_failure", `New failures (${ch.new_failure ?? 0})`], ["problems", "Failed and errors"], ["fixed", `Fixed (${ch.fixed ?? 0})`], ["passed", "Passed"], ["skipped", "Skipped"], ["all", "All"]].map(([k, l]) =>
           <button key={k} role="tab" aria-selected={only === k} className={`btn btn-sm${only === k ? " on" : ""}`} onClick={() => setOnly(k)}>{l}</button>)}
@@ -314,5 +328,62 @@ function History({ base, platform, pick, tick }: { base: string; platform: strin
         <td className="small">{r.kind !== "discover" ? `${r.passed} passed · ${r.failed} failed · ${r.errors} errors · ${r.skipped} skipped` : r.note}</td>
         <td><button className="btn btn-sm" onClick={() => pick(r.id)}>Open</button></td></tr>)}
     </tbody></table></div></div>
+  );
+}
+
+/** Android (D-144): the app under test, which APK is registered, and its version on each connected device.
+ * Registering only reads the APK; Install puts it on one emulator (real phones only when the platform allows them). */
+function AppCard({ base, p, locked, toast, reload }: { base: string; p: Platform; locked: boolean; toast: (m: string) => void; reload: () => void }) {
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
+  // XMLHttpRequest, not fetch: it reports upload progress (an OTT app is 50-150 MB)
+  const upload = (file: File) => new Promise<void>((ok, bad) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `${base}/apps/upload?platform=${encodeURIComponent(p.name)}&name=${encodeURIComponent(file.name)}`);
+    x.setRequestHeader("X-Monitor-Request", "1");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) setPct(Math.round((e.loaded / e.total) * 100)); };
+    x.onload = () => { if (x.status < 300) return ok();
+      let d = `refused (${x.status})`; try { d = JSON.parse(x.responseText).detail ?? d; } catch { /* not JSON */ } bad(new Error(d)); };
+    x.onerror = () => bad(new Error("upload failed: the server did not answer"));
+    x.send(file);
+  });
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try { await fn(); toast(ok); reload(); } catch (e) { toast((e as Error).message); } finally { setBusy(false); setPct(null); }
+  };
+  const a = p.app;
+  const needMark = !!(a && p.staging_only && !a.facts.staging);  // D-145: production is never tested
+  return (
+    <div className="glass-strong" style={{ padding: 12, borderRadius: 8, margin: "8px 0 12px" }}>
+      <div className="small"><b>App</b> <span className="mono">{p.package}</span>{a ? <> · APK {a.version_name} ({a.version_code}){a.facts.size_mb ? ` · ${a.facts.size_mb} MB` : ""}</> : <span className="muted"> · no APK registered yet</span>}</div>
+      <div className="run-bar" style={{ flexWrap: "wrap", borderTop: 0, padding: "8px 0 0" }}>
+        <label className={`btn btn-sm btn-primary${busy ? " disabled" : ""}`} style={{ cursor: busy ? "default" : "pointer" }}>
+          <Icon id="i-download" /> {pct !== null ? `Uploading… ${pct} %` : "Upload APK"}
+          <input type="file" accept=".apk,application/vnd.android.package-archive" disabled={busy} style={{ display: "none" }} aria-label="Upload an APK file"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) act(() => upload(f), `${f.name} uploaded, read and registered`); }} /></label>
+        <span className="small muted">or its path on this computer:</span>
+        <input style={{ flex: 1, minWidth: 260 }} placeholder="APK file on this computer, e.g. C:\\apks\\app.apk" aria-label="APK file path"
+          value={path} onChange={(e) => setPath(e.target.value)} />
+        <button className="btn btn-sm" disabled={busy || path.trim().length < 5} onClick={() => act(() => sendJSON("POST", `${base}/apps`, { platform: p.name, path }), "APK read and registered")}>Register APK</button>
+      </div>
+      {a && p.staging_only && <label className="small" style={{ display: "block", marginTop: 8 }}>
+        <input type="checkbox" checked={!!a.facts.staging} disabled={busy || !!a.facts.staging}
+          onChange={() => act(() => sendJSON("POST", `${base}/apps/${a.id}/staging`, {}), "Marked as the staging build: Install is on")} />{" "}
+        <b>This is the staging build</b> <span className="muted">(only staging may be tested; the production app never)</span></label>}
+      <div className="table-wrap" style={{ marginTop: 8 }}><table className="tbl"><thead><tr><th>Device</th><th>Kind</th><th>App on it</th><th /></tr></thead><tbody>
+        {!p.devices?.length ? <tr><td colSpan={4} className="small muted">No phone or emulator connected (adb devices is empty).</td></tr> : p.devices.map((d) =>
+          <tr key={d.serial}><td className="mono small">{d.serial}</td><td className="small">{d.emulator ? "Emulator" : "Real phone"}{d.allowed ? "" : " · not allowed"}</td>
+            <td className="small">{d.installed ?? <span className="muted">not installed</span>}</td>
+            <td>{a && d.allowed && <button className="btn btn-sm" disabled={busy || locked || needMark} title={needMark ? "Tick \"This is the staging build\" first" : undefined} onClick={() => act(() => sendJSON("POST", `${base}/apps/${a.id}/install`, { serial: d.serial }),
+              `Installed ${a.version_name} on ${d.serial}`)}>{d.installed ? "Update" : "Install"} {a.version_name}</button>}{" "}
+              {d.installed && d.allowed && <button className="btn btn-sm" disabled={busy || live(p.last_run)} title="Remove the app and its login from this device (needed before a build signed with another key)"
+                onClick={() => window.confirm(`Remove ${p.package} ${d.installed} and its login from ${d.serial}?`) && act(() => sendJSON("POST", `${base}/apps/uninstall`, { platform: p.name, serial: d.serial }),
+                  `Removed ${p.package} from ${d.serial}`)}>Uninstall</button>}</td></tr>)}
+      </tbody></table></div>
+      {p.devices?.some((d) => d.installed) && <p className="small muted" style={{ margin: "8px 0 0" }}>
+        Not logged in yet? Open the app in the emulator window and log in there (you type the OTP). It stays logged in for every run.</p>}
+    </div>
   );
 }

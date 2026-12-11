@@ -31,7 +31,7 @@ def test_platforms_load_from_yaml_with_defaults_and_limits() -> None:
     a = platforms.load("aha")
     assert a and not a["demo"] and a["parallel"] == 4 and a["forms"] is False and a["allow_playback"] is True and a["player"]["max_at_once"] == 1
     assert platforms.load("../etc/passwd") is None and platforms.load("no-such") is None
-    assert {p["name"] for p in platforms.all_platforms("test-streams")} == {"demo"}
+    assert {p["name"] for p in platforms.all_platforms("test-streams") if p["device"] == "web"} == {"demo"}
 
 
 def test_a_platform_without_the_written_ok_is_locked() -> None:
@@ -137,7 +137,8 @@ def client(pg: None) -> Any:
 def test_api_refuses_unapproved_and_tests_before_discover(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(platforms, "load", lambda n, real=platforms.load: {**real(n), "approved": False} if n == "aha" else real(n))
     ps = client.get("/api/projects/aha/funtest").json()["platforms"]
-    assert ps[0]["name"] == "aha" and "not approved" in ps[0]["why_not"]
+    aha = next(x for x in ps if x["name"] == "aha")  # the aha project also has its Android app (D-144)
+    assert "not approved" in aha["why_not"] and aha["device"] == "web"
     r = client.post("/api/projects/aha/funtest/runs", json={"platform": "aha", "kind": "discover"})
     assert r.status_code == 409 and "not approved" in r.json()["detail"]
     assert client.post("/api/projects/aha/funtest/runs", json={"platform": "demo", "kind": "discover"}).status_code == 404  # other project

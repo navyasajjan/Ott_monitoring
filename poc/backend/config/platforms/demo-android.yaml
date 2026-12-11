@@ -1,0 +1,30 @@
+# Functional testing on Android (D-144): Google's open-source Media3 demo player (androidx/media, demos/main), already on
+# the emulator (app_map.android.yaml media3_demo). It plays public Google test streams only, so the whole Android
+# engine (Discover, tests, evidence, recovery) can be proven with no load on aha.
+name: demo-android
+title: Demo Android app (Media3 player, emulator)
+project: test-streams
+device: android
+package: androidx.media3.demo.main
+activity: .SampleChooserActivity
+apk: runs/apks/media3-demo.apk   # copied off the emulator; Install on the dashboard reinstalls it (keeps its data)
+devices: []                  # every emulator adb sees
+approved: true               # our own test app: no platform approval needed
+parallel: 2                  # devices at once (each its own Appium session)
+max_pages: 25                # screens
+max_depth: 3
+max_actions: 60
+max_screen_actions: 12
+max_minutes: 15
+forms: false
+allow_playback: true         # player tests play Google's public test streams
+player:
+  pages: 1
+  start_s: 25
+  max_at_once: 1
+error_text: "error|failed to|cannot play|something went wrong"
+# Download saves a whole stream to the emulator: not a viewer test, never pressed
+block_click: "download|delete|remove|log ?out|sign ?out|pay|purchase|buy|rent|subscribe|upgrade|renew"
+launch_s: 5
+slow_s: 10
+min_touch_dp: 48

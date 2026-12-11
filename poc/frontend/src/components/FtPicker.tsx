@@ -19,14 +19,15 @@ export const GROUPS: [string, string, (t: Case) => boolean][] = [
 ];
 export const groupOf = (t: Case) => GROUPS.find(([, , f]) => f(t))?.[0] ?? "quality";
 
-/** "/browse.html" -> "Browse", "/" -> "Home", "/movie/*" -> "Movie", "/deep/*" -> "Deep". */
+/** "/browse.html" -> "Browse", "/" -> "Home", "/movie/*" -> "Movie", "/deep/*" -> "Deep"; Android "/PlayerActivity" -> "Player". */
 export const pageName = (tpl?: string) => {
   const s = (tpl ?? "/").split("?")[0].split("/").filter(Boolean)[0];
   if (!s) return "Home";
-  const w = s.replace(/\.html?$/, "").replace(/[-_]+/g, " ");
+  const w = s.replace(/\.html?$/, "").replace(/(.)Activity$/, "$1").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ");
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
-const step = (a: Act) => a.role === "card" ? `a ${pageName(a.to)} card` : a.role === "combobox" ? `${a.name}: ${a.label ?? a.value}`
+// an Android card's "to" is its list's shape ("list id|item id"), not a page: name the card seen
+const step = (a: Act) => a.role === "card" ? (a.to?.includes("|") ? `a card like "${a.name}"` : `a ${pageName(a.to)} card`) : a.role === "combobox" ? `${a.name}: ${a.label ?? a.value}`
   : a.role === "search" ? `search "${a.value}"` : a.name;
 const outcome = (e: Spec["expect"]) => typeof e !== "object" || !e ? "" : ({
   navigates: `opens a ${pageName(e.to)} page`, dialog: "opens a box (dialog)", closes: "closes the box", expands: "opens a section",
@@ -40,7 +41,7 @@ export function plain(t: Case): { title: string; steps: string[]; what: string }
     return { title: steps.join(" → "), steps, what: s.blocked ? "never pressed (safety)" : outcome(s.expect) };
   }
   if (t.kind === "flow") {
-    const steps = (s.steps ?? []).map((x) => { const [k, v] = Object.entries(x)[0] ?? ["", ""]; return k === "goto" ? pageName(String(v)) : k === "fill" ? `type "${x.value}"` : k.startsWith("expect") ? `see ${v}` : k === "press" ? `press ${v}` : String(v); });
+    const steps = (s.steps ?? []).map((x) => { const [k, v] = Object.entries(x)[0] ?? ["", ""]; return k === "goto" ? pageName(String(v)) : k === "fill" ? `type "${x.value}"` : k === "do" ? step(v as unknown as Act) : k === "expect_page" ? `see ${pageName(String(v))}` : k.startsWith("expect") ? `see ${v}` : k === "press" ? `press ${v}` : String(v); });
     return { title: t.name.replace(/^Journey: /, ""), steps, what: "every step works" };
   }
   const where = pageName(s.url ?? s.from);
